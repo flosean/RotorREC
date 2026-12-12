@@ -1,4 +1,5 @@
 #include "status_led.h"
+#include "sdkconfig.h"
 #include "status_led_color.h"
 
 #include "driver/rmt_tx.h"
@@ -14,7 +15,7 @@ static uint32_t s_last_color = UINT32_MAX;
 esp_err_t status_led_init(void)
 {
     rmt_tx_channel_config_t config = {
-        .gpio_num = 10, // Waveshare C3-Zero WS2812, not a generic GPIO LED.
+        .gpio_num = CONFIG_BF_CAM_LED_GPIO,
         .clk_src = RMT_CLK_SRC_DEFAULT,
         .resolution_hz = 10000000,
         .mem_block_symbols = SOC_RMT_MEM_WORDS_PER_CHANNEL,
@@ -38,13 +39,17 @@ esp_err_t status_led_init(void)
     }
     status_led_set_rgb(12, 0, 0);
     if (!s_channel) return ESP_FAIL;
-    ESP_LOGI("STATUS_LED", "WS2812 GPIO10 ready (RGB order, hardware RMT, low brightness)");
+    ESP_LOGI("STATUS_LED", "WS2812 ready on GPIO%d", CONFIG_BF_CAM_LED_GPIO);
     return ESP_OK;
 }
 
 void status_led_set_rgb(uint8_t red, uint8_t green, uint8_t blue)
 {
+#ifdef CONFIG_BF_CAM_LED_GRB
+    uint32_t color = status_led_wire_color(green, red, blue);
+#else
     uint32_t color = status_led_wire_color(red, green, blue);
+#endif
     if (!s_channel || color == s_last_color) return;
     /* All 24 RGB bits plus reset fit in C3's hardware RMT memory. No bit-banging
        or long critical section that could starve BLE during LED updates. */

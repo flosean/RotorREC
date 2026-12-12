@@ -17,6 +17,25 @@ SET_SETTINGS = 11
 TELEMETRY = 12
 OSD_LAYOUT, SET_OSD_LAYOUT = 13, 14
 RESET = 18
+OSD_TOKENS = "{state} {battery} {elapsed} {remaining} {format} {space} {mode} {preset} {tags} {eis}"
+OSD_TOKEN = re.compile("|".join(map(re.escape, OSD_TOKENS.split())))
+CAMERAS = {"action2": 2, "dji-rsdk": 1, "gopro": 3, "nano": 4}
+NANO_LABEL = "DJI Osmo Nano (experimental)"
+NANO_HINT = "Wake Nano manually. First pairing may require approval on the Vision Dock."
+BOARDS = {"rotorrec_esp32c3": 5, "rotorrec_c3_mini_r1": 5, "rotorrec_c3_mini_r4": 5, "rotorrec_esp32c6": 13}
+RECORD_MODES = {"USER": 0, "ARM": 1, "Button": 2, "Combi": 3, "Off": 4}
+MODE_NAMES = {number: name for name, number in RECORD_MODES.items()}
+CONTROL_KEYS = {"record_mode", "stop_delay_seconds", "auto_record", "auto_stop", "low_remaining_seconds", "heads_up_warnings"}
+GOPRO_KEYS = {"gopro_auto_wake", "hilight_user"}
+SETTINGS_KEYS = {"osd_lines", "led_percent", "low_battery_percent"} | CONTROL_KEYS | GOPRO_KEYS
+NUMERIC_LIMITS = {"led_percent": (1, 100), "low_battery_percent": (0, 100),
+                  "stop_delay_seconds": (0, 30), "low_remaining_seconds": (0, 3600)}
+MAX_PAYLOAD = 1040
+PHASES = ("Starting", "Idle", "Searching", "Waiting for approval", "Connecting Action 2",
+          "Approve pairing on the camera", "Waiting for camera status", "Connected",
+          "Reconnecting", "Camera not found", "Unsupported camera services",
+          "Pairing rejected", "Status subscription failed", "Link Pause — hold BOOT to resume")
+
 
 def encode_layout(rows):
     if not isinstance(rows, list) or len(rows) != 4:
@@ -26,12 +45,12 @@ def encode_layout(rows):
     for i, row in enumerate(rows):
         if not isinstance(row, str) or len(row) > 63 or any(not 32 <= ord(c) <= 126 for c in row):
             raise ValueError("Each OSD row allows 63 ASCII characters and displays 16 cells")
-        tokens = re.findall(r"\{(?:state|battery|elapsed|remaining|format|space|mode)\}", row)
-        literal = re.sub(r"\{(?:state|battery|elapsed|remaining|format|space|mode)\}", "", row)
-        if "{" in literal or "}" in literal or len(tokens) > 8:
+        literal, count = OSD_TOKEN.subn("", row)
+        if "{" in literal or "}" in literal or count > 8:
             raise ValueError("Unknown OSD token or more than eight tokens in one row")
         wire[1 + i * 64:1 + i * 64 + len(row)] = row.encode("ascii")
     return bytes(wire)
+
 
 def decode_layout(wire):
     if len(wire) != 257 or wire[0] != 1:
@@ -44,44 +63,48 @@ def decode_layout(wire):
         rows.append(row.split(b"\0", 1)[0].decode("ascii"))
     encode_layout(rows)
     return rows
-CAMERAS = {"action2": 2, "dji-rsdk": 1, "gopro": 3}
-BOARDS = {"rotorrec_esp32c3": 5, "rotorrec_esp32c6": 13}
-RECORD_MODES = {"USER": 0, "ARM": 1, "Button": 2, "Combi": 3, "Off": 4}
-CONTROL_KEYS = {"record_mode", "stop_delay_seconds", "auto_record", "auto_stop", "low_remaining_seconds", "heads_up_warnings"}
-MAX_PAYLOAD = 1040
-PHASES = ("Starting", "Idle", "Searching", "Waiting for approval", "Connecting Action 2",
-          "Approve pairing on the camera", "Waiting for camera status", "Connected",
-          "Reconnecting", "Camera not found", "Unsupported camera services",
-          "Pairing rejected", "Status subscription failed", "Link Pause — hold BOOT to resume")
 
 
 def decode_settings(raw):
-    if type(raw) is not int or raw < 0 or raw > 0xFFFFFFFF or raw & 0xFFF80000 != 0x01000000:
+    if type(raw) is not int or raw < 0 or raw > 0xFFFFFFFF or raw & 0xFF080000 != 0x01000000:
         raise ValueError("Unsupported or invalid settings format")
-    value = dict(user_mode_id=40 + (raw & 3), osd_lines=4 if raw & 4 else 2,
+    value = dict(gopro_auto_wake=not (raw & (1 << 23)), hilight_user=(raw >> 20) & 7,
+                 user_mode_id=40 + (raw & 3), osd_lines=4 if raw & 4 else 2,
                  link_paused=bool(raw & 8), led_percent=(raw >> 4) & 127,
                  low_battery_percent=(raw >> 11) & 127, owns_extra_lines=bool(raw & (1 << 18)))
     encode_settings(value)
     return value
 
 
+def _valid_number(key, value):
+    low, high = NUMERIC_LIMITS[key]
+    return type(value) is int and low <= value <= high
+
+
 def encode_settings(value):
-    integers = ("user_mode_id", "osd_lines", "led_percent", "low_battery_percent")
-    if any(type(value.get(key)) is not int for key in integers) or \
-       type(value.get("link_paused")) is not bool or type(value.get("owns_extra_lines")) is not bool or \
-       not 40 <= value["user_mode_id"] <= 43 or value["osd_lines"] not in (2, 4) or \
-       not 1 <= value["led_percent"] <= 100 or not 0 <= value["low_battery_percent"] <= 100 or \
-       (value["osd_lines"] == 4 and not value["owns_extra_lines"]):
+    wake = value.get("gopro_auto_wake", True)
+    if type(wake) is not bool:
+        raise ValueError("Invalid GoPro auto wake value")
+    tag = value.get("hilight_user", 0)
+    if type(tag) is not int or not 0 <= tag <= 4 or tag + 39 == value.get("user_mode_id"):
+        raise ValueError("HiLight needs a separate USER 1-4 or 0 to disable")
+    if (type(value.get("user_mode_id")) is not int or not 40 <= value["user_mode_id"] <= 43 or
+            type(value.get("osd_lines")) is not int or value["osd_lines"] not in (2, 4) or
+            type(value.get("link_paused")) is not bool or type(value.get("owns_extra_lines")) is not bool or
+            not _valid_number("led_percent", value.get("led_percent")) or
+            not _valid_number("low_battery_percent", value.get("low_battery_percent")) or
+            (value["osd_lines"] == 4 and not value["owns_extra_lines"])):
         raise ValueError("Invalid USER, OSD, LED, battery threshold or pause setting")
-    return (0x01000000 | (value["user_mode_id"] - 40) | (4 if value["osd_lines"] == 4 else 0) |
+    return (0x01000000 | (int(not wake) << 23) | (tag << 20) | (value["user_mode_id"] - 40) | (4 if value["osd_lines"] == 4 else 0) |
             (8 if value["link_paused"] else 0) | (value["led_percent"] << 4) |
             (value["low_battery_percent"] << 11) | (int(value["owns_extra_lines"]) << 18))
 
 
 def encode_control(value):
-    ranges = {"record_mode": (0, 4), "stop_delay_seconds": (0, 30), "low_remaining_seconds": (0, 3600)}
-    if any(type(value.get(key)) is not int or not low <= value[key] <= high for key, (low, high) in ranges.items()) or \
-       any(type(value.get(key)) is not bool for key in ("auto_record", "auto_stop", "heads_up_warnings")):
+    if (type(value.get("record_mode")) is not int or value["record_mode"] not in MODE_NAMES or
+            not _valid_number("stop_delay_seconds", value.get("stop_delay_seconds")) or
+            not _valid_number("low_remaining_seconds", value.get("low_remaining_seconds")) or
+            any(type(value.get(key)) is not bool for key in ("auto_record", "auto_stop", "heads_up_warnings"))):
         raise ValueError("Invalid recording mode, stop delay or warning threshold")
     return (0x01000000 | value["record_mode"] | (value["stop_delay_seconds"] << 3) |
             (int(value["auto_record"]) << 8) | (int(value["auto_stop"]) << 9) |
@@ -98,9 +121,17 @@ def decode_control(raw):
     return value
 
 
+def _saved_settings(info):
+    saved = decode_settings(info.get("saved_settings_raw", info["settings_raw"]))
+    if "control_raw" in info:
+        saved.update(decode_control(info.get("saved_control_raw", info["control_raw"])))
+    return saved
+
+
 def describe_status(value):
     phase = value.get("phase", 0)
-    camera = {1: "DJI R SDK", 2: "DJI Action 2", 3: "GoPro"}.get(value.get("camera"), "Unknown")
+    nano = value.get("camera") == CAMERAS["nano"]
+    camera = {1: "DJI R SDK", 2: "DJI Action 2", 3: "GoPro", 4: NANO_LABEL}.get(value.get("camera"), "Unknown")
     recording = "Recording" if value.get("recording") else "Standby"
     if value.get("command_pending"):
         recording = "Waiting for camera command"
@@ -116,10 +147,17 @@ def describe_status(value):
     if not value.get("record_result") and value.get("stop_delay_remaining"):
         recording = f"Stop requested in {value['stop_delay_remaining']} seconds; wait for camera confirmation"
     battery = f"{value['battery']}%" if value.get("battery_valid") else "Unavailable"
+    phase_label = PHASES[phase] if 0 <= phase < len(PHASES) else "Unknown state"
+    if value.get("board") == "rotorrec_c3_mini_r4" and phase == 13:
+        phase_label = "Link Pause — short JP1 for 2 seconds and release to resume"
+    if nano and phase == 4:
+        phase_label = "Connecting Osmo Nano"
     result = (f"RotorREC {value.get('version', '?')} | {camera}\n"
-              f"{PHASES[phase] if 0 <= phase < len(PHASES) else 'Unknown state'} | {recording} | Battery: {battery}")
+              f"{phase_label} | {recording} | Battery: {battery}")
     if phase in (3, 5) and value.get("camera") != CAMERAS["gopro"]:
         result += f"\nPairing code: {value.get('pairing_code', 0):04d} — check the camera screen."
+    if nano and phase != 7:
+        result += "\n" + NANO_HINT
     if value.get("pending_verify"):
         result += "\nChecking the new firmware…"
     if value.get("storage_error"):
@@ -132,11 +170,15 @@ def describe_status(value):
             return "Unknown" if seconds is None else f"{seconds // 60}:{seconds % 60:02d}"
         result += (f"\nREC {'~' if telemetry.get('record_time_estimated') else ''}{duration(telemetry.get('record_time'))}"
                    f" | Remaining {duration(telemetry.get('remain_time'))}"
-                   f" | SD {str(telemetry['remain_capacity']) + ' MB' if telemetry.get('remain_capacity') is not None else 'Unknown'}"
+                   f" | {'INT' if nano else 'SD'} {str(telemetry['remain_capacity']) + ' MB' if telemetry.get('remain_capacity') is not None else 'Unknown'}"
                    f" | {telemetry.get('parameters') or 'Format unknown'}")
+        for key in ("mode", "eis", "preset", "hilights"):
+            if telemetry.get(key) not in (None, ""):
+                result += f" | {key} {telemetry[key]}"
         warnings = {1: "No SD card", 2: "SD full", 4: "SD format error", 8: "SD write speed error",
                     16: "Select video mode", 32: "Camera hot", 64: "Camera cold",
-                    128: "Low remaining recording time", 256: "Low camera battery"}
+                    128: "Low remaining recording time", 256: "Low camera battery",
+                    512: "Wake camera", 1024: "Pre-record buffer only", 2048: "Internal storage full"}
         active = [message for bit, message in warnings.items() if telemetry.get("warnings", 0) & bit]
         if active:
             result += "\nWARNING: " + "; ".join(active)
@@ -145,11 +187,15 @@ def describe_status(value):
         result += (f"\nUSER{settings['user_mode_id'] - 39} | {settings['osd_lines']} OSD lines | "
                    f"LED {settings['led_percent']}% | Low battery: "
                    f"{str(settings['low_battery_percent']) + '%' if settings['low_battery_percent'] else 'Off'}")
+        if not nano and not settings["gopro_auto_wake"]:
+            result += " | GoPro auto wake off"
+        if settings["hilight_user"]:
+            result += f" | GoPro HiLight USER{settings['hilight_user']}"
         if value.get("saved_settings_raw", value["settings_raw"]) != value["settings_raw"]:
             result += "\nSaved settings are waiting for restart."
     if "control_raw" in value:
         control = decode_control(value["control_raw"])
-        name = next(name for name, number in RECORD_MODES.items() if number == control["record_mode"])
+        name = MODE_NAMES[control["record_mode"]]
         result += f"\nRecording: {name} | Stop delay: {control['stop_delay_seconds']} s"
         if value.get("saved_control_raw", value["control_raw"]) != value["control_raw"]:
             result += "\nSaved recording settings are waiting for restart."
@@ -186,7 +232,7 @@ class Parser:
             if zlib.crc32(self.buffer[:size - 4]) != struct.unpack_from("<I", self.buffer, size - 4)[0]:
                 del self.buffer[0]
                 continue
-            packets.append((command, session, sequence, bytes(self.buffer[16:size - 4])))
+            packets.append((command, session, sequence, bytes(self.buffer[HEADER.size:size - 4])))
             del self.buffer[:size]
         return packets
 
@@ -236,6 +282,9 @@ class DeviceError(RuntimeError):
 class Client:
     def __init__(self, port):
         self.port = port
+        self._new_session()
+
+    def _new_session(self):
         self.parser = Parser()
         self.session = secrets.randbelow(0xFFFFFFFF) + 1
         self.sequence = 0
@@ -295,9 +344,7 @@ class Client:
         # A lost END ACK is also recoverable: the receiver reboots on session expiry.
         # Only HELLO/INFO here, so we never extend the old committed session.
         deadline = time.monotonic() + 40
-        self.session = secrets.randbelow(0xFFFFFFFF) + 1
-        self.sequence = 0
-        self.parser = Parser()
+        self._new_session()
         while time.monotonic() < deadline:
             try:
                 value = self.info(hello=self.sequence == 0,
@@ -319,9 +366,7 @@ class Client:
             except TimeoutError:
                 # A pending image can roll back after accepting our HELLO.
                 if self.sequence:
-                    self.session = secrets.randbelow(0xFFFFFFFF) + 1
-                    self.sequence = 0
-                    self.parser = Parser()
+                    self._new_session()
                 time.sleep(.2)
         raise TimeoutError("Reboot could not be verified; reconnect and inspect device status")
 
@@ -344,17 +389,17 @@ class Client:
         return value
 
     def set_settings(self, **changes):
-        if set(changes) - ({"user_mode_id", "osd_lines", "led_percent", "low_battery_percent", "link_paused"} | CONTROL_KEYS):
+        if changes.keys() - SETTINGS_KEYS - {"user_mode_id", "link_paused"}:
             raise ValueError("Unknown setting")
         current = self.info()
         if "settings_raw" not in current:
             raise ValueError("This firmware does not support saved settings; update it first")
-        value = decode_settings(current.get("saved_settings_raw", current["settings_raw"]))
+        value = _saved_settings(current)
         extended = "control_raw" in current
-        if extended:
-            value.update(decode_control(current.get("saved_control_raw", current["control_raw"])))
-        elif set(changes) & CONTROL_KEYS:
+        if not extended and changes.keys() & CONTROL_KEYS:
             raise ValueError("Update firmware before changing recording controls")
+        if changes.keys() & GOPRO_KEYS and current.get("gopro_controls") != 1:
+            raise ValueError("Update firmware before changing GoPro controls")
         value.update(changes)
         value["owns_extra_lines"] |= value["osd_lines"] == 4
         raw = encode_settings(value)
@@ -453,9 +498,42 @@ def enter_passthrough(port, uart=None, log=print):
     raise TimeoutError("Betaflight did not confirm passthrough")
 
 
+def _setting_number(key, text):
+    try:
+        value = int(text)
+    except ValueError:
+        value = None
+    if not _valid_number(key, value):
+        low, high = NUMERIC_LIMITS[key]
+        raise argparse.ArgumentTypeError(f"{key.replace('_', ' ')} must be an integer from {low} to {high}")
+    return value
+
+
+def _settings_changes(args):
+    changes = {key: getattr(args, key) for key in SETTINGS_KEYS if getattr(args, key, None) is not None}
+    if args.user is not None:
+        if args.user == changes.get("hilight_user"):
+            raise ValueError("Choose separate USER switches for recording and GoPro HiLight")
+        changes["user_mode_id"] = args.user + 39
+    if isinstance(changes.get("record_mode"), str):
+        changes["record_mode"] = RECORD_MODES[changes["record_mode"]]
+    if not changes:
+        raise ValueError("Choose at least one setting")
+    return changes
+
+
 def run_device(args, log=print, entered=lambda: None, cancelled=lambda: False):
     import serial
-    package = load_package(args.file) if args.action == "update" else None
+    # A bad local file or empty edit must not put the FC into passthrough.
+    if args.action == "update":
+        package = load_package(args.file)
+    elif args.action == "settings":
+        changes = _settings_changes(args)
+    elif args.action == "osd":
+        rows = args.rows if hasattr(args, "rows") else json.loads(Path(args.file).read_text(encoding="utf-8"))
+        encode_layout(rows)
+    elif args.action == "reset" and not args.confirm:
+        raise ValueError("Reset deletes pairing data; pass --confirm to proceed")
     port = serial.Serial(port=None, baudrate=115200, timeout=.1, write_timeout=3)
     port.dtr = False
     port.rts = False
@@ -469,42 +547,35 @@ def run_device(args, log=print, entered=lambda: None, cancelled=lambda: False):
         entered()
         value = client.info(hello=True)
         connected = True
-        log(json.dumps(value, indent=2))
+        if args.action != "info":
+            log(json.dumps(value, indent=2))
         if args.action == "camera":
             choice = CAMERAS[args.camera]
+            if choice == CAMERAS["nano"] and value.get("nano_capable") != 1:
+                raise ValueError("Update RotorREC firmware to select DJI Osmo Nano")
             client.request(SET_CAMERA, bytes([choice]))
             value = client.reboot(camera=choice)
         elif args.action == "pair":
+            if hasattr(args, "camera") and value.get("camera") != CAMERAS[args.camera]:
+                raise ValueError("Save the selected camera and restart before pairing")
             client.request(PAIR)
             # DJI may spend 30s scanning, 30s discovering GATT and 30s awaiting approval.
             deadline = time.monotonic() + 120
             while time.monotonic() < deadline:
                 time.sleep(1)
                 value = client.info()
-                log(json.dumps(value))
                 if value["phase"] == 7 and not value["command_pending"]:  # CAMERA_PHASE_READY
                     break
+                log(json.dumps(value))
             else:
                 raise TimeoutError("Pairing not confirmed; check the camera approval screen and device status")
         elif args.action == "settings":
-            changes = {key: getattr(args, key) for key in
-                       ("osd_lines", "led_percent", "low_battery_percent", *sorted(CONTROL_KEYS))
-                       if getattr(args, key, None) is not None}
-            if args.user is not None:
-                changes["user_mode_id"] = args.user + 39
-            if isinstance(changes.get("record_mode"), str):
-                changes["record_mode"] = RECORD_MODES[changes["record_mode"]]
-            if not changes:
-                raise ValueError("Choose at least one setting")
             value = client.set_settings(**changes)
         elif args.action == "link-pause":
             value = client.set_settings(link_paused=args.pause == "on")
         elif args.action == "osd":
-            rows = args.rows if hasattr(args, "rows") else json.loads(Path(args.file).read_text(encoding="utf-8"))
             value = client.set_layout(rows)
         elif args.action == "reset":
-            if not args.confirm:
-                raise ValueError("Reset deletes pairing data; pass --confirm to proceed")
             value = client.reset_device(1 if args.scope == "pairings" else 2)
         elif args.action == "update":
             value = client.update(*package, progress=log, cancelled=cancelled)
@@ -514,7 +585,7 @@ def run_device(args, log=print, entered=lambda: None, cancelled=lambda: False):
         if connected:
             try:
                 client.request(EXIT, timeout=.3, retries=1)
-            except (OSError, TimeoutError, DeviceError):
+            except (OSError, DeviceError, ValueError):
                 pass
         port.close()
 
@@ -527,93 +598,114 @@ def gui():
     from serial.tools import list_ports
     root = tk.Tk()
     root.title("RotorREC — camera & firmware")
-    root.geometry("880x760")
+    root.geometry("960x760")
     frame = ttk.Frame(root, padding=12)
     frame.pack(fill="both", expand=True)
     ttk.Label(frame, text="Close Betaflight Configurator. Power the camera controller. Use only on the bench.").pack(anchor="w")
     row = ttk.Frame(frame); row.pack(fill="x", pady=8)
     ttk.Label(row, text="FC port").pack(side="left")
-    port = ttk.Combobox(row, values=[p.device for p in list_ports.comports()], width=14)
+    port_name = tk.StringVar()
+    uart_number = tk.StringVar()
+    port = ttk.Combobox(row, textvariable=port_name, width=14,
+                        postcommand=lambda: port.configure(values=[p.device for p in list_ports.comports()]))
     port.pack(side="left", padx=6)
     ttk.Label(row, text="UART (blank = detect)").pack(side="left")
-    uart = ttk.Entry(row, width=4); uart.pack(side="left", padx=6)
+    uart = ttk.Entry(row, textvariable=uart_number, width=4); uart.pack(side="left", padx=6)
     direct = tk.BooleanVar()
     direct_toggle = ttk.Checkbutton(frame, text="FC is already in passthrough (reconnect without power cycling)", variable=direct)
     direct_toggle.pack(anchor="w")
     camera = ttk.Combobox(frame, values=list(CAMERAS), state="readonly")
     camera.set("action2"); camera.pack(anchor="w", pady=8)
     ttk.Label(frame, text="GoPro hardware validation is pending. Camera changes restart the ESP.").pack(anchor="w")
-    settings_row = ttk.Frame(frame); settings_row.pack(fill="x", pady=6)
+    ttk.Label(frame, text=f"nano = {NANO_LABEL}. {NANO_HINT}").pack(anchor="w")
     fields = {}
-    for label, key, choices, initial in [("USER", "user", (1, 2, 3, 4), 1),
-                                       ("OSD lines", "osd_lines", (2, 4), 2),
-                                       ("LED %", "led_percent", (5, 25, 100), 5),
-                                       ("Low battery % (0=off)", "low_battery_percent", (0, 10, 20, 30), 0)]:
-        ttk.Label(settings_row, text=label).pack(side="left", padx=3)
-        field = ttk.Combobox(settings_row, values=choices, width=4,
-                            state="readonly" if key in ("user", "osd_lines") else "normal")
-        field.set(initial); field.pack(side="left", padx=3)
-        fields[key] = field
-    control_row = ttk.Frame(frame); control_row.pack(fill="x", pady=6)
-    for label, key, choices, initial in [
+
+    def add_fields(width, definitions):
+        group = ttk.Frame(frame)
+        group.pack(fill="x", pady=6)
+        for label, key, choices, initial in definitions:
+            ttk.Label(group, text=label).pack(side="left", padx=3)
+            field = ttk.Combobox(group, values=choices, width=width)
+            field.set(initial)
+            field.pack(side="left", padx=3)
+            fields[key] = field
+
+    add_fields(4, [
+        ("USER", "user", (1, 2, 3, 4), 1),
+        ("OSD lines", "osd_lines", (2, 4), 2),
+        ("LED %", "led_percent", (5, 25, 100), 5),
+        ("Low battery % (0=off)", "low_battery_percent", (0, 10, 20, 30), 0),
+    ])
+    add_fields(8, [
+        ("HiLight USER (0=off)", "hilight_user", (0, 1, 2, 3, 4), 0),
         ("Recording", "record_mode", tuple(RECORD_MODES), "USER"),
         ("Stop delay (s)", "stop_delay_seconds", (0, 3, 5, 10, 30), 5),
-        ("Low remaining (s)", "low_remaining_seconds", (0, 30, 60, 120), 0)]:
-        ttk.Label(control_row, text=label).pack(side="left", padx=3)
-        field = ttk.Combobox(control_row, values=choices, width=8,
-                            state="readonly" if key == "record_mode" else "normal")
-        field.set(initial); field.pack(side="left", padx=3); fields[key] = field
-    flags_row = ttk.Frame(frame); flags_row.pack(fill="x", pady=6)
-    for label, key in [("Record on ARM", "auto_record"), ("Stop on disarm", "auto_stop"),
-                       ("Heads-up warnings", "heads_up_warnings")]:
-        ttk.Label(flags_row, text=label).pack(side="left", padx=3)
-        field = ttk.Combobox(flags_row, values=("On", "Off"), width=5, state="readonly")
-        field.set("On"); field.pack(side="left", padx=3); fields[key] = field
-    settings_ready = False
-    control_ready = False
+        ("Low remaining (s)", "low_remaining_seconds", (0, 30, 60, 120), 0),
+    ])
+    add_fields(5, [
+        ("Record on ARM", "auto_record", ("On", "Off"), "On"),
+        ("Stop on disarm", "auto_stop", ("On", "Off"), "On"),
+        ("Heads-up warnings", "heads_up_warnings", ("On", "Off"), "On"),
+        ("GoPro auto wake", "gopro_auto_wake", ("On", "Off"), "On"),
+    ])
     last_info = {}
-    def forget_settings(event=None):
-        nonlocal settings_ready, control_ready, last_info
-        settings_ready = False
-        control_ready = False
-        last_info = {}
-        direct.set(False)
-        set_controls_busy(False)
-    port.bind("<<ComboboxSelected>>", forget_settings)
-    port.bind("<KeyRelease>", forget_settings)
-    uart.bind("<KeyRelease>", forget_settings)
     ttk.Label(frame, text="Read status before saving. Settings / Link Pause restart the ESP; pairing is retained.").pack(anchor="w")
     buttons = ttk.Frame(frame); buttons.pack(fill="x", pady=8)
     output = tk.Text(frame, wrap="word"); output.pack(fill="both", expand=True)
     events = queue.Queue()
     cancel = threading.Event()
-    busy = False
-    def set_controls_busy(value):
+    active_action = None
+
+    def show(message):
+        output.insert("end", message + "\n")
+        output.see("end")
+
+    def unavailable(key):
+        return ((key in CONTROL_KEYS and "control_raw" not in last_info) or
+                (key in GOPRO_KEYS and last_info.get("gopro_controls") != 1) or
+                (key == "gopro_auto_wake" and last_info.get("camera") == CAMERAS["nano"]))
+
+    def refresh_controls():
         # A reply belongs to the connection that started the worker. Keep that
         # connection immutable until all its queued replies have been consumed.
-        port.configure(state="disabled" if value else "normal")
-        uart.configure(state="disabled" if value else "normal")
-        direct_toggle.configure(state="disabled" if value else "normal")
-        camera.configure(state="disabled" if value else "readonly")
+        busy = active_action is not None
+        for widget in (port, uart, direct_toggle):
+            widget.configure(state="disabled" if busy else "normal")
+        camera.configure(state="disabled" if busy else "readonly")
         for key, field in fields.items():
-            field.configure(state="disabled" if value or (key in CONTROL_KEYS and not control_ready) else
-                            "readonly" if key in ("user", "osd_lines", "record_mode", "auto_record", "auto_stop", "heads_up_warnings") else "normal")
+            state = "normal" if key in NUMERIC_LIMITS else "readonly"
+            field.configure(state="disabled" if busy or unavailable(key) else state)
+        for group in (buttons, settings_buttons, reset_buttons):
+            for button in group.winfo_children():
+                button.configure(state="disabled" if busy else "normal")
+        cancel_button.configure(state="normal" if active_action == "update" else "disabled")
+
+    def forget_settings(*_):
+        nonlocal last_info
+        last_info = {}
+        direct.set(False)
+        refresh_controls()
+
+    # Track edits including mouse paste, without clearing on Tab or arrow keys.
+    port_name.trace_add("write", forget_settings)
+    uart_number.trace_add("write", forget_settings)
+
     def start(action, layout_rows=None):
-        nonlocal busy
-        if busy:
+        nonlocal active_action
+        if active_action:
             return
         try:
-            selected_uart = int(uart.get()) if uart.get().strip() else None
-            if selected_uart is not None and not 1 <= selected_uart <= 20:
+            uart_text = uart.get().strip()
+            if uart_text and (not uart_text.isdecimal() or not 1 <= int(uart_text) <= 20):
                 raise ValueError("UART must be between 1 and 20")
             if not port.get().strip():
                 raise ValueError("Choose the flight-controller port")
-            if action in ("settings", "pause", "resume") and not settings_ready:
+            if action in ("settings", "pause", "resume") and "settings_raw" not in last_info:
                 raise ValueError("Read status on this connection before changing settings")
             file = filedialog.askopenfilename(filetypes=[("RotorREC update", "*.zip")]) if action == "update" else None
             if action == "update" and not file:
                 return
-            args = argparse.Namespace(action=action, port=port.get(), uart=selected_uart,
+            args = argparse.Namespace(action=action, port=port.get().strip(), uart=int(uart_text) if uart_text else None,
                                       direct=direct.get(), camera=camera.get(), file=file)
             if action in ("reset-pairings", "reset-factory"):
                 if last_info.get("reset_capable") != 1:
@@ -626,47 +718,58 @@ def gui():
             if action == "osd":
                 if last_info.get("osd_layout_version") != 1:
                     raise ValueError("Read status from firmware supporting OSD layouts first")
-                encode_layout(layout_rows)
                 args.rows = layout_rows
             if action == "settings":
                 for key, field in fields.items():
-                    if key in CONTROL_KEYS and not control_ready:
+                    if unavailable(key):
                         continue
                     selected = field.get()
-                    parsed = RECORD_MODES[selected] if key == "record_mode" else \
-                        selected == "On" if key in ("auto_record", "auto_stop", "heads_up_warnings") else int(selected)
-                    setattr(args, key, parsed)
-                if not 1 <= args.led_percent <= 100 or not 0 <= args.low_battery_percent <= 100:
-                    raise ValueError("LED must be 1–100%; low battery must be 0–100%")
+                    if key in NUMERIC_LIMITS:
+                        selected = _setting_number(key, selected)
+                    elif key == "record_mode":
+                        selected = RECORD_MODES[selected]
+                    elif selected in ("On", "Off"):
+                        selected = selected == "On"
+                    else:
+                        selected = int(selected)
+                    setattr(args, key, selected)
             elif action in ("pause", "resume"):
                 args.action = "link-pause"
                 args.pause = "on" if action == "pause" else "off"
-        except ValueError as exc:
-            output.insert("end", str(exc) + "\n"); return
-        busy = True
-        set_controls_busy(True)
+        except (ValueError, argparse.ArgumentTypeError) as exc:
+            show(str(exc))
+            return
+        active_action = action
+        refresh_controls()
         cancel.clear()
+
         def worker():
             try:
                 run_device(args, events.put, lambda: events.put(("passthrough",)), cancel.is_set)
             except Exception as exc:
-                events.put(f"FAILED: {exc}\nPower-cycle FC before a fresh connection, or use reconnect if still in passthrough.")
+                events.put(("failed", str(exc)))
             finally:
                 events.put(None)
         threading.Thread(target=worker, daemon=True).start()
+
     for label, action in [("Read status", "info"), ("Save camera & restart", "camera"),
                           ("Pair camera", "pair"), ("Update firmware", "update")]:
         ttk.Button(buttons, text=label, command=lambda a=action: start(a)).pack(side="left", padx=3)
-    ttk.Button(buttons, text="Cancel update", command=cancel.set).pack(side="left", padx=3)
+    cancel_button = ttk.Button(buttons, text="Cancel update", command=cancel.set)
+    cancel_button.pack(side="left", padx=3)
     settings_buttons = ttk.Frame(frame); settings_buttons.pack(fill="x", pady=6, before=output)
     for label, action in [("Save settings & restart", "settings"), ("Pause camera link", "pause"),
                           ("Resume camera link", "resume")]:
         ttk.Button(settings_buttons, text=label, command=lambda a=action: start(a)).pack(side="left", padx=3)
+
     def edit_layout():
-        if busy or last_info.get("osd_layout_version") != 1:
-            output.insert("end", "Read status from firmware supporting OSD layouts first.\n"); return
+        if last_info.get("osd_layout_version") != 1:
+            show("Read status from firmware supporting OSD layouts first.")
+            return
         popup = tk.Toplevel(root); popup.title("OSD layout — 16 visible cells per row")
-        ttk.Label(popup, text="{state} {battery} {elapsed} {remaining} {format} {space} {mode}\nASCII text; blank keeps default. Errors always occupy row 1.").pack(padx=12, pady=8)
+        popup.transient(root)
+        popup.grab_set()
+        ttk.Label(popup, text=OSD_TOKENS + "\nASCII text. Blank keeps the default. Errors occupy row 1.").pack(padx=12, pady=8)
         entries = []
         for i, value in enumerate(last_info["saved_osd_layout"]):
             row = ttk.Frame(popup); row.pack(fill="x", padx=12, pady=3)
@@ -674,63 +777,80 @@ def gui():
             field = ttk.Entry(row, width=55); field.insert(0, value); field.pack(side="left"); entries.append(field)
         def save():
             rows = [field.get() for field in entries]
-            try: encode_layout(rows)
+            try:
+                encode_layout(rows)
             except ValueError as exc:
-                output.insert("end", str(exc) + "\n"); return
+                messagebox.showerror("Invalid OSD layout", str(exc), parent=popup)
+                return
             popup.destroy(); start("osd", rows)
         ttk.Button(popup, text="Save, restart and verify", command=save).pack(pady=8)
+
     def export_diagnostics():
-        if busy or not last_info: return
+        if not last_info:
+            show("Read status before exporting diagnostics.")
+            return
         filename = filedialog.asksaveasfilename(defaultextension=".json", initialfile="rotorrec-diagnostics.json")
         if filename:
-            Path(filename).write_text(json.dumps({"device": last_info, "log": output.get("1.0", "end"),
-                "hardware_verified": False}, indent=2), encoding="utf-8")
+            report = {"device": last_info, "log": output.get("1.0", "end"), "hardware_verified": False}
+            try:
+                Path(filename).write_text(json.dumps(report, indent=2), encoding="utf-8")
+            except OSError as exc:
+                show(f"Could not export diagnostics: {exc}")
+            else:
+                show(f"Diagnostics saved to {filename}")
+
     ttk.Button(settings_buttons, text="Edit OSD", command=edit_layout).pack(side="left", padx=3)
     ttk.Button(settings_buttons, text="Export diagnostics", command=export_diagnostics).pack(side="left", padx=3)
     reset_buttons = ttk.Frame(frame); reset_buttons.pack(fill="x", before=output, pady=4)
     ttk.Button(reset_buttons, text="Remove all camera pairings", command=lambda: start("reset-pairings")).pack(side="left", padx=3)
     ttk.Button(reset_buttons, text="Factory reset", command=lambda: start("reset-factory")).pack(side="left", padx=3)
+
+    def display_status(value):
+        nonlocal last_info
+        text = describe_status(value)
+        saved = _saved_settings(value) if "settings_raw" in value else {}
+        last_info = value
+        for name, ident in CAMERAS.items():
+            if ident == value.get("camera"):
+                camera.set(name)
+        if saved:
+            saved["user"] = saved["user_mode_id"] - 39
+            for key, field in fields.items():
+                if unavailable(key):
+                    continue
+                selected = saved[key]
+                if key == "record_mode":
+                    selected = MODE_NAMES[selected]
+                elif type(selected) is bool:
+                    selected = "On" if selected else "Off"
+                field.set(selected)
+        show(text)
+
     def poll():
-        nonlocal busy, settings_ready, control_ready, last_info
+        nonlocal active_action, last_info
         while not events.empty():
             item = events.get_nowait()
             if item == ("passthrough",):
                 direct.set(True)
             elif item is None:
-                busy = False
-                set_controls_busy(False)
+                active_action = None
+                refresh_controls()
+            elif isinstance(item, tuple):
+                # A failed reboot can leave a different firmware running.
+                last_info = {}
+                show(f"FAILED: {item[1]}\nRead status again before saving changes.")
+            elif item.startswith("{"):
+                try:
+                    display_status(json.loads(item))
+                except (ValueError, TypeError, KeyError) as exc:
+                    last_info = {}
+                    show(f"Invalid device status: {exc}")
             else:
-                if item.startswith("{"):
-                    try:
-                        value = json.loads(item)
-                        last_info = value
-                        if value.get("camera") in CAMERAS.values():
-                            camera.set(next(name for name, ident in CAMERAS.items() if ident == value["camera"]))
-                        if "settings_raw" in value:
-                            saved = decode_settings(value.get("saved_settings_raw", value["settings_raw"]))
-                            control_ready = "control_raw" in value
-                            if control_ready:
-                                saved.update(decode_control(value.get("saved_control_raw", value["control_raw"])))
-                            for key, field in fields.items():
-                                if key in CONTROL_KEYS and not control_ready:
-                                    continue
-                                selected = saved["user_mode_id"] - 39 if key == "user" else saved[key]
-                                if key == "record_mode":
-                                    selected = next(name for name, number in RECORD_MODES.items() if number == selected)
-                                elif type(selected) is bool:
-                                    selected = "On" if selected else "Off"
-                                field.set(selected)
-                            settings_ready = True
-                        else:
-                            settings_ready = False
-                        item = describe_status(value)
-                    except (ValueError, TypeError, KeyError):
-                        pass
-                output.insert("end", item + "\n"); output.see("end")
+                show(item)
         root.after(100, poll)
     # Do not terminate a Flash transfer by accidentally closing the window.
-    root.protocol("WM_DELETE_WINDOW", lambda: None if busy else root.destroy())
-    set_controls_busy(False)
+    root.protocol("WM_DELETE_WINDOW", lambda: None if active_action else root.destroy())
+    refresh_controls()
     poll(); root.mainloop()
 
 
@@ -751,16 +871,17 @@ def main():
     settings = commands.add_parser("settings", help="Save selected settings and restart; unspecified values are retained")
     settings.add_argument("--user", type=int, choices=range(1, 5))
     settings.add_argument("--osd-lines", type=int, choices=(2, 4))
-    settings.add_argument("--led-percent", type=int, choices=range(1, 101))
-    settings.add_argument("--low-battery-percent", type=int, choices=range(0, 101))
+    for key, (low, high) in NUMERIC_LIMITS.items():
+        settings.add_argument("--" + key.replace("_", "-"), metavar=f"{low}..{high}",
+                              type=lambda text, k=key: _setting_number(k, text))
+    settings.add_argument("--hilight-user", type=int, choices=range(5), help="GoPro HiLight USER (0 disables)")
     settings.add_argument("--record-mode", choices=RECORD_MODES)
-    settings.add_argument("--stop-delay-seconds", type=int, choices=range(31))
-    settings.add_argument("--low-remaining-seconds", type=int, choices=range(3601))
-    for option in ("auto-record", "auto-stop", "heads-up-warnings"):
+    for option in ("auto-record", "auto-stop", "heads-up-warnings", "gopro-auto-wake"):
         settings.add_argument("--" + option, action=argparse.BooleanOptionalAction, default=None)
     pause = commands.add_parser("link-pause", help="Save Link Pause on/off and restart; retains pairing")
     pause.add_argument("pause", choices=("on", "off"))
-    camera = commands.add_parser("camera"); camera.add_argument("camera", choices=CAMERAS)
+    camera = commands.add_parser("camera", description=f"nano = {NANO_LABEL}. {NANO_HINT}")
+    camera.add_argument("camera", choices=CAMERAS)
     update = commands.add_parser("update"); update.add_argument("file")
     pack = commands.add_parser("pack"); pack.add_argument("binary"); pack.add_argument("output")
     args = parser.parse_args()

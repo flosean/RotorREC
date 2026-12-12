@@ -16,7 +16,12 @@ bool bf_mode_map_parse(bf_mode_map_t *map, uint8_t permanent_id,
     if (length == 0 || length > 128 || (permanent_id != 0 && (permanent_id < 40 || permanent_id > 43))) {
         return false;
     }
+    for (unsigned i = 0; i < 4; ++i) map->user_bits[i] = -1;
     for (size_t i = 0; i < length; ++i) {
+        if (payload[i] >= 40 && payload[i] <= 43) {
+            int *bit = &map->user_bits[payload[i] - 40];
+            *bit = *bit == -1 ? (int)i : -2; /* Ambiguous mappings cannot trigger tags. */
+        }
         if (payload[i] == permanent_id) {
             if (map->mode_bit >= 0) return false;
             map->mode_bit = (int)i;
@@ -105,8 +110,7 @@ bf_record_action_t bf_record_policy_step(bf_record_policy_t *p, uint32_t now_ms,
         p->stable = active;
         p->pending = true;
     }
-    if (!p->pending || camera->phase != CAMERA_PHASE_READY || !camera->recording_valid ||
-        camera->saving || camera->command_pending) return BF_RECORD_NONE;
+    if (!p->pending || !camera_can_request_recording(camera)) return BF_RECORD_NONE;
     /* One explicit set request per stable edge. Never retry a blind toggle. */
     p->pending = false;
     if (camera->recording == active) return BF_RECORD_NONE;
@@ -143,6 +147,31 @@ uint8_t bf_stop_delay_remaining(const bf_automation_t *p, uint32_t now,
     uint32_t elapsed = now - p->stop_since_ms;
     uint32_t duration = (uint32_t)s->stop_delay_seconds * 1000;
     return elapsed >= duration ? 0 : (uint8_t)((duration - elapsed + 999) / 1000);
+}
+
+static bool button_pressed(bf_record_policy_t *b, uint32_t now, bool active)
+{
+    if (!b->sample_valid || active != b->candidate) {
+        b->sample_valid = true; b->candidate = active; b->since_ms = now;
+    } else if ((uint32_t)(now - b->since_ms) >= 200) {
+        if (!active) b->low_seen = true;
+        bool pressed = b->low_seen && active && !b->stable;
+        b->stable = active;
+        return pressed;
+    }
+    return false;
+}
+
+bool bf_hilight_step(bf_automation_t *p, uint32_t now, bool valid, bool active,
+    const rr_settings_t *s, const camera_controller_state_t *c)
+{
+    if (!valid || !s->hilight_user || s->link_paused || s->record_mode == RR_RECORD_OFF ||
+        c->protocol != CAMERA_PROTOCOL_GOPRO || c->phase != CAMERA_PHASE_READY ||
+        !c->recording_valid || !c->recording || c->saving || c->command_pending) {
+        p->hilight = (bf_record_policy_t){0};
+        return false;
+    }
+    return button_pressed(&p->hilight, now, active);
 }
 
 bf_record_action_t bf_automation_step(bf_automation_t *p, uint32_t now,
@@ -195,26 +224,13 @@ bf_record_action_t bf_automation_step(bf_automation_t *p, uint32_t now,
         if (!p->arm_initialized || p->arm_candidate != p->armed ||
             (uint32_t)(now - p->arm_since_ms) < 200) return BF_RECORD_NONE;
     }
-    bool ready = c->phase == CAMERA_PHASE_READY && c->recording_valid &&
-        !c->saving && !c->command_pending;
-    if (s->record_mode == RR_RECORD_BUTTON || s->record_mode == RR_RECORD_COMBI) {
-        bf_record_policy_t *b = &p->user;
-        if (!b->sample_valid || mode->active != b->candidate) {
-            b->sample_valid = true; b->candidate = mode->active; b->since_ms = now;
-        } else if ((uint32_t)(now - b->since_ms) >= 200) {
-            if (!b->low_seen) {
-                if (!mode->active) { b->low_seen = true; b->stable = false; }
-            } else if (mode->active != b->stable) {
-                b->stable = mode->active;
-                /* Never queue a blind toggle to execute after a reconnect. */
-                if (b->stable && ready) {
-                    p->target = p->stop_delay_active ? true : !c->recording;
-                    p->intent_valid = true;
-                    p->stop_delay_active = false;
-                    p->attempted = false;
-                }
-            }
-        }
+    bool ready = camera_can_request_recording(c);
+    if ((s->record_mode == RR_RECORD_BUTTON || s->record_mode == RR_RECORD_COMBI) &&
+        button_pressed(&p->user, now, mode->active) && ready) {
+        p->target = p->stop_delay_active ? true : !c->recording;
+        p->intent_valid = true;
+        p->stop_delay_active = false;
+        p->attempted = false;
     }
     if (p->stop_delay_active) {
         if (bf_stop_delay_remaining(p, now, s)) return BF_RECORD_NONE;
@@ -230,21 +246,36 @@ bf_record_action_t bf_automation_step(bf_automation_t *p, uint32_t now,
     return p->target ? BF_RECORD_START : BF_RECORD_STOP;
 }
 
+static bool battery_available(const camera_controller_state_t *camera)
+{
+    return camera->phase == CAMERA_PHASE_READY && camera->battery_valid && camera->snapshot.battery <= 100;
+}
+
+static void osd_storage(const camera_controller_state_t *camera, bool valid, char text[17])
+{
+    const char *store = camera->protocol == CAMERA_PROTOCOL_DJI_NANO ? "INT" : "SD";
+    if (valid && camera->snapshot.remain_capacity_valid)
+        snprintf(text, 17, "%s %luMB", store, (unsigned long)camera->snapshot.remain_capacity);
+    else
+        snprintf(text, 17, "%s --", store);
+}
+
 void bf_camera_osd(const camera_controller_state_t *camera, char lines[2][17])
 {
+    if (camera->protocol == CAMERA_PROTOCOL_DJI_NANO && camera->phase == CAMERA_PHASE_VERIFYING) {
+        snprintf(lines[0], 17, "NANO PAIR %04u", camera->pairing_code);
+        strcpy(lines[1], "CHECK CAMERA");
+        return;
+    }
     bool connected = camera->phase == CAMERA_PHASE_READY;
     const char *state = !connected ? "CAM NO LINK" : !camera->recording_valid ? "CAM STATUS ?" :
         camera->saving ? "CAM BUSY" : camera->recording ? "CAM REC" : "CAM STANDBY";
-    snprintf(lines[0], 17, "%s", state);
-    if (camera->record_result != CAMERA_RECORD_OK)
-        snprintf(lines[0], 17, "%s", camera_record_message(camera->record_result));
-    else if (camera->stop_persistence_error)
-        snprintf(lines[0], 17, "!STOP NOT SAVED");
-    else if (camera->warnings)
-        snprintf(lines[0], 17, "%s", camera_warning_message(camera->warnings));
-    else if (camera->stop_delay_remaining)
+    const char *alert = camera_alert(camera);
+    if (!*alert && camera->stop_delay_remaining)
         snprintf(lines[0], 17, "REC STOP IN %uS", camera->stop_delay_remaining);
-    if (connected && camera->battery_valid && camera->snapshot.battery <= 100) {
+    else
+        snprintf(lines[0], 17, "%s", *alert ? alert : state);
+    if (battery_available(camera)) {
         snprintf(lines[1], 17, "CAM BAT %u%%", (unsigned)camera->snapshot.battery);
     } else {
         snprintf(lines[1], 17, "CAM BAT --");
@@ -273,7 +304,7 @@ void bf_camera_osd_configured(const camera_controller_state_t *camera,
     }
     bf_camera_osd(camera, lines);
     bool connected = camera->phase == CAMERA_PHASE_READY;
-    bool battery = connected && camera->battery_valid && camera->snapshot.battery <= 100;
+    bool battery = battery_available(camera);
     unsigned threshold = settings->low_battery_percent;
     unsigned recovery = threshold > 97 ? 100 : threshold + 3;
     if (!battery || !threshold) state->low_battery = false;
@@ -284,9 +315,8 @@ void bf_camera_osd_configured(const camera_controller_state_t *camera,
     if (settings->osd_lines != 4) return;
 
     bool telemetry = connected && camera->snapshot.valid;
-    if (telemetry && camera->recording_valid && camera->recording && !camera->saving &&
-        !camera->command_pending && camera->snapshot.record_time_valid &&
-        camera->record_result == CAMERA_RECORD_OK && !camera->stop_persistence_error && !camera->warnings) {
+    if (telemetry && camera_can_request_recording(camera) && camera->recording &&
+        camera->snapshot.record_time_valid && !camera->stop_delay_remaining && !*camera_alert(camera)) {
         char elapsed[10];
         osd_duration(camera->snapshot.record_time, elapsed);
         if (camera->snapshot.record_time_estimated) snprintf(lines[0], 17,
@@ -308,12 +338,7 @@ void bf_camera_osd_configured(const camera_controller_state_t *camera,
         }
         lines[2][i] = '\0';
     }
-    if (telemetry && camera->snapshot.remain_capacity_valid)
-        snprintf(lines[3], 17, "SD %luMB", (unsigned long)camera->snapshot.remain_capacity);
-    else
-        snprintf(lines[3], 17, "SD --");
-    if (camera->stop_delay_remaining && camera->record_result == CAMERA_RECORD_OK && !camera->stop_persistence_error && !camera->warnings)
-        snprintf(lines[0], 17, "REC STOP IN %uS", camera->stop_delay_remaining);
+    osd_storage(camera, telemetry, lines[3]);
 }
 
 void bf_camera_osd_layout(const camera_controller_state_t *camera,
@@ -321,12 +346,14 @@ void bf_camera_osd_layout(const camera_controller_state_t *camera,
     char lines[4][17])
 {
     bf_camera_osd_configured(camera, settings, state, lines);
+    if (camera->protocol == CAMERA_PROTOCOL_DJI_NANO && camera->phase == CAMERA_PHASE_VERIFYING) return;
     if (settings->link_paused || camera->phase == CAMERA_PHASE_LINK_PAUSED || !rr_osd_layout_valid(layout)) return;
-    char values[7][32] = {{0}};
-    static const char *tokens[] = {"{state}", "{battery}", "{elapsed}", "{remaining}", "{format}", "{space}", "{mode}"};
+    if (!layout->rows[0][0] && !layout->rows[1][0] &&
+        (settings->osd_lines == 2 || (!layout->rows[2][0] && !layout->rows[3][0]))) return;
+    char values[RR_OSD_TOKEN_COUNT][32] = {{0}};
     snprintf(values[0], sizeof(values[0]), "%s", lines[0]);
     bool valid = camera->phase == CAMERA_PHASE_READY && camera->snapshot.valid;
-    if (camera->phase == CAMERA_PHASE_READY && camera->battery_valid && camera->snapshot.battery <= 100)
+    if (battery_available(camera))
         snprintf(values[1], sizeof(values[1]), "%s%u%%", state->low_battery ? "LOW BAT " : "B", camera->snapshot.battery);
     else strcpy(values[1], "B--");
     char duration[10];
@@ -339,29 +366,30 @@ void bf_camera_osd_layout(const camera_controller_state_t *camera,
         snprintf(values[3], sizeof(values[3]), "R%s", duration);
     } else strcpy(values[3], "R--");
     snprintf(values[4], sizeof(values[4]), "%.20s", valid && camera->snapshot.parameters_valid ? camera->snapshot.parameters : "FORMAT --");
-    if (valid && camera->snapshot.remain_capacity_valid)
-        snprintf(values[5], sizeof(values[5]), "SD %luMB", (unsigned long)camera->snapshot.remain_capacity);
-    else strcpy(values[5], "SD --");
+    osd_storage(camera, valid, values[5]);
     snprintf(values[6], sizeof(values[6]), "%.20s", valid && camera->snapshot.mode_valid ? camera->snapshot.mode : "MODE --");
+    if (valid && camera->snapshot.preset_valid)
+        snprintf(values[7], sizeof(values[7]), "%s%lu", camera->protocol == CAMERA_PROTOCOL_DJI_RSDK ? "C" : "P",
+                 (unsigned long)camera->snapshot.preset);
+    else strcpy(values[7], "--");
+    if (valid && camera->snapshot.hilights_valid)
+        snprintf(values[8], sizeof(values[8]), "H%u", camera->snapshot.hilights);
+    else strcpy(values[8], "H--");
+    snprintf(values[9], sizeof(values[9]), "%.4s", valid && camera->snapshot.eis[0] ? camera->snapshot.eis : "--");
     for (unsigned row = 0; row < settings->osd_lines; ++row) {
         if (!layout->rows[row][0]) continue;
         unsigned used = 0;
         for (unsigned i = 0; layout->rows[row][i] && used < 16;) {
             if (layout->rows[row][i] != '{') { lines[row][used++] = layout->rows[row][i++]; continue; }
-            for (unsigned token = 0; token < 7; ++token) {
-                size_t n = strlen(tokens[token]);
-                if (strncmp(layout->rows[row] + i, tokens[token], n)) continue;
-                i += (unsigned)n;
-                for (unsigned j = 0; values[token][j] && used < 16; ++j) {
-                    unsigned char c = (unsigned char)values[token][j];
-                    lines[row][used++] = c >= 32 && c <= 126 ? (char)c : '?';
-                }
-                break;
+            int token = rr_osd_token(layout->rows[row], &i);
+            if (token < 0) break;
+            for (unsigned j = 0; values[token][j] && used < 16; ++j) {
+                unsigned char c = (unsigned char)values[token][j];
+                lines[row][used++] = c >= 32 && c <= 126 ? (char)c : '?';
             }
         }
         lines[row][used] = 0;
     }
     /* Safety messages always own row 1, even if the user moved or removed {state}. */
-    if (camera->record_result != CAMERA_RECORD_OK || camera->stop_persistence_error ||
-        camera->warnings || camera->stop_delay_remaining) snprintf(lines[0], 17, "%.16s", values[0]);
+    if (*camera_alert(camera) || camera->stop_delay_remaining) snprintf(lines[0], 17, "%.16s", values[0]);
 }

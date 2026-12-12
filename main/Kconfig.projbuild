@@ -6,7 +6,7 @@ config BF_CAM_LCD
     default n
 
 config BF_CAM_UART_ENABLED
-    bool "Enable Betaflight MSP UART bridge"
+    bool
     default y
     help
         Uses UART1, independent of USB logging. Never writes flight-control settings.
@@ -24,9 +24,24 @@ config BF_CAM_UART_RX_GPIO
     default 19
 
 config BF_CAM_UART_BAUD
-    int "MSP baud rate (must match FC port)"
-    range 9600 460800
+    int
     default 115200
+
+config BF_CAM_MINI_R4
+    bool "RotorREC C3 Mini R4 with active-high green GPIO4 and red GPIO10"
+    depends on IDF_TARGET_ESP32C3
+    default n
+
+config BF_CAM_LED_GPIO
+    int "WS2812 data GPIO"
+    depends on IDF_TARGET_ESP32C3 && !BF_CAM_MINI_R4
+    range 0 21
+    default 10
+
+config BF_CAM_LED_GRB
+    bool "Send WS2812 colors in GRB order"
+    depends on IDF_TARGET_ESP32C3 && !BF_CAM_MINI_R4
+    default n
 
 config BF_CAM_USER_MODE_ID
     int "Recording USER mode permanent ID (USER1=40 through USER4=43)"

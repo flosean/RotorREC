@@ -8,19 +8,21 @@ Current firmware version: **1.2.0-dev (new features pending hardware validation)
 
 ## Features
 
-- Chrome/Edge Web Serial configurator and Python passthrough manager: select Action 2 / DJI R SDK / GoPro, pair cameras, and update over the existing UART using dual app slots and rollback. See [passthrough setup](docs/passthrough.md); new functionality is not yet hardware-validated.
+- [GoPro and DJI changes and CAMLINK comparison (2026-12-12)](docs/camlink-comparison-2026-12-12.md) covers GoPro HiLight and wake controls, preset and tag readouts, DJI R SDK 360 video modes, stabilization readouts, sleep and pre-record warnings. Hardware validation is pending.
+- The Chrome/Edge configurator and Python [passthrough manager](docs/passthrough.md) support camera selection, pairing and dual-slot firmware updates over UART.
+- [DJI Osmo Nano (experimental)](docs/osmo-nano.md) supports a saved BLE target, normal video start/stop and camera-reported OSD data. Wake the camera manually. Hardware acceptance is pending.
 - Saved USER1-USER4 selection, two/four OSD lines, C3 LED brightness and optional low-battery warning. Four-line DJI R SDK telemetry uses individually validated camera fields. See [camera settings](docs/camera-settings.md).
 - Development additions: shared recording failure/unknown feedback, ARM/Button/Combi/Off modes, 0–30 second disarm delay with re-arm cancellation, persisted pending STOP, per-field telemetry warnings and editable OSD templates. Final acceptance is tracked in the [completion plan](docs/recording-completion-plan.md).
 - Ground-only phone Wi-Fi settings/update, pairing removal/factory reset, diagnostics export and a separate explicit Betaflight OSD installation tool. See the [configurator guide](tools/web-configurator/README.md). Wi-Fi mode stops BLE/FC control; it is not an FC arming interlock.
 - Persistent Link Pause retains pairing, disables BLE and clears the owned camera OSD lines. Resume from the manager or by holding BOOT for 1.2 seconds.
 - DJI Action 2 legacy BLE/DUML: pairing, saved camera profiles, automatic reconnection, recording control, actual recording state, and battery level.
-- DJI public R SDK: a separate protocol path for Action 4; connection, recording control, and recording settings were verified in an earlier hardware revision.
+- DJI public R SDK: a separate protocol path for Action 4 / 5 Pro / 6 and Osmo 360. On Action 4, connection, recording control, and recording settings were verified in an earlier hardware revision.
 - DJI R SDK reconnect restores the full session; recording requests require a recognized video state and camera confirmation after the ACK. Photo, pre-recording, playback and unknown states block shutter control.
-- GoPro official Open GoPro BLE: runtime-selectable pairing, saved target, reconnection, video start/stop, actual encoding status, battery, and keepalive. Hardware validation is pending; see [GoPro setup](docs/gopro.md).
+- The [Open GoPro BLE adapter](docs/gopro.md) selects one-byte or two-byte IDs automatically and supports pairing, reconnection, video start/stop, encoding status, battery and keepalive. The Mission 1 and Mission 1 Pro path has passed simulated tests. GoPro hardware validation is pending.
 - Betaflight USER1-USER4 recording control. USER1 is the default; assign the AUX channel and switch range in Betaflight Modes.
 - OSD Custom Messages 1/2 for camera status/battery by default; optional 3/4 for settings/storage. Action 2 elapsed time is explicitly estimated from a confirmed start. GoPro optional time/storage/format queries fall back to basic status when unavailable; unsupported fields remain unknown.
 - Short-press BOOT to toggle recording; hold 1.2–8 seconds and release to pair or resume Link Pause. Hold at least 8 seconds after normal boot and release for Wi-Fi. Known armed/failsafe/stale FC state blocks maintenance entry; recording, saving, pending commands and unresolved recording results also block it. Do not hold BOOT during power-on for this gesture.
-- ESP32-C3-Zero RGB status indicator or ESP32-C6-LCD-1.47 display interface.
+- C3 Mini R4 red and green indicators, C3-Zero RGB indicator or C6-LCD-1.47 display.
 
 ## Support status
 
@@ -32,17 +34,18 @@ Current firmware version: **1.2.0-dev (new features pending hardware validation)
 | ESP32-C6-LCD-1.47 | LCD verified previously; current-version hardware regression remains open |
 | Betaflight UART and OSD | Tested on real hardware and confirmed working by the project owner |
 | GoPro | Official Open GoPro BLE adapter implemented; hardware compatibility and functional validation pending |
-| DJI Osmo Nano | Public implementations researched; no Nano adapter enabled. Public DJI R SDK support is not confirmed; see the [protocol/source comparison](docs/camera-protocol-research.md) |
-| 1.2 settings, four-line OSD, warnings and Link Pause | Implemented; host tests and both board builds pass; current-version hardware acceptance remains pending |
+| DJI Osmo Nano | Experimental DUML adapter, ID 4. [Setup and hardware acceptance](docs/osmo-nano.md) |
+| 1.2 settings, four-line OSD, warnings and Link Pause | Implemented; host tests and all three board builds pass; current-version hardware acceptance remains pending |
 
 See [verification status](docs/verification-status.md) for evidence and remaining checks.
 
-The [2026-10-22 protocol research](docs/camera-protocol-research.md) compares official DJI/Open GoPro sources, CAMLINK and public ESP32/Swift implementations. The Action 2 command payloads and verified status fields are retained; its DUML receiver now handles split and concatenated frames. These changes require hardware regression separately from the earlier verified Action 2 baseline.
+The historical [2026-10-22 protocol research](docs/camera-protocol-research.md) compares official DJI/Open GoPro sources, CAMLINK and public ESP32/Swift implementations. The Action 2 command payloads and verified status fields are retained; its DUML receiver now handles split and concatenated frames. These changes require hardware regression separately from the earlier verified Action 2 baseline.
 
 ## Hardware and wiring
 
 | Board | ESP32 TX to FC RX | ESP32 RX to FC TX | Local interface |
 | --- | --- | --- | --- |
+| [RotorREC C3 Mini R4](docs/c3-mini-r4.md) (4 MB) | GPIO21 | GPIO20 | JP1 BOOT pads, RST, green GPIO4, red GPIO10, native USB |
 | Waveshare ESP32-C3-Zero (4 MB) | GP0 | GP1 | BOOT, GPIO10 RGB, USB logs |
 | Waveshare ESP32-C6-LCD-1.47 (8 MB) | GPIO18 | GPIO19 | BOOT, LCD, USB logs |
 
@@ -61,6 +64,8 @@ git clone https://github.com/flosean/RotorREC.git
 cd RotorREC
 ```
 
+For the custom **C3 Mini R4**, run `./tools/passthrough.ps1 -Board r4` from PowerShell. See [R4 wiring and first installation](docs/c3-mini-r4.md).
+
 ESP32-C3-Zero, without a display or downloaded component dependencies:
 
 ```sh
@@ -75,9 +80,9 @@ idf.py -B build-passthrough-c6 -DIDF_TARGET=esp32c6 -DSDKCONFIG=build-passthroug
 idf.py -B build-passthrough-c6 -p PORT flash monitor
 ```
 
-Replace `PORT` with your serial port. Use separate build directories for the two boards and flash only the image for your board. See [building and flashing](docs/build-and-flash.md) for PowerShell wrappers and tool requirements.
+Replace `PORT` with your serial port. Use a separate build directory for each board and flash only the image for your board. See [building and flashing](docs/build-and-flash.md) for PowerShell wrappers and tool requirements.
 
-Action 2 is the default. Select DJI R SDK or GoPro with the [passthrough manager](docs/passthrough.md); changing the selection restarts the ESP. Version 1.0 installations require one USB installation of the new bootloader, partition table and application before passthrough updates work.
+Action 2 is the default. Select DJI R SDK, Osmo Nano or GoPro with the [passthrough manager](docs/passthrough.md). Changing the selection restarts the ESP. Version 1.0 installations require one USB installation of the new bootloader, partition table and application before passthrough updates work.
 
 ## Camera settings and Link Pause
 
@@ -115,7 +120,7 @@ main/
   platform/        Button, LCD, and RGB hardware interfaces
   ui/              Display, headless logging, and status indication
 components/        Required DJI and Waveshare components
-config/            Board and GoPro protocol defaults
+config/            Board defaults and partition tables
 tests/             Host tests for protocol, control policy, and status indication
 tools/             Build and test entry points
 docs/              Setup, architecture, requirements, and verification
@@ -128,19 +133,17 @@ Only current source, tests, and documentation are tracked. Build output, packet 
 
 ## Tests
 
-On Windows, install Visual Studio C++ Build Tools and run:
+On Windows, use Visual Studio C++ Build Tools and a Python environment with pyserial. Run the native suites and Python manager tests together, followed by the Tk and Node checks.
 
 ```powershell
-.\tools\test-betaflight.ps1
-.\tools\test-gopro.ps1
-.\tools\test-dji.ps1
-.\tools\test-management.ps1
+.\tools\test-all.ps1
 python tests/test_manager_gui.py
+node --test tests/test_web_configurator.mjs tests/test_bf_setup.mjs
 ```
 
-Tests cover MSP framing, USER policy, two/four-line OSD, LED brightness, actual DJI telemetry callbacks and management storage/update failures. The GUI test requires Python with tkinter and pyserial. Current results and hardware acceptance are tracked in [verification status](docs/verification-status.md).
+For a single suite, use `-Suite betaflight`, `-Suite dji`, `-Suite gopro` or `-Suite management`. The existing per-suite scripts remain available. Tests cover MSP framing, USER policy, two/four-line OSD, LED brightness, DJI telemetry callbacks and management storage/update failures. The GUI test requires tkinter.
 
-On 2026-10-22, the full user-flow software audit passed 11,965 Betaflight checks, 17 Python manager tests, the hidden Tk GUI regression, LCD-text and DJI controller/adapter tests, and GoPro/management suites. Both ESP-IDF v5.5.5 board builds passed from fresh build directories and matching update packages were verified. These software results do not establish BLE radio behavior, physical OSD output or power-cut recovery of the new features. See the [audit findings and evidence](docs/verification-status.md).
+The [verification log](docs/verification-status.md) separates host tests, board builds and package checks from physical BLE, OSD and power-loss tests.
 
 ## Documentation and licensing
 

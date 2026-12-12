@@ -41,7 +41,7 @@ esp_err_t rr_reset_apply(uint8_t default_user)
     if (scope != 1 && scope != 2) return ESP_ERR_INVALID_STATE;
     /* Runs before any camera/BLE task starts. A durable job in its own namespace
      * survives interruption while the other namespaces are being cleared. */
-    const char *profiles[] = {"camlink", "dji_rsdk", "gopro", "bt_config.conf"};
+    const char *profiles[] = {"camlink", "dji_rsdk", "dji_nano", "gopro", "bt_config.conf"};
     for (unsigned i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
         err = erase_namespace(profiles[i]); if (err != ESP_OK) return err;
     }

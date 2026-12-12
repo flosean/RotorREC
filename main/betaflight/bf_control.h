@@ -10,6 +10,7 @@ typedef struct {
     int mode_bit;
     int failsafe_bit;
     int arm_bit;
+    int user_bits[4];
 } bf_mode_map_t;
 
 typedef struct {
@@ -31,7 +32,7 @@ typedef struct {
 } bf_record_policy_t;
 
 typedef struct {
-    bf_record_policy_t user;
+    bf_record_policy_t user, hilight;
     bool arm_sample_valid, arm_candidate, arm_initialized, armed;
     uint32_t arm_since_ms;
     bool intent_valid, target, stop_delay_active, attempted, manual_override;
@@ -52,6 +53,8 @@ bf_record_action_t bf_record_policy_step(bf_record_policy_t *policy, uint32_t no
 bf_record_action_t bf_automation_step(bf_automation_t *policy, uint32_t now_ms,
     bool input_valid, const bf_mode_status_t *mode, const rr_settings_t *settings,
     const camera_controller_state_t *camera);
+bool bf_hilight_step(bf_automation_t *policy, uint32_t now, bool valid, bool active,
+    const rr_settings_t *settings, const camera_controller_state_t *camera);
 void bf_automation_manual(bf_automation_t *policy, uint32_t now_ms, bool target);
 void bf_automation_restore_stop(bf_automation_t *policy, uint32_t now_ms,
                                 uint8_t remaining, const rr_settings_t *settings);

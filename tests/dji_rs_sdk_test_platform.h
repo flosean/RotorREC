@@ -1,17 +1,10 @@
 #pragma once
 #include <assert.h>
-/* SDK packing is irrelevant to these typed callbacks; wire parsing is not mocked here. */
-#ifdef _MSC_VER
-#define __attribute__(x)
-#pragma warning(push)
-#pragma warning(disable:4200) /* Upstream SDK has a flexible zero-length array. */
-#endif
-#include "dji_protocol_data_structures.h"
-#include "enums_logic.h"
-#ifdef _MSC_VER
-#undef __attribute__
-#pragma warning(pop)
-#endif
+#include <stdint.h>
+#include <stdbool.h>
+typedef int esp_err_t;
+#define ESP_OK 0
+#include "command_logic.h"
 typedef uint32_t TickType_t;
 typedef int portMUX_TYPE;
 #define portMUX_INITIALIZER_UNLOCKED 0
@@ -24,14 +17,6 @@ typedef int portMUX_TYPE;
 TickType_t xTaskGetTickCount(void);
 void vTaskDelay(TickType_t ticks);
 int esp_read_mac(uint8_t *mac, int kind);
-void data_init(void);
+esp_err_t data_init(void);
 void data_register_status_update_callback(void (*callback)(void *));
 void data_register_new_status_update_callback(void (*callback)(void *));
-void update_camera_state_handler(void *data);
-void update_new_camera_state_handler(void *data);
-int subscript_camera_status(int mode, int frequency);
-bool is_camera_recording(void);
-extern bool camera_status_initialized;
-version_query_response_frame_t *command_logic_get_version(void);
-record_control_response_frame_t *command_logic_start_record(void);
-record_control_response_frame_t *command_logic_stop_record(void);

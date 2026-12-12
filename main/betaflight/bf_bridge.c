@@ -107,17 +107,15 @@ static void bridge_task(void *argument)
 
     for (;;) {
         uint32_t cycle_start = now_ms();
-        if (management_take_control_reset()) {
+        /* Consume the reset even when HELLO and EXIT arrived in the same read. */
+        bool active = management_active();
+        if (management_take_control_reset() || active) {
             connected = false; map_valid = false; last_input_valid = false;
             policy = (bf_automation_t){0};
             camera_controller_stop_countdown(0, 0);
             restore_stop = true;
         }
-        if (management_active()) {
-            connected = false; map_valid = false; last_input_valid = false;
-            policy = (bf_automation_t){0};
-            camera_controller_stop_countdown(0, 0);
-            restore_stop = true;
+        if (active) {
             service_for(20);
             continue;
         }
@@ -166,6 +164,9 @@ static void bridge_task(void *argument)
                 policy.user = (bf_record_policy_t){0};
                 policy.arm_sample_valid = false;
             }
+            if (!next_valid || !map_valid || next_map.failsafe_bit != map.failsafe_bit ||
+                memcmp(next_map.user_bits, map.user_bits, sizeof(map.user_bits)) != 0)
+                policy.hilight = (bf_record_policy_t){0};
             map_valid = next_valid;
             if (map_valid) map = next_map;
             else ESP_LOGW(TAG, "Selected control / FAILSAFE map unavailable; OSD only");
@@ -204,6 +205,17 @@ static void bridge_task(void *argument)
                          settings->record_mode == RR_RECORD_OFF ? "; monitoring only" : "; set USER input LOW before use")
                          : "; camera recording is unchanged");
             last_input_valid = input_valid;
+        }
+        bf_mode_status_t tag = {0};
+        bool tag_valid = false;
+        if (input_valid && settings->hilight_user && action == BF_RECORD_NONE) {
+            bf_mode_map_t tag_map = map;
+            tag_map.mode_bit = map.user_bits[settings->hilight_user - 1];
+            tag_valid = bf_mode_status_parse(&tag_map, reply.payload, reply.length, &tag) && !tag.failsafe;
+        }
+        if (bf_hilight_step(&policy, now_ms(), tag_valid, tag.active, settings, &camera)) {
+            esp_err_t result = camera_controller_request_hilight();
+            ESP_LOGI(TAG, "GoPro HiLight request: %s", esp_err_to_name(result));
         }
         if (action != BF_RECORD_NONE) {
             esp_err_t result = camera_controller_automate_recording(action == BF_RECORD_START, manual_sequence);
@@ -251,7 +263,11 @@ static void bridge_task(void *argument)
 
 static bool board_uart_pin_safe(int pin)
 {
-#if CONFIG_IDF_TARGET_ESP32C3
+#if defined(CONFIG_BF_CAM_MINI_R4)
+    /* Only J1 carries UART. GPIO4/10 are LEDs, GPIO18/19 belong to USB. */
+    return pin == 20 || pin == 21;
+#elif CONFIG_IDF_TARGET_ESP32C3
+    if (pin == CONFIG_BF_CAM_LED_GPIO) return false;
     /* C3-Zero: avoid straps 2/8/9, RGB 10, flash 12..17, USB 18/19, unexposed 11. */
     return pin == 0 || pin == 1 || pin == 3 || pin == 4 || pin == 5 || pin == 6 ||
         pin == 7 || pin == 20 || pin == 21;
@@ -264,9 +280,6 @@ static bool board_uart_pin_safe(int pin)
 
 esp_err_t betaflight_bridge_start(void)
 {
-#ifndef CONFIG_BF_CAM_UART_ENABLED
-    return ESP_OK;
-#endif
     static bool started;
     if (started) return ESP_ERR_INVALID_STATE;
     int tx = CONFIG_BF_CAM_UART_TX_GPIO;

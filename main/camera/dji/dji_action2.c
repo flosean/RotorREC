@@ -18,6 +18,10 @@
 #define DUML_MAX_FRAME_LENGTH 64
 
 static const char *TAG = "DJI_ACTION2";
+static const uint8_t s_pair_request[] = {
+    0x0f, '0', '0', '1', '7', '4', '9', '3', '1', '9', '2', '8', '6', '1', '0', '2',
+    0x04, '5', '1', '6', '0',
+};
 
 static volatile dji_action2_stage_t s_stage;
 static volatile bool s_recording;
@@ -26,7 +30,6 @@ static volatile bool s_record_target;
 static volatile int s_last_result;
 static volatile bool s_status_valid;
 static volatile uint16_t s_record_time;
-static volatile uint32_t s_remain_time;
 static volatile uint32_t s_remain_capacity;
 static volatile uint8_t s_shooting_mode;
 static bool s_remembered;
@@ -100,10 +103,6 @@ static esp_err_t send_duml(uint8_t receiver, uint8_t flags, uint8_t command_set,
 
 static bool duml_self_test(void)
 {
-    static const uint8_t payload[] = {
-        0x0f, '0', '0', '1', '7', '4', '9', '3', '1', '9', '2', '8', '6', '1', '0', '2',
-        0x04, '5', '1', '6', '0',
-    };
     static const uint8_t expected[] = {
         0x55, 0x22, 0x04, 0xea, 0x02, 0x07, 0x80, 0x92,
         0x40, 0x07, 0x45, 0x0f, 0x30, 0x30, 0x31, 0x37,
@@ -114,9 +113,9 @@ static bool duml_self_test(void)
     uint8_t frame[sizeof(expected)];
     duml_frame_t parsed;
     bool pairing_ok = duml_build(frame, sizeof(frame), 0x02, 0x07, 0x8092,
-                      0x40, 0x07, 0x45, payload, sizeof(payload)) == sizeof(expected) &&
+                      0x40, 0x07, 0x45, s_pair_request, sizeof(s_pair_request)) == sizeof(expected) &&
            memcmp(frame, expected, sizeof(expected)) == 0 && duml_parse(frame, sizeof(frame), &parsed) &&
-           parsed.sequence == 0x8092 && parsed.payload_length == sizeof(payload);
+           parsed.sequence == 0x8092 && parsed.payload_length == sizeof(s_pair_request);
     // Independent on-air fixture: official remote 02/70 query, capture frame 5840.
     static const uint8_t captured_query[] = {
         0x55, 0x0e, 0x04, 0x66, 0x53, 0x01, 0x04, 0x00,
@@ -329,7 +328,6 @@ static void handle_frame(const uint8_t *data, size_t length)
         s_status_valid = true;
         /* Unverified 02/80 layout is diagnostic only; control/OSD use confirmed 02/70. */
         s_record_time = record_time;
-        s_remain_time = remain_time;
         s_remain_capacity = remain_capacity;
         s_shooting_mode = shooting_mode;
         if (changed) {
@@ -375,18 +373,6 @@ void dji_action2_load_profile(void)
     }
 }
 
-void dji_action2_forget_profile(void)
-{
-    nvs_handle_t handle;
-    s_remembered = false;
-    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &handle) == ESP_OK) {
-        nvs_erase_key(handle, MAC_KEY);
-        nvs_erase_key(handle, ADDRESS_TYPE_KEY);
-        nvs_commit(handle);
-        nvs_close(handle);
-    }
-}
-
 bool dji_action2_get_profile(uint8_t address[ESP_BD_ADDR_LEN], uint8_t *address_type)
 {
     if (!s_remembered) {
@@ -411,7 +397,6 @@ void dji_action2_reset(void)
     s_last_result = 0;
     s_status_valid = false;
     s_record_time = 0;
-    s_remain_time = 0;
     s_remain_capacity = 0;
     s_shooting_mode = 0xff;
     s_sequence = 0x0100;
@@ -435,10 +420,6 @@ esp_err_t dji_action2_trigger_pairing(void)
 {
     static const uint8_t trigger[] = {0x01, 0x00};
     static const uint8_t session_wake[] = {0x04, 0x00};
-    static const uint8_t pair_request[] = {
-        0x0f, '0', '0', '1', '7', '4', '9', '3', '1', '9', '2', '8', '6', '1', '0', '2',
-        0x04, '5', '1', '6', '0',
-    };
 
     if (connect_logic_get_state() != BLE_CONNECTED ||
         s_ble_profile.notify_char_handle == 0 || s_ble_profile.write_char_handle == 0) {
@@ -473,7 +454,7 @@ esp_err_t dji_action2_trigger_pairing(void)
     }
     vTaskDelay(pdMS_TO_TICKS(120));
     if (result == ESP_OK) {
-        result = send_duml(0x07, 0x40, 0x07, 0x45, pair_request, sizeof(pair_request));
+        result = send_duml(0x07, 0x40, 0x07, 0x45, s_pair_request, sizeof(s_pair_request));
     }
     s_stage = result == ESP_OK ? DJI_ACTION2_WAITING_APPROVAL : DJI_ACTION2_REJECTED;
     ESP_LOGI(TAG, "Session pairing request: %s", esp_err_to_name(result));
@@ -503,14 +484,9 @@ esp_err_t dji_action2_begin_session(void)
     return dji_action2_trigger_pairing();
 }
 
-esp_err_t dji_action2_toggle_recording(void)
-{
-    return dji_action2_set_recording(!s_recording);
-}
-
 esp_err_t dji_action2_set_recording(bool start)
 {
-    if (s_stage != DJI_ACTION2_READY || s_record_pending || !recording_fresh() || s_saving) {
+    if (s_record_pending || !recording_fresh() || s_saving) {
         s_last_result = -1;
         return ESP_ERR_INVALID_STATE;
     }
@@ -547,7 +523,6 @@ void dji_action2_get_state(dji_action2_state_t *state)
     ble_get_diagnostics(&diagnostics);
     *state = (dji_action2_state_t) {
         .stage = s_stage,
-        .remembered = s_remembered,
         .recording = s_recording,
         .recording_valid = recording_fresh(),
         .saving = s_saving,
@@ -557,10 +532,5 @@ void dji_action2_get_state(dji_action2_state_t *state)
         .command_pending = s_record_pending,
         .last_command_result = s_last_result,
         .rssi = diagnostics.rssi,
-        .address_type = diagnostics.address_type,
-        .mtu = diagnostics.mtu,
-        .gatt_attribute_count = diagnostics.attribute_count,
-        .notification_count = diagnostics.notification_count,
-        .target_service_found = diagnostics.target_service_found,
     };
 }

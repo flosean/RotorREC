@@ -10,14 +10,14 @@
 python -m http.server 8000 --bind 127.0.0.1 --directory tools/web-configurator
 ```
 
-以 Chrome 開啟 [http://localhost:8000](http://localhost:8000)。也可將這個目錄放在 HTTPS 靜態網站；不要直接以 `file://` 開啟。桌面連線需要 Web Serial；更新 ZIP 需要 `DecompressionStream('deflate-raw')`。模組本機 HTTP 使用經測試的 SHA-256 備援，不要求 Web Crypto digest。
+以 Chrome 開啟 [http://localhost:8000](http://localhost:8000)。也可將這個目錄放在 HTTPS 靜態網站，請勿直接以 `file://` 開啟。桌面連線需要 Web Serial。只有解開 Deflate 壓縮的更新包需要 `DecompressionStream('deflate-raw')`。缺少這項功能仍可調整設定或使用未壓縮的 ZIP。模組本機 HTTP 使用經測試的 SHA-256 備援，不要求 Web Crypto digest。
 
 ## 使用
 
 1. 拆下螺旋槳，關閉占用序列埠的 Betaflight Configurator。確認 RotorREC 有供電；部分飛控 USB 不供電給周邊。
 2. RotorREC UART 須先在 Betaflight 啟用 MSP 115200。填寫實際 UART 編號（例如 UART2 填 `2`）；留空只有在恰好一個硬體 UART 啟用 MSP 時才自動選取。
 3. 按「選擇序列埠並連線」，在瀏覽器權限視窗選擇飛控。程式確認 Betaflight、讀取 UART 配置後啟用透傳，再讀取 RotorREC。
-4. 選相機協定、重新配對，或調整 USER、OSD、LED、低電量門檻及 Link Pause。保存後會重啟 ESP，讀回確認。配對碼顯示於頁面，依相機畫面確認。
+4. 選擇相機協定後先按「保存相機並重啟」，讀回確認後再配對。相機、基本設定與 OSD 版面分開保存，保存其中一區會保留其他區的草稿。按「重新讀取」會以裝置上的值取代全部草稿。
 5. 韌體更新使用 `rotorrec_manager.py pack` 產生的 ZIP。先檢查完整 ZIP、CRC、SHA-256、app 描述，再比對裝置板型、分區與容量；只寫入備用 app 分區。傳送完成後會驗證新韌體版本與 ELF 指紋。
 6. 完成後斷線，將**飛控重新上電**以恢復 MSP、OSD 與 USER 錄影控制。重啟 ESP 不會退出飛控透傳。
 
@@ -31,10 +31,14 @@ python -m http.server 8000 --bind 127.0.0.1 --directory tools/web-configurator
 
 - 錄影模式：USER 持續開關、ARM、Button 瞬時按鍵、Combi 或 Off。Button／Combi 使用選定 USER 的 LOW→HIGH 邊緣；先在 Betaflight Modes 指派瞬時按鍵並回 LOW。ARM／Combi 可分別開關自動開始與停止、設定 0–30 秒停錄延遲。重新 ARM 取消倒數，直接手動停止不等待倒數。
 - 計時與警告依相機能力：Action 2 的 `~` 計時從確認 OFF→ON 起算，未知超過 5 秒清除；相機原本已在錄影時不猜起點。GoPro 額外查詢不支援時退回基本狀態。未知值不是零，也不能推論無卡／溫度正常。
-- 四行模板可用 `{state}`、`{battery}`、`{elapsed}`、`{remaining}`、`{format}`、`{space}`、`{mode}`，每行最多顯示 16 格；留空保留內建行。重要警告與倒數優先佔第一行。
-- 清除配對會刪除全部三種相機協定的保存資料與 BLE bonds，保留設定並開啟 Link Pause。恢復出廠另清除設定、OSD、待停錄工作與 Wi-Fi 密碼。介面需勾選確認；有線操作必須重啟讀回 `reset_pending=0`、無儲存錯誤才報完成。Wi-Fi 出廠重設後失去連線，只報要求已保存，需重新連接驗證。
+- GoPro 可指定另一個 USER 瞬時按鍵來標記 HiLight，也可關閉自動喚醒。詳見[操作範例與降版注意事項](../../docs/camlink-comparison-2026-12-12.md)。
+- 四行模板可用 `{state}`、`{battery}`、`{elapsed}`、`{remaining}`、`{format}`、`{space}`、`{mode}`、`{preset}`、`{tags}`、`{eis}`，每行最多顯示 16 格；留空保留內建行。重要警告與倒數優先佔第一行。
+- DJI Osmo Nano（實驗性）需明確選擇並保存，再等模組重啟讀回。選項呈灰色時請先更新模組韌體。請手動喚醒 Nano，首次配對可能需要裝上 Vision Dock 並核對四位數配對碼。容量指相機內部空間。GoPro 自動喚醒設定不適用於 Nano。
+- 清除配對會刪除全部相機協定的保存資料與 BLE bonds，保留設定並開啟 Link Pause。恢復出廠另清除設定、OSD、待停錄工作與 Wi-Fi 密碼。介面需勾選確認；有線操作必須重啟讀回 `reset_pending=0`、無儲存錯誤才報完成。Wi-Fi 出廠重設後失去連線，只報要求已保存，需重新連接驗證。
 
 ## 手機 Wi-Fi 流程
+
+Mini R4 的 BOOT 操作用 JP1 兩個裸孔完成。正常開機後短接 B 與 G，再移開鑷子，即相當於按下再放開。Wi-Fi 維護中紅綠燈交替，Link Pause 時兩燈恆亮。請使用板型 `rotorrec_c3_mini_r4` 的更新 ZIP。J2 是燒錄與日誌介面，透傳管理走 J1 的 UART。
 
 1. 首次先由有線工具顯示並保存模組的熱點名稱與隨機密碼。C6 也可於 Wi-Fi 模式從 LCD 讀取；C3 USB console 會輸出連線資訊。
 2. 讓相機停錄、飛控上鎖；按網頁「重啟進入 Wi-Fi 維護」，或在正常開機後按住 BOOT **8 秒並放開**。不要按著 BOOT 上電，該操作可能進入 ESP 下載模式。一般長按 1.2–8 秒後放開仍是重新配對／恢復 Link Pause。

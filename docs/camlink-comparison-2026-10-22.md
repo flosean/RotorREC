@@ -1,5 +1,7 @@
 # RotorREC 與 CAMLINK 功能對照
 
+目前功能請見 [2026-12-12 的比較與操作說明](camlink-comparison-2026-12-12.md)。下方保留十月的歷史基準。
+
 查核日期：2026-10-22。RotorREC 基準為 `885c6a1`、`1.2.0-dev`，包含目前的 Chrome／Edge Web Serial configurator。本文是功能與流程查核，不代表已完成本版硬體驗收，也不是新增功能的實作承諾。
 
 後續已依使用者要求開始補完錄影控制、遙測及設定流程。本文保留當時基準比較；工作中功能與尚未完成項目請見[補完進度](recording-completion-plan.md)，不能將下表的舊差距直接當成修改後狀態。

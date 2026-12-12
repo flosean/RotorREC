@@ -22,18 +22,12 @@
 
 typedef enum {
     CMD_NO_RESPONSE = 0x00,      // Command frame - No response required after sending data
-                                 // Command frame: no acknowledgement required
     CMD_RESPONSE_OR_NOT = 0x01,  // Command frame - Response required, no error if not received
-                                 // Command frame: acknowledgement required; no error if no result arrives
     CMD_WAIT_RESULT = 0x02,      // Command frame - Response required, error if not received
-                                 // Command frame: acknowledgement required; report an error if no result arrives
 
     ACK_NO_RESPONSE = 0x20,      // Response frame - No response required (00100000)
-                                 // Acknowledgement frame: no further acknowledgement required (00100000)
     ACK_RESPONSE_OR_NOT = 0x21,  // Response frame - Response required, no error if not received (00100001)
-                                 // Acknowledgement frame: acknowledgement required; no error if absent (00100001)
     ACK_WAIT_RESULT = 0x22       // Response frame - Response required, error if not received (00100010)
-                                 // Acknowledgement frame: acknowledgement required; report an error if absent (00100010)
 } cmd_type_t;
 
 typedef enum {
@@ -56,7 +50,6 @@ typedef enum {
     CAMERA_MODE_PANORAMIC_SUPERNIGHT_360         = 0x44,  // 360-degree SuperNight (Osmo360)
     CAMERA_MODE_SINGLE_LENS_SUPERNIGHT_360       = 0x4A   // Single Lens SuperNight (Osmo360)
 } camera_mode_t;
-const char* camera_mode_to_string(camera_mode_t mode);
 
 typedef enum {
     CAMERA_STATUS_SCREEN_OFF = 0x00,          // Screen off
@@ -65,7 +58,6 @@ typedef enum {
     CAMERA_STATUS_PHOTO_OR_RECORDING = 0x03,  // Photo or recording
     CAMERA_STATUS_PRE_RECORDING = 0x05        // Pre-recording
 } camera_status_t;
-const char* camera_status_to_string(camera_status_t status);
 
 typedef enum {
     VIDEO_RESOLUTION_1080P = 10,         // 1920x1080P
@@ -80,7 +72,6 @@ typedef enum {
     VIDEO_RESOLUTION_M = 3,              // Wide 20MP (Osmo360)
     VIDEO_RESOLUTION_S = 2               // Standard 12MP (Osmo360)
 } video_resolution_t;
-const char* video_resolution_to_string(video_resolution_t res);
 
 typedef enum {
     FPS_24 = 1,     // 24fps
@@ -94,27 +85,20 @@ typedef enum {
     FPS_200 = 19,   // 200fps
     FPS_240 = 8     // 240fps
 } fps_idx_t;
-const char* fps_idx_to_string(fps_idx_t fps);
 
 typedef enum {
     EIS_MODE_OFF = 0,      // Off
-                           // Off
     EIS_MODE_RS = 1,       // RS
     EIS_MODE_RS_PLUS = 3,  // RS+
     EIS_MODE_HB = 4,       // HB
     EIS_MODE_HS = 2        // HS
 } eis_mode_t;
-const char* eis_mode_to_string(eis_mode_t mode);
 
 typedef enum {
     PUSH_MODE_OFF = 0,                    // Off
-                                          // Off
     PUSH_MODE_SINGLE,                     // Single
-                                          // Once
     PUSH_MODE_PERIODIC,                   // Periodic
-                                          // Periodic
     PUSH_MODE_PERIODIC_WITH_STATE_CHANGE  // Periodic + State Change Push
-                                          // Periodic plus updates on state changes
 } push_mode_t;
 
 typedef enum {

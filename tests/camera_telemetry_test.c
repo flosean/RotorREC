@@ -69,12 +69,27 @@ int main(void)
     assert(rr_osd_layout_valid(&layout));
     bf_camera_osd_layout(&s, &settings, &osd, &layout, lines);
     assert(!strcmp(lines[0], "TEXT 01:15") && !strcmp(lines[1], "VIDEO 4K 60"));
+    strcpy(layout.rows[3], "{preset} {tags} {eis}");
+    s.snapshot.hilights_valid = s.snapshot.preset_valid = true;
+    s.snapshot.hilights = 2; s.snapshot.preset = 101;
+    bf_camera_osd_layout(&s, &settings, &osd, &layout, lines);
+    assert(!strcmp(lines[3], "P101 H2 --"));
+    s.protocol = CAMERA_PROTOCOL_DJI_RSDK;
+    s.snapshot.preset = 1; s.snapshot.hilights_valid = false; strcpy(s.snapshot.eis, "RS+");
+    s.snapshot.sleeping = true;
+    camera_telemetry_apply(&m, 1050, &settings, &s);
+    bf_camera_osd_layout(&s, &settings, &osd, &layout, lines);
+    assert(!strcmp(lines[3], "C1 H-- RS+") && !strcmp(lines[0], "!WAKE CAMERA"));
+    s.snapshot.sleeping = false; s.snapshot.pre_recording = true;
+    camera_telemetry_apply(&m, 1060, &settings, &s);
+    bf_camera_osd_layout(&s, &settings, &osd, &layout, lines);
+    assert(!strcmp(lines[0], "!PRE-REC ONLY"));
     s.warnings = CAMERA_WARN_SD_FULL;
     bf_camera_osd_layout(&s, &settings, &osd, &layout, lines);
     assert(!strcmp(lines[0], "!SD FULL"));
     s.warnings = 0; s.phase = CAMERA_PHASE_RECONNECTING;
     bf_camera_osd_layout(&s, &settings, &osd, &layout, lines);
-    assert(!strcmp(lines[0], "TEXT --"));
+    assert(!strcmp(lines[0], "TEXT --") && !strcmp(lines[3], "-- H-- --"));
     strcpy(layout.rows[0], "{invalid}"); assert(!rr_osd_layout_valid(&layout));
     strcpy(layout.rows[0], "{state"); assert(!rr_osd_layout_valid(&layout));
     memset(layout.rows[0], 'X', 64); assert(!rr_osd_layout_valid(&layout));
@@ -89,6 +104,20 @@ int main(void)
         .snapshot = {.valid = true, .record_time_valid = true, .record_time_estimated = true, .record_time = 36000}};
     bf_camera_osd_configured(&s, &settings, &osd, lines);
     assert(strstr(lines[0], "~10:00:00") != NULL); /* Estimate marker cannot truncate the final second digit. */
+    s = (camera_controller_state_t){.protocol = CAMERA_PROTOCOL_DJI_NANO, .phase = CAMERA_PHASE_VERIFYING,
+                                    .pairing_code = 1256};
+    strcpy(layout.rows[0], "{mode}"); strcpy(layout.rows[3], "{space}");
+    bf_camera_osd_layout(&s, &settings, &osd, &layout, lines);
+    assert(!strcmp(lines[0], "NANO PAIR 1256") && !strcmp(lines[1], "CHECK CAMERA"));
+    s.phase = CAMERA_PHASE_READY;
+    s.snapshot = (camera_snapshot_t){.valid = true, .storage_valid = true, .storage = 1, .remain_capacity_valid = true};
+    camera_telemetry_apply(&m, 1070, &settings, &s);
+    bf_camera_osd_layout(&s, &settings, &osd, &layout, lines);
+    assert(!strcmp(lines[0], "!INT FULL") && !strcmp(lines[3], "INT 0MB"));
+    s.snapshot.remain_capacity = 4096; s.snapshot.storage = 0;
+    camera_telemetry_apply(&m, 1080, &settings, &s);
+    bf_camera_osd_configured(&s, &settings, &osd, lines);
+    assert(!s.warnings && !strcmp(lines[3], "INT 4096MB"));
     puts("Telemetry and OSD: timer, freshness, rollover, warning priority, templates, truncation and invalid input passed.");
     return 0;
 }

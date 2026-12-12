@@ -10,7 +10,10 @@ static rr_settings_t settings;
 static connect_state_t link;
 static dji_rs_sdk_connect_result_t first_result;
 static unsigned attempts, sleeps;
-static bool maintenance, manual_pair;
+static unsigned rs_init, action_init, ble_init_count, action_attempts;
+static esp_err_t rs_init_result;
+static TickType_t action_started[3];
+static bool maintenance, manual_pair, re_pair_during_delay;
 static jmp_buf worker_done;
 static TickType_t tick;
 static camera_controller_state_t gopro_state;
@@ -18,7 +21,8 @@ static bool saved_pending, last_target;
 static uint8_t saved_remaining;
 static unsigned record_calls;
 static esp_err_t save_error, record_error;
-camera_protocol_t management_camera(void) { return CAMERA_PROTOCOL_DJI_RSDK; }
+static camera_protocol_t selected = CAMERA_PROTOCOL_DJI_RSDK;
+camera_protocol_t management_camera(void) { return selected; }
 const rr_settings_t *management_settings(void) { return &settings; }
 bool management_active(void) { return maintenance; }
 esp_err_t management_stop_save(bool pending, uint8_t remaining) {
@@ -31,7 +35,12 @@ TickType_t xTaskGetTickCount(void) { return tick; }
 int64_t esp_timer_get_time(void) { return (int64_t)tick * 1000; }
 void vTaskDelay(TickType_t ticks) {
     tick += ticks;
-    if (ticks == 1000) {
+    if (re_pair_during_delay) {
+        re_pair_during_delay = false;
+        assert(camera_controller_request_pairing() == ESP_OK);
+        manual_pair = true;
+    }
+    if (ticks == 1000 && s_selected == CAMERA_PROTOCOL_DJI_RSDK) {
         if (attempts == 1) {
             assert(s_phase == (first_result == DJI_RSDK_CONNECT_REJECTED ? CAMERA_PHASE_PAIR_REJECTED :
                               first_result == DJI_RSDK_CONNECT_SUBSCRIBE_FAILED ? CAMERA_PHASE_SUBSCRIBE_FAILED :
@@ -60,15 +69,21 @@ int nvs_get_blob(nvs_handle_t h, const char *key, void *value, size_t *length) {
 int nvs_commit(nvs_handle_t h) { (void)h; return ESP_OK; }
 void nvs_close(nvs_handle_t h) { (void)h; }
 connect_state_t connect_logic_get_state(void) { return link; }
-int connect_logic_ble_init(void) { return 0; }
+int connect_logic_ble_init(void) { ++ble_init_count; return 0; }
 int connect_logic_ble_connect(bool remembered) {
     assert(remembered == !manual_pair);
+    if (s_selected == CAMERA_PROTOCOL_DJI_ACTION2 && remembered) {
+        assert(action_attempts < 3);
+        action_started[action_attempts++] = tick;
+        tick += action_attempts == 1 ? 250 : 1250;
+        return -1;
+    }
     link = BLE_CONNECTED; s_ble_profile.connection_status.is_connected = true; return 0;
 }
 int connect_logic_ble_disconnect(void) {
     link = BLE_INIT_COMPLETE; s_ble_profile.connection_status.is_connected = false; return 0;
 }
-void dji_rs_sdk_init(void) {}
+esp_err_t dji_rs_sdk_init(void) { ++rs_init; return rs_init_result; }
 void dji_rs_sdk_reset(void) {}
 dji_rs_sdk_connect_result_t dji_rs_sdk_connect(uint16_t code, bool remembered) {
     assert(code == 1234 && remembered == !manual_pair);
@@ -78,9 +93,13 @@ dji_rs_sdk_connect_result_t dji_rs_sdk_connect(uint16_t code, bool remembered) {
 }
 int dji_rs_sdk_set_recording(bool recording) { (void)recording; return 0; }
 void dji_rs_sdk_get_snapshot(camera_snapshot_t *snapshot) { *snapshot = (camera_snapshot_t){0}; }
-void dji_action2_init(dji_action2_disconnect_callback_t callback) { (void)callback; }
+void dji_action2_init(dji_action2_disconnect_callback_t callback) { ++action_init; assert(callback == action2_disconnected); }
 void dji_action2_load_profile(void) {}
-bool dji_action2_get_profile(uint8_t address[6], uint8_t *type) { (void)address; (void)type; return false; }
+bool dji_action2_get_profile(uint8_t address[6], uint8_t *type) {
+    if (address) memset(address, 1, 6);
+    if (type) *type = 0;
+    return action_attempts < 3;
+}
 void dji_action2_reset(void) {}
 void dji_action2_detach(void) {}
 esp_err_t dji_action2_begin_session(void) { return ESP_OK; }
@@ -88,11 +107,19 @@ esp_err_t dji_action2_trigger_pairing(void) { return ESP_OK; }
 esp_err_t dji_action2_set_recording(bool recording) { (void)recording; return ESP_OK; }
 bool dji_action2_is_ready(void) { return false; }
 void dji_action2_get_state(dji_action2_state_t *state) { *state = (dji_action2_state_t){0}; }
-esp_err_t gopro_init(void) { return ESP_OK; }
+esp_err_t gopro_init(bool auto_wake) { (void)auto_wake; return ESP_OK; }
 void gopro_start(void) {}
 esp_err_t gopro_request_recording(bool recording) { ++record_calls; last_target = recording; return record_error; }
+esp_err_t gopro_request_hilight(void) { return ESP_OK; }
 void gopro_request_pairing(void) {}
 void gopro_get_state(camera_controller_state_t *state) { *state = gopro_state; }
+static camera_controller_state_t nano;
+static bool nano_started, nano_pairing;
+esp_err_t dji_nano_init(void) { nano.protocol = CAMERA_PROTOCOL_DJI_NANO; return ESP_OK; }
+void dji_nano_start(void) { nano_started = true; }
+void dji_nano_request_pairing(void) { nano_pairing = true; }
+esp_err_t dji_nano_request_recording(bool start) { ++record_calls; last_target = start; return ESP_OK; }
+void dji_nano_get_state(camera_controller_state_t *state) { *state = nano; }
 
 static void run_worker(dji_rs_sdk_connect_result_t failure, bool active) {
     s_selected = CAMERA_PROTOCOL_DJI_RSDK; s_rs_saved = true;
@@ -103,6 +130,32 @@ static void run_worker(dji_rs_sdk_connect_result_t failure, bool active) {
     if (!setjmp(worker_done)) auto_connect_task(NULL);
 }
 int main(void) {
+    camera_controller_state_t state;
+    rs_init_result = ESP_ERR_NO_MEM;
+    assert(camera_controller_init() == ESP_ERR_NO_MEM);
+    camera_controller_get_state(&state);
+    assert(!s_initialized && state.phase == CAMERA_PHASE_SCAN_FAILED);
+    assert(rs_init == 1 && !action_init && !ble_init_count);
+    selected = CAMERA_PROTOCOL_DJI_ACTION2;
+    assert(camera_controller_init() == ESP_OK);
+    assert(rs_init == 1 && action_init == 1 && ble_init_count == 1);
+    /* Fast failures wait for the one-second interval; slow scans add no delay. */
+    reconnect_task(NULL);
+    assert(action_attempts == 3 && action_started[0] == 0 &&
+           action_started[1] == 1000 && action_started[2] == 2250);
+    camera_controller_short_press();
+    camera_controller_get_state(&state);
+    assert(state.record_result == CAMERA_RECORD_OK && !record_calls && !saved_pending);
+    action_attempts = 0;
+    re_pair_during_delay = true;
+    start_reconnect();
+    reconnect_task(NULL);
+    assert(manual_pair && action_attempts == 1 && !s_reconnect_task && !s_pair_queued &&
+           !s_command_busy && s_phase == CAMERA_PHASE_ACTION2_SESSION);
+    manual_pair = false;
+    selected = CAMERA_PROTOCOL_DJI_RSDK;
+    rs_init_result = ESP_OK;
+    assert(camera_controller_init() == ESP_OK && rs_init == 2 && action_init == 1 && ble_init_count == 2);
     run_worker(DJI_RSDK_CONNECT_FAILED, false);
     assert(attempts == 2 && s_phase == CAMERA_PHASE_READY);
     run_worker(DJI_RSDK_CONNECT_SUBSCRIBE_FAILED, false);
@@ -114,7 +167,11 @@ int main(void) {
     assert(attempts == 2 && s_phase == CAMERA_PHASE_READY);
     run_worker(DJI_RSDK_CONNECT_FAILED, true);
     assert(attempts == 1); /* Maintenance inhibits background R SDK reconnect. */
-    maintenance = false; s_selected = CAMERA_PROTOCOL_GOPRO;
+    assert(camera_controller_request_hilight() == ESP_ERR_INVALID_STATE);
+    maintenance = false;
+    assert(camera_controller_request_hilight() == ESP_ERR_INVALID_STATE);
+    s_selected = CAMERA_PROTOCOL_GOPRO;
+    assert(camera_controller_request_hilight() == ESP_OK && !record_calls);
     gopro_state = (camera_controller_state_t){.protocol = CAMERA_PROTOCOL_GOPRO,
         .phase = CAMERA_PHASE_READY, .recording_valid = true, .link_connected = true};
     saved_pending = true; saved_remaining = 5; save_error = ESP_FAIL;
@@ -122,7 +179,7 @@ int main(void) {
     assert(saved_pending && saved_remaining == 5); /* START cannot resurrect an old STOP after reboot. */
     gopro_state.recording = true;
     assert(camera_controller_request_recording(false) == ESP_OK && record_calls == 1 && !last_target);
-    camera_controller_state_t state; camera_controller_get_state(&state);
+    camera_controller_get_state(&state);
     assert(state.stop_persistence_error); /* Storage failure must not prevent a real STOP attempt. */
     save_error = 0; record_error = ESP_FAIL;
     assert(camera_controller_request_recording(true) == ESP_FAIL && saved_pending && saved_remaining == 5);
@@ -138,6 +195,22 @@ int main(void) {
     assert(camera_controller_automate_recording(false, old_sequence) == ESP_ERR_INVALID_STATE && record_calls == previous_calls);
     gopro_state.recording_valid = false;
     assert(camera_controller_request_recording(false) == ESP_ERR_INVALID_STATE && record_calls == previous_calls);
+    selected = CAMERA_PROTOCOL_DJI_NANO;
+    assert(camera_controller_init() == ESP_OK);
+    camera_controller_start();
+    assert(nano_started && camera_controller_request_hilight() == ESP_ERR_INVALID_STATE);
+    nano.link_connected = true; nano.phase = CAMERA_PHASE_WAITING_STATUS;
+    assert(camera_controller_request_pairing() == ESP_ERR_INVALID_STATE);
+    camera_controller_short_press();
+    assert(record_calls == previous_calls);
+    nano.phase = CAMERA_PHASE_READY; nano.recording_valid = true;
+    assert(camera_controller_automate_recording(true, s_manual_sequence) == ESP_OK && last_target);
+    nano.recording = true;
+    camera_controller_short_press();
+    assert(record_calls == previous_calls + 2 && !last_target && saved_pending);
+    assert(camera_controller_request_pairing() == ESP_ERR_INVALID_STATE && !nano_pairing);
+    nano.recording = false;
+    assert(camera_controller_request_pairing() == ESP_OK && nano_pairing && !saved_pending);
     puts("Camera controller transient reconnect, subscription failure, rejection and manual recovery passed.");
     return 0;
 }

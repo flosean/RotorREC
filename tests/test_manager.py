@@ -1,13 +1,14 @@
 """Wire compatibility, retry, package validation and host-side failure checks."""
 import hashlib
 import importlib.util
+import io
 import json
 from pathlib import Path
 import struct
 import tempfile
 import types
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import zipfile
 
 spec = importlib.util.spec_from_file_location("manager", Path(__file__).parents[1] / "tools/rotorrec_manager.py")
@@ -94,8 +95,52 @@ class UpdatePort:
 
 
 class Checks(unittest.TestCase):
+    def test_settings_help_and_range_errors_are_readable(self):
+        args = ["rotorrec_manager.py", "--port", "FAKE", "settings"]
+        with patch("sys.argv", args + ["--help"]), patch("sys.stdout", new_callable=io.StringIO) as output:
+            with self.assertRaises(SystemExit) as exit_code:
+                m.main()
+            self.assertEqual(exit_code.exception.code, 0)
+            self.assertIn("--low-remaining-seconds 0..3600", output.getvalue())
+            self.assertLess(len(output.getvalue()), 3000)
+        with patch.object(m, "run_device") as run:
+            for option, invalid in (("--low-remaining-seconds", "3601"), ("--stop-delay-seconds", "-1"),
+                                    ("--led-percent", "0"), ("--low-battery-percent", "NaN")):
+                with patch("sys.argv", args + [option, invalid]), patch("sys.stderr", new_callable=io.StringIO) as err:
+                    with self.assertRaises(SystemExit) as exit_code:
+                        m.main()
+                    self.assertEqual(exit_code.exception.code, 2)
+                    self.assertIn("must be an integer", err.getvalue())
+                    self.assertLess(len(err.getvalue()), 2000)
+            run.assert_not_called()
+            with patch("sys.argv", args + ["--low-remaining-seconds", "3600", "--led-percent", "1",
+                                           "--no-gopro-auto-wake", "--user", "2", "--record-mode", "Combi"]):
+                m.main()
+            self.assertEqual(m._settings_changes(run.call_args.args[0]), {
+                "low_remaining_seconds": 3600, "led_percent": 1, "gopro_auto_wake": False,
+                "user_mode_id": 41, "record_mode": 3})
+
+    def test_invalid_edits_do_not_open_the_fc_port(self):
+        serial_port = Mock()
+        with patch.dict("sys.modules", serial=types.SimpleNamespace(Serial=serial_port)):
+            for args in [dict(action="settings", user=None), dict(action="settings", user=2, hilight_user=2),
+                         dict(action="osd", rows=["{bad}", "", "", ""]), dict(action="reset", confirm=False)]:
+                with self.subTest(args=args), self.assertRaises(ValueError):
+                    m.run_device(m.argparse.Namespace(port="FAKE", direct=False, **args))
+            serial_port.assert_not_called()
+
+    def test_info_prints_one_status_and_exits(self):
+        messages = []
+        port = Mock()
+        with patch.dict("sys.modules", serial=types.SimpleNamespace(Serial=port)), patch.object(m, "Client") as factory:
+            factory.return_value.info.return_value = dict(product="RotorREC")
+            m.run_device(m.argparse.Namespace(port="FAKE", direct=True, action="info"), log=messages.append)
+            factory.return_value.request.assert_called_once_with(m.EXIT, timeout=.3, retries=1)
+            port.return_value.close.assert_called_once()
+        self.assertEqual([json.loads(s) for s in messages if s.startswith("{")], [dict(product="RotorREC")])
+
     def test_osd_layout_validation_and_readback(self):
-        rows = ["{state}", "{battery} {remaining}", "TEST {format}", ""]
+        rows = ["{state}", "{battery} {remaining}", "TEST {format}", "{preset} {tags} {eis}"]
         self.assertEqual(m.decode_layout(m.encode_layout(rows)), rows)
         for row in ("{typo}", "{state", "}", "中文字", "X" * 64, "{mode}" * 9):
             with self.assertRaises(ValueError): m.encode_layout([row, "", "", ""])
@@ -168,6 +213,49 @@ class Checks(unittest.TestCase):
         self.assertNotIn(m.ABORT, port.commands)
         self.assertNotIn(m.REBOOT, port.commands)
 
+    def test_nano_requires_capability_and_explicit_selection(self):
+        args = m.argparse.Namespace(action="camera", camera="nano", port="FAKE", direct=True)
+        port = types.SimpleNamespace(open=lambda: None, close=lambda: None)
+        with patch.dict("sys.modules", serial=types.SimpleNamespace(Serial=lambda **kw: port)), \
+             patch.object(m, "Client") as factory:
+            client = factory.return_value
+            client.info.return_value = dict(camera=2)
+            with self.assertRaisesRegex(ValueError, "Update RotorREC"):
+                m.run_device(args, log=lambda _: None)
+            self.assertEqual(client.request.call_args.args, (m.EXIT,))
+            self.assertEqual(client.request.call_count, 1)
+            client.info.return_value = dict(camera=2, nano_capable=1)
+            args.action = "pair"
+            with self.assertRaisesRegex(ValueError, "Save the selected camera"):
+                m.run_device(args, log=lambda _: None)
+            args.action = "camera"
+            client.reboot.return_value = dict(camera=4)
+            m.run_device(args, log=lambda _: None)
+            client.request.assert_any_call(m.SET_CAMERA, b"\x04")
+            client.reboot.assert_called_once_with(camera=4)
+
+    def test_nano_reboot_rejects_an_action2_fallback(self):
+        client = m.Client(FakePort())
+        client.info = lambda **kw: dict(camera=2, nano_capable=1)
+        with self.assertRaisesRegex(RuntimeError, "Camera selection did not persist"):
+            client.wait_for_boot(camera=m.CAMERAS["nano"])
+
+    def test_nano_status_distinguishes_manual_wake_and_internal_storage(self):
+        value = dict(camera=4, pairing_code=54, telemetry=dict(remain_capacity=0, warnings=2048))
+        status = m.describe_status(value | dict(phase=4))
+        self.assertIn("DJI Osmo Nano (experimental)", status)
+        self.assertIn("Connecting Osmo Nano", status)
+        self.assertIn("Wake Nano manually", status)
+        self.assertIn("INT 0 MB", status)
+        self.assertIn("Internal storage full", status)
+        self.assertNotIn("Action 2", status)
+        self.assertNotIn("SD", status)
+        for phase in (3, 5):
+            status = m.describe_status(value | dict(phase=phase))
+            self.assertIn("Pairing code: 0054", status)
+            self.assertIn("Vision Dock", status)
+        self.assertIn("Connecting Action 2", m.describe_status(dict(camera=2, phase=4)))
+
     def test_pair_waits_for_slow_dji_handshake_and_closes_session(self):
         clock = [0]
         commands = []
@@ -185,9 +273,14 @@ class Checks(unittest.TestCase):
         self.assertEqual(commands, [m.PAIR, m.EXIT, "closed"])
 
     def test_settings_golden_and_validation(self):
-        defaults = dict(user_mode_id=40, osd_lines=2, led_percent=5,
+        defaults = dict(gopro_auto_wake=True, hilight_user=0, user_mode_id=40, osd_lines=2, led_percent=5,
                         low_battery_percent=0, link_paused=False, owns_extra_lines=False)
         self.assertEqual(m.encode_settings(defaults), 0x01000050)
+        self.assertEqual(m.encode_settings(defaults | dict(hilight_user=2)), 0x01200050)
+        self.assertEqual(m.decode_settings(0x01200050)["hilight_user"], 2)
+        for bad in (1, 5, True, -1):
+            with self.assertRaises(ValueError):
+                m.encode_settings(defaults | dict(hilight_user=bad))
         self.assertEqual(m.decode_settings(0x01000050), defaults)
         for raw in (0, -1, 0x100000000, 0x02000050, 0x01080050, 0x01000000, 0x01000054, True):
             with self.subTest(raw=raw), self.assertRaises(ValueError):
@@ -221,6 +314,17 @@ class Checks(unittest.TestCase):
         command, _, _, payload = m.Parser().feed(client.port.requests[0])[0]
         self.assertEqual((command, struct.unpack("<I", payload)[0]), (m.SET_SETTINGS, expected))
         self.assertTrue(m.decode_settings(expected)["owns_extra_lines"])
+
+    def test_hilight_requires_capability_and_survives_other_changes(self):
+        client = m.Client(FakePort())
+        info = dict(settings_raw=0x01000050, control_raw=0x01400328)
+        client.info = lambda: info
+        client.reboot = lambda **kw: kw
+        with self.assertRaises(ValueError): client.set_settings(hilight_user=2)
+        info["gopro_controls"] = 1
+        info.update(client.set_settings(hilight_user=2, gopro_auto_wake=False))
+        self.assertEqual(client.set_settings(link_paused=True)["settings_raw"], 0x01A00058)
+        with self.assertRaises(ValueError): client.set_settings(user_mode_id=41)
 
     def test_settings_rejection_never_reboots(self):
         client = m.Client(FakePort(error=0x103))
@@ -323,6 +427,18 @@ class Checks(unittest.TestCase):
         data = bytearray(image()); data[12] = 13
         with self.assertRaises(ValueError):
             m.image_metadata(data)
+
+    def test_r4_is_distinct_from_other_c3_images(self):
+        app = bytearray(image())
+        app[80:112] = b"rotorrec_c3_mini_r4".ljust(32, b"\0")
+        metadata = m.image_metadata(app)
+        self.assertEqual(metadata["board"], "rotorrec_c3_mini_r4")
+        for other in ("rotorrec_c3_mini_r1", "rotorrec_esp32c3"):
+            client = m.Client(FakePort())
+            client.info = lambda: dict(board=other, layout=1, capacity=999999)
+            with self.assertRaises(ValueError):
+                client.update(metadata, app)
+            self.assertEqual(client.port.requests, [])
 
     def test_no_upload_to_wrong_board(self):
         client = m.Client(FakePort())

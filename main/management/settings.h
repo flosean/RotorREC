@@ -8,6 +8,8 @@ typedef enum { RR_RECORD_USER, RR_RECORD_ARM, RR_RECORD_BUTTON,
 /* Immutable during a boot. SET_SETTINGS takes effect only after restart. */
 typedef struct {
     uint8_t user_mode_id;
+    uint8_t hilight_user; /* 0 disables, 1..4 select a separate Betaflight USER. */
+    bool gopro_auto_wake;
     uint8_t osd_lines;
     uint8_t led_percent;
     uint8_t low_battery_percent; /* 0 disables the warning. */
@@ -30,4 +32,7 @@ bool rr_control_decode(uint32_t raw, rr_settings_t *settings);
 
 /* Empty rows retain the built-in layout. Templates expand to at most 16 OSD cells. */
 typedef struct { uint8_t version; char rows[4][64]; } rr_osd_layout_t;
+#define RR_OSD_TOKEN_COUNT 10
+/* Match a token and advance offset, or return -1 without consuming text. */
+int rr_osd_token(const char *text, unsigned *offset);
 bool rr_osd_layout_valid(const rr_osd_layout_t *layout);

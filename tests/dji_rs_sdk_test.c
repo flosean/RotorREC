@@ -7,7 +7,7 @@
 
 static TickType_t clock_ms;
 static connect_state_t link = PROTOCOL_CONNECTED;
-static int connect_result, subscribe_result;
+static int init_result, connect_result, subscribe_result;
 static unsigned record_commands;
 static int record_result;
 static bool confirm_record, target_record, drop_link;
@@ -15,7 +15,6 @@ static int version_result;
 static int verify_mode;
 static camera_status_push_command_frame next_report;
 /* This is the actual adapter; only IDF time/locks and the SDK transport are simulated. */
-bool camera_status_initialized = true;
 TickType_t xTaskGetTickCount(void) { return clock_ms; }
 void vTaskDelay(TickType_t ticks) {
     clock_ms += ticks;
@@ -26,37 +25,31 @@ void vTaskDelay(TickType_t ticks) {
     }
 }
 int esp_read_mac(uint8_t *mac, int kind) { (void)kind; memset(mac, 0, 6); return 0; }
-void data_init(void) {}
-void data_register_status_update_callback(void (*callback)(void *)) { assert(callback == camera_status_callback); }
-void data_register_new_status_update_callback(void (*callback)(void *)) { assert(callback == new_camera_status_callback); }
-void update_camera_state_handler(void *data) { (void)data; }
-void update_new_camera_state_handler(void *data) { (void)data; }
+esp_err_t data_init(void) { return init_result; }
+void data_register_status_update_callback(void (*callback)(void *)) { assert(!init_result && callback == camera_status_callback); }
+void data_register_new_status_update_callback(void (*callback)(void *)) { assert(!init_result && callback == new_camera_status_callback); }
 int connect_logic_protocol_connect(uint32_t id, uint8_t size, const int8_t *mac,
                                    uint32_t a, uint8_t b, uint16_t code, uint8_t c) {
     (void)id; (void)size; (void)mac; (void)a; verify_mode = b; (void)code; (void)c; return connect_result;
 }
-int subscript_camera_status(int mode, int frequency) { (void)mode; (void)frequency; return subscribe_result; }
+int subscript_camera_status(uint8_t mode, uint8_t frequency) {
+    assert(mode == PUSH_MODE_PERIODIC_WITH_STATE_CHANGE && frequency == PUSH_FREQ_2HZ);
+    return subscribe_result;
+}
 connect_state_t connect_logic_get_state(void) { return link; }
-bool is_camera_recording(void) { return s_snapshot.recording; }
-version_query_response_frame_t *command_logic_get_version(void) {
-    if (version_result < 0) return NULL;
-    version_query_response_frame_t *reply = calloc(1, sizeof(*reply));
-    reply->ack_result = (uint16_t)version_result;
-    return reply;
+bool command_logic_check_version(void) { return version_result == 0; }
+int command_logic_set_recording(bool recording) {
+    ++record_commands;
+    target_record = recording;
+    return record_result < 0 ? -2 : record_result;
 }
-static record_control_response_frame_t *record_reply(bool target) {
-    ++record_commands; target_record = target;
-    if (record_result < 0) return NULL;
-    record_control_response_frame_t *reply = calloc(1, sizeof(*reply));
-    reply->ret_code = (uint8_t)record_result;
-    return reply;
-}
-record_control_response_frame_t *command_logic_start_record(void) { return record_reply(true); }
-record_control_response_frame_t *command_logic_stop_record(void) { return record_reply(false); }
 
 int main(void)
 {
-    dji_rs_sdk_init();
+    init_result = -1;
+    assert(dji_rs_sdk_init() == init_result);
+    init_result = 0;
+    assert(dji_rs_sdk_init() == ESP_OK);
     assert(dji_rs_sdk_connect(1234, false) == DJI_RSDK_CONNECT_READY && verify_mode == 1);
     assert(dji_rs_sdk_connect(1234, true) == DJI_RSDK_CONNECT_READY && verify_mode == 0);
     version_result = 1;
@@ -131,17 +124,57 @@ int main(void)
     assert(snapshot.parameters_valid && strlen(snapshot.parameters) <= 16);
     assert(!snapshot.remain_time_valid && !snapshot.remain_capacity_valid);
 
+    report.camera_mode = CAMERA_MODE_PANORAMIC_VIDEO_360;
+    report.eis_mode = 3; report.user_mode = 5;
+    camera_status_callback(&report); dji_rs_sdk_get_snapshot(&snapshot);
+    assert(snapshot.recording_valid && snapshot.recording && !snapshot.parameters_valid);
+    assert(snapshot.preset_valid && snapshot.preset == 5 && !strcmp(snapshot.eis, "RS+"));
     new_camera_status_push_command_frame extended = {.type_mode_name = 1, .type_mode_param = 2,
         .mode_name_length = 20, .mode_param_length = 20};
     memset(extended.mode_name, 'N', sizeof(extended.mode_name));
     memset(extended.mode_param, 'P', sizeof(extended.mode_param));
     new_camera_status_callback(&extended); dji_rs_sdk_get_snapshot(&snapshot);
     assert(snapshot.parameters_valid && strlen(snapshot.parameters) == 20 && snapshot.mode[20] == 0);
+    clock_ms += 500; camera_status_callback(&report); dji_rs_sdk_get_snapshot(&snapshot);
+    assert(snapshot.parameters_valid && snapshot.mode[0] == 'N' && snapshot.parameters[0] == 'P');
+    clock_ms += 4500; dji_rs_sdk_get_snapshot(&snapshot);
+    assert(snapshot.valid && !snapshot.parameters_valid && !strcmp(snapshot.mode, "360 VIDEO"));
+    extended.mode_name[0] = 1;
+    new_camera_status_callback(&extended); dji_rs_sdk_get_snapshot(&snapshot);
+    assert(!snapshot.parameters_valid && !strcmp(snapshot.mode, "360 VIDEO"));
+    extended.mode_name[0] = 'N';
     extended.mode_param_length = 255;
     new_camera_status_callback(&extended); dji_rs_sdk_get_snapshot(&snapshot);
     assert(!snapshot.parameters_valid);
+    extended.mode_param_length = 20;
+    new_camera_status_callback(&extended);
+    report.camera_mode = CAMERA_MODE_PANORAMIC_PHOTO_360;
+    camera_status_callback(&report); dji_rs_sdk_get_snapshot(&snapshot);
+    assert(!snapshot.parameters_valid && !snapshot.video_mode && !snapshot.recording_valid);
+    assert(dji_rs_sdk_set_recording(false) == -1);
+    const uint8_t video_modes[] = {CAMERA_MODE_PANORAMIC_VIDEO_360, CAMERA_MODE_BOOST_VIDEO_360,
+        CAMERA_MODE_PANORAMIC_SUPERNIGHT_360, CAMERA_MODE_SINGLE_LENS_SUPERNIGHT_360, CAMERA_MODE_HYPERLAPSE_360};
+    report.camera_status = CAMERA_STATUS_LIVE_STREAMING;
+    confirm_record = true;
+    for (unsigned i = 0; i < sizeof(video_modes); i++) {
+        report.camera_mode = video_modes[i];
+        next_report = report; camera_status_callback(&report);
+        assert(dji_rs_sdk_set_recording(true) == 0 && dji_rs_sdk_set_recording(false) == 0);
+    }
+    report.power_mode = 3; report.eis_mode = 255; report.user_mode = 6;
+    camera_status_callback(&report); dji_rs_sdk_get_snapshot(&snapshot);
+    assert(snapshot.sleeping && !snapshot.recording_valid && !snapshot.eis[0] && !snapshot.preset_valid);
+    assert(dji_rs_sdk_set_recording(true) == -1);
+    report.power_mode = 0; report.camera_status = CAMERA_STATUS_PRE_RECORDING;
+    camera_status_callback(&report); dji_rs_sdk_get_snapshot(&snapshot);
+    assert(snapshot.pre_recording && !snapshot.recording_valid && !snapshot.record_time_valid);
+    report.camera_status = CAMERA_STATUS_LIVE_STREAMING;
     report.temp_over = 3; camera_status_callback(&report); dji_rs_sdk_get_snapshot(&snapshot);
     assert(snapshot.temperature_valid && snapshot.temperature == 3 && snapshot.mode_valid && snapshot.video_mode);
+    assert(dji_rs_sdk_set_recording(true) == -1);
+    report.camera_status = CAMERA_STATUS_PHOTO_OR_RECORDING;
+    next_report = report; camera_status_callback(&report);
+    assert(dji_rs_sdk_set_recording(false) == 0); /* Hot cameras may still need a STOP. */
     report.temp_over = 255; camera_status_callback(&report); dji_rs_sdk_get_snapshot(&snapshot);
     assert(!snapshot.temperature_valid);
     dji_rs_sdk_reset(); dji_rs_sdk_get_snapshot(&snapshot);

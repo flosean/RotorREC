@@ -1,14 +1,14 @@
 # RotorREC 完整使用流程與驗收
 
-更新：2026-10-25；適用 1.2.0-dev。這份文件把首次安裝、日常錄影、維護與故障復原串成同一條流程。此次依使用者要求只完成軟體檢查，未接測試硬體、未刷寫，也未執行相機錄影或斷電測試。軟體證據見 [verification status](verification-status.md)。
+2026-12-12 更新，適用 1.2.0-dev。從首次安裝到日常錄影、維護與故障復原，以下流程都列出預期結果。本次完成軟體驗證，實機錄影與斷電恢復仍待驗收。詳見[驗證紀錄](verification-status.md)。
 
 ## 1. 確認設備與連接方式
 
 | 項目 | 要確認的內容 |
 | --- | --- |
-| ESP32 | Waveshare C3-Zero 4 MB，或 C6-LCD-1.47 8 MB；不能只因同為 ESP32 就混用映像 |
+| ESP32 | C3-Zero 4 MB、[C3 Mini R4](c3-mini-r4.md) 4 MB 或 C6-LCD-1.47 8 MB。各板映像不可混用 |
 | 飛控 | Betaflight 2025.12+、MSP API 1.47+；保留目前設定備份、板型與韌體版本 |
-| 相機 | Action 2 選 `action2`；Action 4 的既有公版協定路徑選 `dji-rsdk`；GoPro 選 `gopro`，仍待指定型號實測；Nano 尚無啟用的轉接器 |
+| 相機 | Action 2 選 `action2`，Action 4／5 Pro／6、Osmo 360 選 `dji-rsdk`，GoPro 選 `gopro`，[Osmo Nano 實驗版](osmo-nano.md)選 `nano` |
 | 相機準備 | 電量足夠、儲存空間可用、能用相機本身按鈕正常產生影片；R SDK／GoPro 使用錄影模式 |
 | UART | 空閒、雙向、非反相、3.3 V 邏輯；MSP 115200 8N1，不能與接收機／GPS／VTX 共用 |
 
@@ -22,7 +22,7 @@ USB 的用途不同：
 
 Manager 的 `--direct` 是「飛控已在 UART passthrough」，不是 ESP32 USB 日誌介面。正常錄影不需要連接電腦。
 
-接線時斷電，台架測試拆槳。C3：GP0 → FC RX、GP1 ← FC TX；C6：GPIO18 → FC RX、GPIO19 ← FC TX；兩者都要共地。第一次以 ESP USB 供電。之後若改由飛控供電，依實際板卡規格接穩壓電源；不可把電池電壓或 5 V 接到 UART GPIO，也不要在未確認電源電路前並聯供電。部分飛控 USB 不供電給周邊。
+接線時斷電，台架測試拆槳。C3-Zero 使用 GP0 → FC RX、GP1 ← FC TX。Mini R4 使用 GPIO21 → FC RX、GPIO20 ← FC TX。C6 使用 GPIO18 → FC RX、GPIO19 ← FC TX。三款都要共地。第一次以 ESP USB 供電。之後若改由飛控供電，依實際板卡規格接穩壓電源；不可把電池電壓或 5 V 接到 UART GPIO，也不要在未確認電源電路前並聯供電。部分飛控 USB 不供電給周邊。
 
 ## 2. 首次刷寫 ESP32
 
@@ -33,7 +33,7 @@ Manager 的 `--direct` 是「飛控已在 UART passthrough」，不是 ESP32 USB
 .\tools\passthrough.ps1 -Board c3 -IdfArguments @('-p','COMxx','flash','monitor')
 ```
 
-C6 改成 `-Board c6`；`COMxx` 必須是 ESP32 的連接埠。第一次和 1.0 升級必須用完整 `flash`，它寫入 bootloader、分割表、OTA metadata 和 app。單獨 app `.bin` 或 manager 更新 ZIP 都不能完成舊分割區遷移。正常完整刷寫保留 NVS；不要把 `erase-flash` 當成日常更新步驟。
+C6 改用 `-Board c6`，Mini R4 改用 `-Board r4`。R4 首刷與進入下載模式請依[板型說明](c3-mini-r4.md#installation)操作。`COMxx` 必須是 ESP32 的連接埠。第一次和 1.0 升級必須用完整 `flash`，它寫入 bootloader、分割表、OTA metadata 和 app。單獨 app `.bin` 或 manager 更新 ZIP 都不能完成舊分割區遷移。正常完整刷寫保留 NVS；不要把 `erase-flash` 當成日常更新步驟。
 
 成功判準：燒錄與驗證無錯誤、重新開機日誌顯示 `RotorREC 1.2.0-dev` 以及正確 UART 腳位；C3 出現狀態燈／C6 顯示畫面，沒有不斷重開機。沒有相機時搜尋失敗不等於刷寫失敗。
 
@@ -62,13 +62,15 @@ python tools/rotorrec_manager.py gui
 GUI 需要 Python 3.10+、tkinter 和 pyserial。關閉占用序列埠的工具，選飛控 USB 埠。UART 填飛控板上的 UART 編號，例如 UART2 填 `2`；留白僅在恰好一個硬體 UART 啟用 MSP 時自動選擇。
 
 1. 按 **Read status**，確認相機協定與設定讀回成功。全新安裝預設 Action 2，不會自動跨品牌切換；USB 更新保留 NVS，所以舊裝置可能仍是其他選擇。
-2. 要改協定時，選 `action2`／`dji-rsdk`／`gopro`，按 **Save camera & restart**，等待重新連接與設定讀回。
+2. 要改協定時，選 `action2`／`dji-rsdk`／`gopro`／`nano`，按 **Save camera & restart**，等待重新連接與設定讀回。
 3. 讓目標相機開機且可被 Bluetooth 發現，關閉其他相機的配對模式及競爭連線的遙控器／App。第一次只讓預定相機處於配對狀態。
 4. 等待啟動搜尋；需要重新搜尋時按 **Pair camera**。Action 2 接受相機上的配對提示；R SDK 核對 manager／C6 畫面／C3 USB 日誌的四位數代碼，再於相機確認。GoPro 先進入 App／Bluetooth 配對模式，並選 Video preset group。
 5. Manager 可等候最多約 120 秒的狀態輪詢；傳輸中斷另有回應逾時。Connected 代表連線完成，還要確認錄影狀態、電量有效，才能算可操作。
 6. 維護完成後關閉 manager，**讓飛控真正斷電重啟**（包含仍供電的 USB／電池）。只重啟 ESP32 不會退出飛控 passthrough；這一點也符合 [Betaflight passthrough 實作](https://github.com/betaflight/betaflight/blob/master/src/main/cli/cli.c)。重啟後先讓 USER inactive，再驗證 OSD／開關控制。
 
-第一次 DJI 搜尋失敗且沒有儲存目標時，不會無限自動搜尋；相機準備好後按 Pair camera，或離開管理狀態後長按 BOOT 1.2 秒。已儲存目標會自動重連。R SDK 暫時通訊／版本查詢／訂閱失敗會重試；相機明確拒絕後則等待人工重新配對。GoPro 自動重試搜尋，詳細限制見 [GoPro setup](gopro.md)。
+Nano 請手動喚醒，選一般影片模式，首次配對時備妥 Vision Dock 核對四位數代碼。一般運作時會重試搜尋。被拒絕或核准逾時後，按 **Pair camera** 或在退出維護後長按 BOOT 1.2 至 8 秒再放開。
+
+Action 2 和 R SDK 第一次搜尋失敗且沒有儲存目標時，請在相機準備好後重新配對。已儲存目標會自動重連。R SDK 暫時通訊、版本查詢或訂閱失敗會重試，相機明確拒絕後則等待人工重新配對。GoPro 自動重試搜尋，詳細限制見 [GoPro setup](gopro.md)。
 
 重新配對會在 GoPro 路徑清除原 GoPro 目標／bond；DJI 路徑重新搜尋，成功後才替換目標。不同協定的已存目標分開保存。切換相機協定不會讓其他協定的目標消失。
 
@@ -88,7 +90,11 @@ GUI 需要 Python 3.10+、tkinter 和 pyserial。關閉占用序列埠的工具�
 | `CAM BUSY`／黃色快閃 | 等待相機完成存檔或工作，避免連續操作 |
 | `CAM NO LINK`／紅燈 | 檢查相機電源、距離、配對與協定；UART 正常時 BLE 斷線會更新 OSD |
 
-C3 綠燈恆亮是確認待機，慢閃是錄影；紅燈快閃是搜尋／對頻／重連，慢閃是離線／失敗；黃色快閃代表警告、錄影結果不明、指令或存檔中，優先於一般連線燈號；藍燈恆亮是 Link Pause，Wi-Fi 維護另以藍燈閃爍表示。實際顏色仍須在板上確認。
+C3-Zero 綠燈恆亮是確認待機，慢閃是錄影；紅燈快閃是搜尋／對頻／重連，慢閃是離線／失敗；黃色快閃代表警告、錄影結果不明、指令或存檔中，優先於一般連線燈號；藍燈恆亮是 Link Pause，Wi-Fi 維護另以藍燈閃爍表示。實際顏色仍須在板上確認。
+
+Mini R4 以 JP1 代替 BOOT。上電完成後短接再放開，按住時間與 BOOT 相同。兩燈快閃代表警告或等待確認，兩燈恆亮代表暫停連線，紅綠交替代表 Wi-Fi 維護。詳見[R4 燈號](c3-mini-r4.md#indication-and-controls)。
+
+C6 底部依狀態提示錄影、停錄、恢復連線或離開 Wi-Fi。維護中或相機狀態未知時，不會顯示錄影操作提示。
 
 上述 USER 行為是預設模式。ARM 模式於解鎖後要求開始、上鎖後延遲 0–30 秒停止，重新解鎖取消；自動開始／停止可分別關閉。Button 使用 USER 瞬時按鍵切換，Combi 結合 ARM 與按鍵，Off 停止自動控制。Combi 在停錄倒數中按 USER 可取消倒數、繼續錄影；BOOT 手動停止立即要求停錄。待停止要求會保存並在重啟後恢復，失聯／failsafe 時不發出新錄影命令。詳細優先序與保存設定見[相機設定](camera-settings.md)。
 

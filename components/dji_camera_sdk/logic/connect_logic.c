@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * Copyright (C) 2025 SZ DJI Technology Co., Ltd.
- *  
+ *
  * All information contained herein is, and remains, the property of DJI.
  * The intellectual and technical concepts contained herein are proprietary
  * to DJI and may be covered by U.S. and foreign patents, patents in process,
@@ -18,6 +18,7 @@
  */
 
 #include <string.h>
+#include <stdatomic.h>
 #ifdef RR_CONNECT_HOST_TEST
 #include "dji_connect_test_platform.h"
 #else
@@ -30,55 +31,26 @@
 #include "enums_logic.h"
 #include "connect_logic.h"
 #include "command_logic.h"
-#include "status_logic.h"
 #include "dji_protocol_data_structures.h"
 #endif
 
 #define TAG "LOGIC_CONNECT"
 
-static connect_state_t connect_state = BLE_NOT_INIT;
+static _Atomic(connect_state_t) connect_state = BLE_NOT_INIT;
 
-/**
- * @brief Get current connection state
- *        Get the current connection state
- * 
- * @return connect_state_t Returns current connection state
- *                        Return the current connection state
- */
 connect_state_t connect_logic_get_state(void) {
     return connect_state;
 }
 
-/**
- * @brief Handle camera disconnection (callback function)
- *        Camera disconnection callback
- * 
- * Perform operations according to current connection state and reset connection state to BLE initialization complete (BLE_INIT_COMPLETE).
- * Handle the current state and reset it to BLE_INIT_COMPLETE
- */
 void receive_camera_disconnect_handler(void) {
     /* Never wait for scan/GATT events inside the Bluetooth callback. The
      * application reconnect worker must restore the protocol, not just BLE. */
     connect_state = BLE_INIT_COMPLETE;
-    camera_status_initialized = false;
+    data_disconnected();
 }
 
-/**
- * @brief Initialize BLE connection
- *        Initialize the BLE connection
- * 
- * Initialize BLE and set state to BLE initialization complete (BLE_INIT_COMPLETE).
- * Initialize BLE and set the state to BLE_INIT_COMPLETE
- * 
- * @return int Returns 0 on success, -1 on failure
- *             Return 0 on success, or -1 on failure
- */
-int connect_logic_ble_init() {
-    esp_err_t ret;
-
-    /* 1. Initialize BLE (specify target device name to search and connect)
-     * 1. Initialize BLE with the target device name */
-    ret = ble_init();
+int connect_logic_ble_init(void) {
+    esp_err_t ret = ble_init();
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Failed to initialize BLE, error: %s", esp_err_to_name(ret));
         return -1;
@@ -89,57 +61,29 @@ int connect_logic_ble_init() {
     return 0;
 }
 
-/**
- * @brief Connect to BLE device
- *        Connect to a BLE device
- * 
- * Execute the following steps: set callbacks, start scanning and attempt connection, wait for connection completion and characteristic handle discovery.
- * Set callbacks, scan and connect, then wait for connection and characteristic discovery
- * 
- * If connection fails, returns error and resets connection state.
- * Return an error and reset connection state if the connection fails
- * 
- * @return int Returns 0 on success, -1 on failure
- *             Return 0 on success, or -1 on failure
- */
 int connect_logic_ble_connect(bool is_reconnecting) {
     connect_state = BLE_SEARCHING;
 
-    esp_err_t ret;
-
-    /* 1. Set a global Notify callback for receiving remote data and protocol parsing */
-    /* Set the global notification callback for incoming data and protocol parsing */
     ble_set_notify_callback(receive_camera_notify_handler);
     ble_set_state_callback(receive_camera_disconnect_handler);
 
-    /* 2. Start scanning and attempt connection */
-    /* Start scanning and attempt a connection */
-    ble_set_reconnecting(is_reconnecting);
-    ret = ble_start_scanning_and_connect();
+    esp_err_t ret = ble_start_scanning_and_connect(is_reconnecting);
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Failed to start scanning and connect, error: 0x%x", ret);
         connect_state = BLE_INIT_COMPLETE;
         return -1;
     }
 
-    /* 3. Wait up to 30 seconds to ensure BLE connection success */
-    /* Wait up to 30 seconds for the BLE connection */
     ESP_LOGI(TAG, "Waiting up to 30s for BLE to connect...");
-    bool connected = false;
-    for (int i = 0; i < 300; i++) { // 300 * 100ms = 30s
-        if (s_ble_profile.connection_status.is_connected) {
-            ESP_LOGI(TAG, "BLE connected successfully");
-            connected = true;
-            break;
-        }
-        if (is_reconnecting && ble_connect_attempt_finished()) {
-            ESP_LOGI(TAG, "Reconnect scan/open finished without connection; retry promptly");
+    for (int i = 0; i < 300 && !s_ble_profile.connection_status.is_connected; ++i) {
+        if (ble_connect_attempt_finished()) {
+            ESP_LOGI(TAG, "Scan/open finished without connection; retry promptly");
             connect_state = BLE_INIT_COMPLETE;
             return -1;
         }
         vTaskDelay(pdMS_TO_TICKS(100));
     }
-    if (!connected) {
+    if (!s_ble_profile.connection_status.is_connected) {
         ESP_LOGW(TAG, "BLE connection timed out");
         esp_err_t cancel_result = ble_cancel_pending_connect();
         if (cancel_result != ESP_OK) {
@@ -150,8 +94,6 @@ int connect_logic_ble_connect(bool is_reconnecting) {
         return -1;
     }
 
-    /* 4. Wait for characteristic handle discovery completion (up to 30 seconds) */
-    /* Wait up to 30 seconds for characteristic handle discovery */
     ESP_LOGI(TAG, "Waiting up to 30s for characteristic handles discovery...");
     bool handles_found = false;
     for (int i = 0; i < 300; i++) { // 300 * 100ms = 30s
@@ -160,7 +102,7 @@ int connect_logic_ble_connect(bool is_reconnecting) {
             connect_state = BLE_INIT_COMPLETE;
             return -1;
         }
-        if (s_ble_profile.handle_discovery.notify_char_handle_found && 
+        if (s_ble_profile.handle_discovery.notify_char_handle_found &&
             s_ble_profile.handle_discovery.write_char_handle_found) {
             ESP_LOGI(TAG, "Required characteristic handles found");
             handles_found = true;
@@ -175,8 +117,6 @@ int connect_logic_ble_connect(bool is_reconnecting) {
         return -1;
     }
 
-    /* 5. Register notification */
-    /* Register notifications */
     ret = ble_register_notify(s_ble_profile.conn_id, s_ble_profile.notify_char_handle);
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Failed to register notify, error: %s", esp_err_to_name(ret));
@@ -185,27 +125,11 @@ int connect_logic_ble_connect(bool is_reconnecting) {
         return -1;
     }
 
-    // Update state to BLE connected
-    // Set the state to BLE connected
-    connect_state = BLE_CONNECTED;
-
-    // Delay RGB light display
-    // Delay the ambient light display
-    if (!is_reconnecting) vTaskDelay(pdMS_TO_TICKS(2000));
-    ESP_LOGI(TAG, "BLE connect successfully");
-    return 0;
+    /* A disconnect callback can run between the descriptor ACK and this task. */
+    connect_state_t expected = BLE_SEARCHING;
+    return atomic_compare_exchange_strong(&connect_state, &expected, BLE_CONNECTED) ? 0 : -1;
 }
 
-/**
- * @brief Disconnect BLE connection
- *        Disconnect BLE
- * 
- * Attempt to disconnect from BLE device.
- * Attempt to disconnect the BLE device
- * 
- * @return int Returns 0 on success, -1 on failure
- *             Return 0 on success, or -1 on failure
- */
 int connect_logic_ble_disconnect(void) {
     if (!s_ble_profile.connection_status.is_connected) {
         receive_camera_disconnect_handler();
@@ -213,56 +137,20 @@ int connect_logic_ble_disconnect(void) {
     }
     connect_state_t old_state = connect_state;
     connect_state = BLE_DISCONNECTING;
-    
+
     ESP_LOGI(TAG, "Disconnecting camera...");
 
-    // Call BLE layer's ble_disconnect function
-    // Call ble_disconnect in the BLE layer
     esp_err_t ret = ble_disconnect();
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Failed to disconnect camera, BLE error: %s", esp_err_to_name(ret));
-        connect_state = old_state;
+        connect_state_t expected = BLE_DISCONNECTING;
+        atomic_compare_exchange_strong(&connect_state, &expected, old_state);
         return -1;
     }
 
-    ESP_LOGI(TAG, "Camera disconnected successfully");
     return 0;
 }
 
-/**
- * @brief Protocol connection function
- *        Establish the protocol session
- * 
- * This function is responsible for establishing protocol connection, including the following steps:
- * Establish the protocol connection using these steps:
- * 
- * 1. Send connection request command to camera.
- *    Send a connection request to the camera
- * 2. Wait for camera's response and verify.
- *    Wait for and validate the camera response
- * 3. Send connection response according to camera's returned command.
- *    Send a connection acknowledgement based on the camera command
- * 4. Set connection state to protocol connected.
- *    Set the state to protocol connected
- * 
- * @param device_id Device ID
- *                  Device ID
- * @param mac_addr_len MAC address length
- *                     MAC address length
- * @param mac_addr Pointer to MAC address
- *                 Pointer to the MAC address
- * @param fw_version Firmware version
- *                   Firmware version
- * @param verify_mode Verification mode
- *                    Verification mode
- * @param verify_data Verification data
- *                    Verification data
- * @param camera_reserved Camera reserved field
- *                        Camera reserved field
- * 
- * @return int Returns 0 on success, -1 on failure
- *             Return 0 on success, or -1 on failure
- */
 int connect_logic_protocol_connect(uint32_t device_id, uint8_t mac_addr_len, const int8_t *mac_addr,
                                    uint32_t fw_version, uint8_t verify_mode, uint16_t verify_data,
                                    uint8_t camera_reserved) {
@@ -271,8 +159,6 @@ int connect_logic_protocol_connect(uint32_t device_id, uint8_t mac_addr_len, con
         connect_state != BLE_CONNECTED) return -1;
     uint16_t seq = generate_seq();
 
-    // Construct connection request command frame
-    // Construct the connection request frame
     connection_request_command_frame connection_request = {
         .device_id = device_id,
         .mac_addr_len = mac_addr_len,
@@ -282,88 +168,38 @@ int connect_logic_protocol_connect(uint32_t device_id, uint8_t mac_addr_len, con
     };
     memcpy(connection_request.mac_addr, mac_addr, mac_addr_len);
 
-
-    // STEP1: Send connection request command to camera
-    // The camera sends a connection request command
     ESP_LOGI(TAG, "Sending connection request to camera...");
     CommandResult result = send_command(0x00, 0x19, CMD_WAIT_RESULT, &connection_request, seq, 1000);
 
     /* ACK and the camera's approval command are separate messages. A camera
      * can send approval before the ACK; consume that queued command only once. */
-    if (result.structure != NULL) {
-        bool complete = result.length >= sizeof(connection_request_response_frame);
-        bool accepted = complete && ((connection_request_response_frame *)result.structure)->ret_code == 0;
-        free(result.structure);
-        if (!accepted) {
-            connect_logic_ble_disconnect();
-            return complete ? CONNECT_PROTOCOL_REJECTED : -1;
-        }
-    }
-    void *parse_result = NULL;
-    size_t parse_result_length = 0;
-    uint16_t received_seq = 0;
-    esp_err_t ret = data_wait_for_result_by_cmd(0x00, 0x19, 30000,
-        &received_seq, &parse_result, &parse_result_length);
-    if (ret != ESP_OK || parse_result == NULL ||
-        parse_result_length < sizeof(connection_request_command_frame)) {
-        free(parse_result);
+    if (result.error != ESP_OK && result.error != ESP_ERR_TIMEOUT) {
         connect_logic_ble_disconnect();
         return -1;
     }
-
-    // Parse the connection request command sent by camera
-    // Parse the camera's connection request command
-    connection_request_command_frame *camera_request = (connection_request_command_frame *)parse_result;
-
-    if (camera_request->verify_mode != 2) {
-        ESP_LOGE(TAG, "Unexpected verify_mode from camera: %d", camera_request->verify_mode);
-        free(parse_result);
-        connect_logic_ble_disconnect();
-        return -1;
-    }
-
-    if (camera_request->verify_data == 0) {
-        ESP_LOGI(TAG, "Camera approved the connection, sending response...");
-
-        // Construct connection response frame
-        // Construct the connection acknowledgement frame
-        connection_request_response_frame connection_response = {
-            .device_id = device_id,
-            .ret_code = 0,
-        };
-        memset(connection_response.reserved, 0, sizeof(connection_response.reserved));
-        connection_response.reserved[0] = camera_reserved;
-
-        ESP_LOGI(TAG, "Constructed connection response, sending...");
-
-        // STEP4: Send connection response frame
-        // Send the connection acknowledgement frame
-        send_command(0x00, 0x19, ACK_NO_RESPONSE, &connection_response, received_seq, 5000);
-
-        // Set connection state to protocol connected
-        // Set the state to protocol connected
-        connect_state = PROTOCOL_CONNECTED;
-
-        ESP_LOGI(TAG, "Connection successfully established with camera.");
-        free(parse_result);
-        return 0;
-    } else {
-        ESP_LOGW(TAG, "Camera rejected the connection, closing Bluetooth link...");
-        free(parse_result);
+    if (result.error == ESP_OK && result.reply.connection.ret_code != 0) {
         connect_logic_ble_disconnect();
         return CONNECT_PROTOCOL_REJECTED;
     }
-}
-
-int connect_logic_ble_wakeup(void) {
-    ESP_LOGI(TAG, "Attempting to wake up camera via BLE advertising");
-
-    esp_err_t ret = ble_start_advertising();
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to start BLE advertising: %s", esp_err_to_name(ret));
+    connection_request_command_frame approval;
+    uint16_t received_seq;
+    if (data_wait_approval(30000, &received_seq, &approval) != ESP_OK || approval.verify_mode != 2) {
+        connect_logic_ble_disconnect();
         return -1;
     }
+    if (approval.verify_data != 0) {
+        connect_logic_ble_disconnect();
+        return CONNECT_PROTOCOL_REJECTED;
+    }
 
-    ESP_LOGI(TAG, "BLE advertising started, attempting to wake up camera");
+    connection_request_response_frame response = {.device_id = device_id};
+    response.reserved[0] = camera_reserved;
+    CommandResult ack = send_command(0, 0x19, ACK_NO_RESPONSE, &response, received_seq, 0);
+    connect_state_t expected = BLE_CONNECTED;
+    if (ack.error != ESP_OK || !s_ble_profile.connection_status.is_connected ||
+        !atomic_compare_exchange_strong(&connect_state, &expected, PROTOCOL_CONNECTED)) {
+        connect_logic_ble_disconnect();
+        return -1;
+    }
     return 0;
 }

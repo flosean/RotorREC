@@ -1,7 +1,10 @@
 # Documentation
 
+- [Osmo Nano setup and hardware checks](osmo-nano.md) covers the experimental DUML adapter, pairing code, recording limits and internal storage.
+
 - [End-to-end user guide](user-journey.md): first installation, Betaflight configuration, pairing, operation, recovery and a physical acceptance checklist (Traditional Chinese).
 
+- [CAMLINK and camera support, 2026-12-12](camlink-comparison-2026-12-12.md) covers the current comparison, HiLight and wake controls, DJI video modes, OSD examples and test limits.
 - [DJI / GoPro protocol research](camera-protocol-research.md): official commands, seven public implementation references, Action 2 baseline, Nano evidence and current integration changes (Traditional Chinese).
 - [Camera settings](camera-settings.md): 1.2 development settings, four-line OSD, low-battery warning, Link Pause and hardware acceptance (Traditional Chinese).
 - [CamLink feature evaluation](camlink-evaluation.md): historical official comparison and staged proposals; first-batch implementation is documented separately (Traditional Chinese).

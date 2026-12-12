@@ -56,6 +56,13 @@ export function packPosition(previous, row, profile, canvas) {
   const flag = 1 << (10 + profile);
   return (previous & ~(2047 | flag)) | (row.x & 31) | ((row.x & 32) << 5) | (row.y << 5) | (row.enabled ? flag : 0);
 }
+export function proposedPositions({positions, profile, canvas}, rows) {
+  if (!Array.isArray(rows) || rows.length !== 4) throw new Error('需要四行位置');
+  const proposed = rows.map((row, i) => packPosition(positions[i], row, profile, canvas));
+  const enabled = rows.filter(row => row.enabled);
+  if (enabled.some((a, i) => enabled.slice(i + 1).some(b => a.y === b.y && Math.abs(a.x - b.x) < 16))) throw new Error('Custom Message 行彼此重疊');
+  return proposed;
+}
 export class FlightSetup {
   constructor(transport) { this.transport = transport; this.parser = new MspParser(); this.uncertain = false; }
   async request(command, payload) {
@@ -69,9 +76,9 @@ export class FlightSetup {
       try { bytes = await this.transport.read(100); }
       catch (error) { this.uncertain = true; throw error; }
       for (const reply of this.parser.feed(bytes)) {
-      if (reply.command !== command) continue;
-      if (reply.error) throw new Error(`飛控拒絕 MSP ${command}`);
-      return reply.payload;
+        if (reply.command !== command) continue;
+        if (reply.error) throw new Error(`飛控拒絕 MSP ${command}`);
+        return reply.payload;
       }
     }
     this.uncertain = true;
@@ -96,7 +103,7 @@ export class FlightSetup {
     if (p.length < 21 + extra || p[16 + extra] < 5) throw new Error('飛控狀態不完整');
     const active = id => {
       const bit = ids.indexOf(id), byte = bit < 32 ? 6 + (bit >> 3) : 16 + ((bit - 32) >> 3);
-      if (bit >= 32 && ((bit - 32) >> 3) >= (p[15] & 15)) throw new Error('飛控模式狀態缺失');
+      if (bit >= 32 && ((bit - 32) >> 3) >= extra) throw new Error('飛控模式狀態缺失');
       return !!(p[byte] & (1 << (bit & 7)));
     };
     const disabled = new DataView(p.buffer, p.byteOffset, p.byteLength).getUint32(17 + extra, true);
@@ -117,14 +124,11 @@ export class FlightSetup {
     return {...identity, ...ground, ...osd, canvas: {cols: canvas[0], rows: canvas[1]}, modes};
   }
   async apply(snapshot, rows) {
-    if (!Array.isArray(rows) || rows.length !== 4) throw new Error('需要四行位置');
+    const proposed = proposedPositions(snapshot, rows);
     const before = await this.read();
     if (before.api !== snapshot.api || before.profile !== snapshot.profile ||
         JSON.stringify(before.positions) !== JSON.stringify(snapshot.positions) ||
         JSON.stringify(before.canvas) !== JSON.stringify(snapshot.canvas)) throw new Error('飛控配置已變更；請重讀並重新檢查提案');
-    const proposed = rows.map((row, i) => packPosition(before.positions[i], row, before.profile, before.canvas));
-    const enabled = rows.filter(row => row.enabled);
-    if (enabled.some((a, i) => enabled.slice(i + 1).some(b => a.y === b.y && Math.abs(a.x - b.x) < 16))) throw new Error('Custom Message 行彼此重疊');
     for (let i = 0; i < 4; i++) {
       if (proposed[i] === before.positions[i]) continue;
       await this.groundState();

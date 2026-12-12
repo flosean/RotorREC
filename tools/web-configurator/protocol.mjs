@@ -2,7 +2,7 @@ import {sha256} from './sha256.mjs';
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true });
 export const CMD = Object.freeze({ HELLO: 1, INFO: 2, CAMERA: 3, PAIR: 4, BEGIN: 5, DATA: 6, END: 7, ABORT: 8, REBOOT: 9, EXIT: 10, SETTINGS: 11, TELEMETRY: 12, OSD_LAYOUT: 13, SET_OSD_LAYOUT: 14, WIFI_INFO: 15, WIFI_ENTER: 16, RUN: 17, RESET: 18 });
-export const BOARDS = Object.freeze({ rotorrec_esp32c3: 5, rotorrec_esp32c6: 13 });
+export const BOARDS = Object.freeze({ rotorrec_esp32c3: 5, rotorrec_c3_mini_r1: 5, rotorrec_c3_mini_r4: 5, rotorrec_esp32c6: 13 });
 export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const view = bytes => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 export const u32 = number => { const bytes = new Uint8Array(4); view(bytes).setUint32(0, number, true); return bytes; };
@@ -40,17 +40,21 @@ export class Parser {
   }
 }
 export function encodeSettings(s) {
+  const { hilight_user: tag = 0, gopro_auto_wake: wake = true } = s;
+  if (typeof wake !== 'boolean') throw new Error('GoPro 自動喚醒設定無效');
+  if (!Number.isInteger(tag) || tag < 0 || tag > 4 || tag + 39 === s.user_mode_id)
+    throw new Error('GoPro HiLight 請選擇與錄影開關不同的 USER，或選擇關閉');
   if (!['user_mode_id', 'osd_lines', 'led_percent', 'low_battery_percent'].every(k => Number.isInteger(s[k])) ||
       typeof s.link_paused !== 'boolean' || typeof s.owns_extra_lines !== 'boolean' ||
       s.user_mode_id < 40 || s.user_mode_id > 43 || ![2, 4].includes(s.osd_lines) ||
       s.led_percent < 1 || s.led_percent > 100 || s.low_battery_percent < 0 || s.low_battery_percent > 100 ||
       (s.osd_lines === 4 && !s.owns_extra_lines)) throw new Error('設定值無效');
-  return (0x01000000 | (s.user_mode_id - 40) | (s.osd_lines === 4 ? 4 : 0) | (s.link_paused ? 8 : 0) |
+  return (0x01000000 | (wake ? 0 : 1 << 23) | (tag << 20) | (s.user_mode_id - 40) | (s.osd_lines === 4 ? 4 : 0) | (s.link_paused ? 8 : 0) |
     (s.led_percent << 4) | (s.low_battery_percent << 11) | (s.owns_extra_lines ? 1 << 18 : 0)) >>> 0;
 }
 export function decodeSettings(raw) {
-  if (!Number.isInteger(raw) || raw < 0 || raw > 0xffffffff || (raw & 0xfff80000) !== 0x01000000) throw new Error('不支援的設定格式');
-  const s = { user_mode_id: 40 + (raw & 3), osd_lines: raw & 4 ? 4 : 2, link_paused: !!(raw & 8),
+  if (!Number.isInteger(raw) || raw < 0 || raw > 0xffffffff || (raw & 0xff080000) !== 0x01000000) throw new Error('不支援的設定格式');
+  const s = { gopro_auto_wake: !(raw & (1 << 23)), hilight_user: (raw >>> 20) & 7, user_mode_id: 40 + (raw & 3), osd_lines: raw & 4 ? 4 : 2, link_paused: !!(raw & 8),
     led_percent: (raw >>> 4) & 127, low_battery_percent: (raw >>> 11) & 127, owns_extra_lines: !!(raw & (1 << 18)) };
   encodeSettings(s); return s;
 }
@@ -77,7 +81,7 @@ export function encodeLayout(rows) {
   rows.forEach((row, index) => {
     if (typeof row !== 'string' || row.length > 63 || /[^\x20-\x7e]/.test(row)) throw new Error('每行最多 63 個英數符號，展開後顯示前 16 格');
     let tokens = 0;
-    const literal = row.replace(/\{(?:state|battery|elapsed|remaining|format|space|mode)\}/g, () => { tokens++; return ''; });
+    const literal = row.replace(/\{(?:state|battery|elapsed|remaining|format|space|mode|preset|tags|eis)\}/g, () => { tokens++; return ''; });
     if (/[{}]/.test(literal) || tokens > 8) throw new Error('OSD 欄位名稱無效或超過每行 8 個欄位');
     result.set(encoder.encode(row), 1 + index * 64);
   });
@@ -103,6 +107,7 @@ export async function imageMetadata(image) {
 async function unzipEntry(compressed, method, length) {
   if (method === 0) { if (compressed.length !== length) throw new Error('ZIP 長度錯誤'); return compressed; }
   if (method !== 8) throw new Error('ZIP 壓縮方式不支援');
+  if (typeof DecompressionStream !== 'function') throw new Error('瀏覽器不支援解壓縮此 ZIP，請使用新版 Chrome 或 Edge 更新韌體');
   const reader = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
   const result = new Uint8Array(length); let offset = 0;
   try {
@@ -220,6 +225,7 @@ export class Client {
     const keys = [...Object.keys(decodeSettings(current.settings_raw)), ...Object.keys(extra)];
     if (Object.keys(changes).some(key => !keys.includes(key))) throw new Error('此韌體不支援選取的設定，請先更新');
     const value = { ...decodeSettings(current.saved_settings_raw ?? current.settings_raw), ...extra, ...changes };
+    if ((value.hilight_user || !value.gopro_auto_wake) && current.gopro_controls !== 1) throw new Error('請先更新支援 GoPro 控制的韌體');
     value.owns_extra_lines ||= value.osd_lines === 4;
     const raw = encodeSettings(value), expected = { settings_raw: raw };
     let payload = u32(raw);

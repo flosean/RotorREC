@@ -309,6 +309,8 @@ static void control_settings_tests(void)
     reset();
     assert(s_settings.record_mode == RR_RECORD_USER && s_settings.stop_delay_seconds == 5);
     rr_settings_t next = s_settings;
+    next.gopro_auto_wake = false;
+    next.hilight_user = 2;
     next.record_mode = RR_RECORD_COMBI; next.stop_delay_seconds = 30;
     next.auto_record = false; next.low_remaining_seconds = 90;
     uint32_t control = rr_control_encode(&next);
@@ -321,9 +323,11 @@ static void control_settings_tests(void)
     assert(transact() == ESP_OK && commits == count);
     assert(management_init() == ESP_OK && s_settings.stop_delay_seconds == 30 && !s_settings.auto_record);
     /* A legacy four-byte save preserves all extended options. */
+    assert(s_settings.hilight_user == 2 && !s_settings.gopro_auto_wake);
+    next.hilight_user = 0;
     next.led_percent = 50;
     command(RR_SET_SETTINGS); request.length = 4; rr_put32(request.payload, rr_settings_encode(&next));
-    assert(transact() == ESP_OK && (uint32_t)(saved_v2 >> 32) == control);
+    assert(transact() == ESP_OK && (uint32_t)(saved_v2 >> 32) == control && s_saved_settings.hilight_user == 2);
     uint64_t previous = saved_v2;
     command(RR_SET_SETTINGS); request.length = 8; rr_put32(request.payload + 4, 0x010000f8);
     assert(transact() == ESP_ERR_INVALID_ARG && saved_v2 == previous);
@@ -373,6 +377,51 @@ static void stop_intent_tests(void)
     saved_stop |= 0x80;
     assert(management_stop_load(&pending, &remaining) == ESP_ERR_INVALID_STATE && !pending);
     assert(management_stop_save(false, 0) == ESP_OK);
+}
+
+static void nano_management_tests(void)
+{
+    saved_camera = CAMERA_PROTOCOL_GOPRO;
+    reset();
+    assert(strstr((char *)s_reply.payload + 4, "\"nano_capable\":1"));
+    assert(management_stop_save(true, 6) == ESP_OK);
+    command(RR_SET_CAMERA); request.length = 1; request.payload[0] = 5;
+    assert(transact() == ESP_ERR_INVALID_ARG && saved_camera == 3 && saved_stop);
+    command(RR_SET_CAMERA); request.length = 1; request.payload[0] = 4;
+    assert(transact() == ESP_OK && saved_camera == 4 && !saved_stop);
+    assert(management_camera() == CAMERA_PROTOCOL_GOPRO);
+    reset();
+    assert(management_camera() == CAMERA_PROTOCOL_DJI_NANO);
+    command(RR_INFO); assert(transact() == ESP_OK);
+    assert(strstr((char *)s_reply.payload + 4, "\"camera\":4"));
+    camera.warnings = CAMERA_WARN_INT_FULL;
+    command(RR_TELEMETRY); assert(transact() == ESP_OK);
+    assert(strstr((char *)s_reply.payload + 4, "\"warnings\":2048"));
+
+    camera.phase = CAMERA_PHASE_PAIR_REJECTED;
+    camera.link_connected = true;
+    command(RR_PAIR); assert(transact() == ESP_ERR_INVALID_STATE && !pairs);
+    camera.link_connected = false;
+    command(RR_PAIR); assert(transact() == ESP_OK && pairs == 1);
+
+    bool pending; uint8_t remaining;
+    assert(management_stop_save(true, 6) == ESP_OK && (uint32_t)saved_stop == 0x01040006U);
+    assert(management_init() == ESP_OK);
+    assert(management_stop_load(&pending, &remaining) == ESP_OK && pending && remaining == 6);
+    uint64_t nano_stop = saved_stop;
+    for (uint32_t id = 1; id <= 3; ++id) {
+        saved_camera = id; saved_stop = nano_stop;
+        assert(management_init() == ESP_OK);
+        assert(management_stop_load(&pending, &remaining) == ESP_OK && !pending);
+        saved_stop |= id << 16; /* Invalid IDs 5..7 must not match 1..3. */
+        assert(management_stop_load(&pending, &remaining) == ESP_ERR_INVALID_STATE && !pending);
+        saved_stop &= ~(UINT64_C(4) << 16); /* Legacy v1 encoding. */
+        assert(management_stop_load(&pending, &remaining) == ESP_OK && pending && remaining == 6);
+    }
+    assert(management_stop_save(false, 0) == ESP_OK);
+    saved_camera = 0x104;
+    assert(management_init() == ESP_ERR_INVALID_STATE);
+    saved_camera = 0;
 }
 
 int main(void)
@@ -438,18 +487,22 @@ int main(void)
     clock_us += 30000001; management_tick(); assert(restarts == 1);
     reset(); camera.phase = CAMERA_PHASE_READY;
     camera.snapshot = (camera_snapshot_t){.valid = true, .record_time_valid = true,
+        .preset_valid = true, .preset = 123, .hilights_valid = true, .hilights = 3,
         .record_time = 123456, .record_time_estimated = true, .parameters_valid = true,
         .parameters = "4K\"60\\TEST"};
     camera.warnings = CAMERA_WARN_SD_MISSING;
     command(RR_TELEMETRY); assert(transact() == ESP_OK);
     assert(strstr((char *)s_reply.payload + 4, "\"record_time\":123456"));
+    assert(strstr((char *)s_reply.payload + 4, "\"preset\":123,\"hilights\":3"));
     assert(strstr((char *)s_reply.payload + 4, "\"remain_time\":null"));
     assert(strstr((char *)s_reply.payload + 4, "4K\\\"60\\\\TEST"));
     camera.phase = CAMERA_PHASE_RECONNECTING;
     command(RR_TELEMETRY); assert(transact() == ESP_OK);
     assert(strstr((char *)s_reply.payload + 4, "\"record_time\":null"));
+    assert(strstr((char *)s_reply.payload + 4, "\"preset\":null,\"hilights\":null"));
     command(RR_INFO); assert(transact() == ESP_OK && s_reply.length < RR_PAYLOAD_MAX);
     assert(strstr((char *)s_reply.payload + 4, "\"telemetry_version\":1"));
+    nano_management_tests();
     settings_tests();
     control_settings_tests();
     stop_intent_tests();

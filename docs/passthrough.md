@@ -62,6 +62,7 @@ If an operation loses its connection, an abandoned session expires in 30 seconds
 | `action2` | DJI Action 2 legacy DUML; default |
 | `dji-rsdk` | DJI public R SDK / existing Action 4 path |
 | `gopro` | Official Open GoPro BLE; hardware validation pending |
+| `nano` | [DJI Osmo Nano](osmo-nano.md) experimental DUML. Requires `nano_capable=1`, manual wake and normal video mode. |
 
 Saving writes one NVS setting and restarts the ESP. Only the selected adapter initializes BLE. Each adapter has its own saved target; changing brands does not erase other profiles. The first version selects the protocol, not a device from a multi-camera scan list. Keep other cameras out of pairing mode and confirm pairing on the camera if requested. GoPro must be in Video mode.
 
@@ -100,7 +101,7 @@ At 115200 8N1, 1 MiB takes at least about 91 seconds before protocol/Flash overh
 
 Wire layout, little endian: `RREC` magic (4), version `1` (1), command (1), nonzero session (4), sequence (4), payload length (2), payload (0–1040), CRC32 (4) over header and payload. Responses set command bit 7 and start their payload with a 32-bit ESP error code; INFO/HELLO append JSON. HELLO starts at sequence 0. Subsequent requests increment by one; one request is in flight. Different active sessions and stale/reordered requests are ignored. A partial frame expires after 300ms between bytes; the session expires after 30 seconds without an accepted request.
 
-BEGIN is `<size:u32, layout:u32, board:char[32], version:char[32], sha256:byte[32]>`; DATA is `<offset:u32, bytes>`, maximum 1024 data bytes. Strings are NUL-padded. Camera IDs are 1=R SDK, 2=Action 2, 3=GoPro. The first DATA chunk must contain the full image/app descriptor (at least 288 bytes). Bootloader and partition-table changes require USB installation and a new layout version.
+BEGIN is `<size:u32, layout:u32, board:char[32], version:char[32], sha256:byte[32]>`. DATA is `<offset:u32, bytes>`, maximum 1024 data bytes. Strings are NUL-padded. Camera IDs are 1=R SDK, 2=Action 2, 3=GoPro and 4=Osmo Nano. The first DATA chunk must contain the full image/app descriptor (at least 288 bytes). Bootloader and partition-table changes require USB installation and a new layout version.
 
 Development extensions: command 12 returns bounded telemetry JSON with null for unavailable values; 13 reads current/saved OSD templates (257 bytes each); 14 saves one template block; 15 reads Wi-Fi credentials; 16 enters Wi-Fi on restart; 17 exits Wi-Fi; 18 schedules a reset (one-byte scope: 1 all pairings, 2 factory). RESET persists a job before replying; INFO reports `reset_pending`. The job is applied before loading settings/starting BLE on the next boot, and is cleared only after all storage commits succeed. RESET itself does not reboot; clients read the pending job then issue REBOOT and verify completion. Factory reset over Wi-Fi removes the credentials, so that connection cannot verify the resulting boot.
 

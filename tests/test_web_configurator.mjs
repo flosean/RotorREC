@@ -53,7 +53,12 @@ test('Python wire golden fixtures, fragmented/corrupt frames and noise', () => {
   assert.throws(() => encode(1, 2, 3, new Uint8Array(1041)));
 });
 test('settings roundtrip, old ownership retained, corrupt values rejected', () => {
-  const defaults = { user_mode_id: 40, osd_lines: 2, led_percent: 5, low_battery_percent: 0, link_paused: false, owns_extra_lines: false };
+  const defaults = { gopro_auto_wake: true, hilight_user: 0, user_mode_id: 40, osd_lines: 2, led_percent: 5, low_battery_percent: 0, link_paused: false, owns_extra_lines: false };
+  assert.equal(encodeSettings({ ...defaults, hilight_user: 2 }), 0x01200050);
+  assert.equal(decodeSettings(0x01200050).hilight_user, 2);
+  assert.equal(decodeSettings(0x01a00050).gopro_auto_wake, false);
+  assert.equal(encodeSettings({ ...defaults, gopro_auto_wake: false }), 0x01800050);
+  for (const hilight_user of [1, 5, true, -1]) assert.throws(() => encodeSettings({ ...defaults, hilight_user }));
   assert.equal(encodeSettings(defaults), 0x01000050); assert.deepEqual(decodeSettings(0x01000050), defaults);
   for (const user of [40, 43]) for (const lines of [2, 4]) for (const percent of [1, 100]) {
     const s = { ...defaults, user_mode_id: user, osd_lines: lines, led_percent: percent, low_battery_percent: 100, link_paused: true, owns_extra_lines: true };
@@ -63,7 +68,7 @@ test('settings roundtrip, old ownership retained, corrupt values rejected', () =
 });
 
 test('OSD templates validate known tokens and require saved plus reboot readback', async () => {
-  const rows = ['{state}', '{battery} {remaining}', 'TEST {format}', ''];
+  const rows = ['{state}', '{battery} {remaining}', 'TEST {format}', '{preset} {tags} {eis}'];
   assert.deepEqual(decodeLayout(encodeLayout(rows)), rows);
   for (const row of ['{typo}', '{state', '}', '中文字', 'X'.repeat(64), '{mode}'.repeat(9)])
     assert.throws(() => encodeLayout([row, '', '', '']));
@@ -122,6 +127,16 @@ test('ZIP stored/deflated packages verify descriptor, manifest, CRC and exact en
   const wrongChip = app.slice(); wrongChip[12] = 13; await assert.rejects(imageMetadata(wrongChip));
 });
 
+test('without a deflate decoder only compressed ZIPs are unavailable', async t => {
+  const original = globalThis.DecompressionStream;
+  t.after(() => { globalThis.DecompressionStream = original; });
+  globalThis.DecompressionStream = undefined;
+  const app = image(), manifest = text.encode(JSON.stringify(await imageMetadata(app)));
+  const entries = [['manifest.json', manifest], ['app.bin', app]];
+  assert.deepEqual((await loadPackage(zip(entries, 0))).image, app);
+  await assert.rejects(loadPackage(zip(entries, 8)), /不支援解壓縮/);
+});
+
 class Peripheral {
   constructor() { this.queue = []; this.cache = new Map(); this.requests = []; this.received = new Uint8Array(); this.version = 'old'; this.elf = 'old'; this.dropData = true; this.committed = false; }
   async write(wire) {
@@ -162,6 +177,15 @@ function fastClient(port) {
   const client = new Client(port), request = client.request.bind(client);
   client.request = (cmd, payload, timeout, retries) => request(cmd, payload, 3, retries ?? 3); return client;
 }
+test('Mini R4 image is accepted only for the matching C3 board', async () => {
+  const app = image();
+  app.set(text.encode('rotorrec_c3_mini_r4'), 80);
+  const metadata = await imageMetadata(app);
+  assert.equal(metadata.board, 'rotorrec_c3_mini_r4');
+  const port = new Peripheral(), client = fastClient(port);
+  await assert.rejects(client.update({ metadata, image: app }), /板型/);
+  assert.ok(port.requests.every(w => new Parser().feed(w)[0].command !== CMD.BEGIN));
+});
 test('real update flow retransmits exact lost-ACK chunk, writes once, verifies boot fingerprint', async () => {
   const app = image(), metadata = await imageMetadata(app), port = new Peripheral(), client = fastClient(port), progress = [];
   await client.info(true); const status = await client.update({ metadata, image: app }, p => progress.push(p.phase));
@@ -235,6 +259,11 @@ test('reboot rejects same-version wrong fingerprint; timeout forbids sequence re
   await assert.rejects(client.reboot({ version: '1.2.0', elf_sha256: 'wrong' }), /elf_sha256/);
   const silent = fastClient({ write: async () => {}, read: async () => new Uint8Array() });
   await assert.rejects(silent.request(CMD.HELLO), TimeoutError); await assert.rejects(silent.request(CMD.ABORT), /結果不明/);
+});
+test('Nano selection rejects a reboot that falls back to Action 2', async () => {
+  const client = new Client({});
+  client.info = async () => ({ camera: 2, nano_capable: 1 });
+  await assert.rejects(client.waitForBoot({ camera: 4 }), /camera/);
 });
 test('pending-image crash requires a fresh HELLO and detects rollback', async () => {
   const client = new Client({}), calls = []; let stage = 0, pendingSession;

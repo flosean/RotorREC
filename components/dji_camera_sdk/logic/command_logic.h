@@ -17,44 +17,18 @@
  * failure to do so.
  */
 
-#ifndef __COMMAND_LOGIC_H__
-#define __COMMAND_LOGIC_H__
-
+#pragma once
 #include "enums_logic.h"
-
 #include "dji_protocol_data_structures.h"
 
-#include <string.h>
-#include <ctype.h>
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
-#include "esp_log.h"
-#include "esp_err.h"
-
-uint16_t generate_seq(void);
-
 typedef struct {
-    void *structure;
-    size_t length;  // This is not the length of structure, but the length of DATA segment excluding CmdSet and CmdID
-                    // This length excludes CmdSet and CmdID from the DATA segment; it is not the structure size
+    int error;
+    dji_reply_t reply;
 } CommandResult;
 
-esp_err_t command_logic_send_raw_bytes(const char *raw_data_string, int timeout_ms);
-
-CommandResult send_command(uint8_t cmd_set, uint8_t cmd_id, uint8_t cmd_type, const void *structure, uint16_t seq, int timeout_ms);
-
-camera_mode_switch_response_frame_t* command_logic_switch_camera_mode(camera_mode_t mode);
-
-version_query_response_frame_t* command_logic_get_version(void);
-
-record_control_response_frame_t* command_logic_start_record(void);
-
-record_control_response_frame_t* command_logic_stop_record(void);
-
-gps_data_push_response_frame* command_logic_push_gps_data(const gps_data_push_command_frame *gps_data);
-
-key_report_response_frame_t* command_logic_key_report_qs(void);
-
-key_report_response_frame_t* command_logic_key_report_snapshot(void);
-
-#endif
+uint16_t generate_seq(void);
+CommandResult send_command(uint8_t set, uint8_t id, uint8_t type, const void *payload,
+                           uint16_t seq, int timeout_ms);
+bool command_logic_check_version(void);
+int command_logic_set_recording(bool recording);
+int subscript_camera_status(uint8_t push_mode, uint8_t push_freq);

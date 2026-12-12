@@ -3,12 +3,12 @@ import { SerialTransport } from './serial.mjs';
 import { HttpTransport } from './http.mjs';
 
 const $ = id => document.getElementById(id);
+const NANO = 4;
 const phases = ['啟動中', '待機', '搜尋相機', '等待確認', '連接 Action 2', '請在相機確認配對', '等待相機狀態', '已連線', '重新連線中', '找不到相機', '不支援的服務', '配對遭拒', '狀態訂閱失敗', 'Link Pause'];
 let transport = null, client = null, current = null, pkg = null, busy = false, flashing = false, cancelRequested = false, poll = null;
 let lastPort = null, automaticDirect = false;
 const wifiPage = location.hostname === '192.168.4.1' || new URLSearchParams(location.search).get('transport') === 'wifi';
-const supported = (wifiPage || (window.isSecureContext && 'serial' in navigator)) && 'DecompressionStream' in window;
-let wifiCredentials = null;
+const supported = wifiPage || (window.isSecureContext && 'serial' in navigator);
 
 function log(message) {
   const line = `[${new Date().toLocaleTimeString('zh-TW')}] ${message}`;
@@ -17,31 +17,44 @@ function log(message) {
 }
 function result(message, type = '') { $('result').textContent = message; $('result').className = type; log(message); }
 function renderControls() {
+  const unavailable = busy || !client;
+  const readOnly = unavailable || !!current?.storage_error;
   $('connect').disabled = !supported || busy || !!client;
   $('disconnect').disabled = busy || !transport;
-  $('uart').disabled = wifiPage || busy || !!transport; $('direct').disabled = wifiPage || busy || !!transport;
-  $('refresh').disabled = busy || !client;
-  $('camera-controls').disabled = busy || !client || !!current?.storage_error;
-  $('settings-controls').disabled = busy || !client || current?.settings_raw === undefined || !!current?.storage_error;
-  $('record-controls').disabled = busy || !client || current?.control_raw === undefined || !!current?.storage_error;
-  $('layout-controls').disabled = busy || !client || current?.osd_layout_version !== 1 || !!current?.storage_error;
+  $('uart').disabled = $('direct').disabled = wifiPage || busy || !!transport;
+  $('refresh').disabled = unavailable;
+  $('camera-controls').disabled = readOnly;
+  const selected = Number($('camera').value);
+  $('nano-option').disabled = current?.nano_capable !== 1;
+  $('nano-update').hidden = !current || !$('nano-option').disabled;
+  $('nano-hint').hidden = !current || selected !== NANO;
+  $('save-camera').disabled = !selected || (selected === NANO && $('nano-option').disabled);
+  $('settings-controls').disabled = readOnly || current?.settings_raw === undefined;
+  $('record-controls').disabled = readOnly || current?.control_raw === undefined;
+  $('hilight-user').disabled = current?.gopro_controls !== 1;
+  $('gopro-auto-wake').disabled = $('hilight-user').disabled || current?.camera === NANO;
+  $('layout-controls').disabled = readOnly || current?.osd_layout_version !== 1;
   $('export-diagnostics').disabled = busy || !current;
-  $('wifi-controls').disabled = busy || !client || !current?.wifi_capable;
-  $('wifi-enter').disabled = busy || !wifiCredentials || !!current?.wifi_active;
+  $('wifi-controls').disabled = unavailable || !current?.wifi_capable;
+  $('wifi-enter').disabled = unavailable || !$('wifi-credentials').textContent || !!current?.wifi_active;
   $('wifi-exit').hidden = !current?.wifi_active;
-  $('reset-controls').disabled = busy || !client || current?.reset_capable !== 1;
-  $('reset-device').disabled = busy || !client || !$('reset-confirm').checked;
-  $('pair').disabled = busy || !client || !!current?.wifi_active || !!current?.reset_pending;
+  $('reset-controls').disabled = unavailable || current?.reset_capable !== 1;
+  $('reset-device').disabled = unavailable || !$('reset-confirm').checked;
+  $('pair').disabled = unavailable || !!current?.wifi_active || !!current?.reset_pending || selected !== current?.camera;
+  $('pair-hint').textContent = current?.wifi_active ? '請先保存相機並退出 Wi-Fi，再按住 BOOT 約 2 秒放開配對。Mini R4 請改用 JP1。' :
+    current && selected !== current.camera ? '先保存相機並重啟，才能配對新選擇的相機。' : '';
   $('package').disabled = busy;
-  $('flash').disabled = busy || !client || !pkg;
+  $('flash').disabled = unavailable || !pkg;
   $('cancel').disabled = !flashing || cancelRequested;
   $('connection-badge').textContent = busy ? '操作中' : client ? '已連線' : '尚未連線';
   $('connection-badge').classList.toggle('connected', !!client);
 }
-function showInfo(value, populate = false) {
+function showInfo(value, populate) {
   current = value;
   $('board').textContent = value.board.replace('rotorrec_', '').toUpperCase(); $('version').textContent = value.version;
-  $('phase').textContent = phases[value.phase] ?? '未知狀態'; $('battery').textContent = value.battery_valid ? `${value.battery}%` : '未知';
+  const nano = value.camera === NANO;
+  $('phase').textContent = nano && value.phase === 4 ? '連接 Osmo Nano' : phases[value.phase] ?? '未知狀態';
+  $('battery').textContent = value.battery_valid ? `${value.battery}%` : '未知';
   $('device-status').textContent = value.command_pending ? '等待相機命令完成' : value.saving ? '相機忙碌 / 存檔中' : !value.recording_valid ? '錄影狀態尚未確認' : value.recording ? '錄影中' : '相機待機';
   const recordResults = ['', '等待相機確認開始錄影', '等待相機確認停止錄影', '開始錄影失敗，請檢查相機', '相機尚未停止錄影，請勿切斷電源', '錄影狀態未知，請檢查相機', '錄影已意外停止，請檢查相機'];
   if (recordResults[value.record_result]) $('device-status').textContent = recordResults[value.record_result];
@@ -63,15 +76,24 @@ function showInfo(value, populate = false) {
     `模組已讀取；相機${value.phase === 7 ? '已連接' : '尚未就緒'}，錄影狀態${value.recording_valid ? '已確認' : '未知'}。目前為維護模式，無法在此判定飛控遙控與 OSD 已恢復；完成後須實際檢查。`;
   const duration = seconds => seconds == null ? '未知' : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
   $('camera-telemetry').textContent = telemetry ?
-    `錄影 ${telemetry.record_time_estimated ? '約 ' : ''}${duration(telemetry.record_time)} · 剩餘 ${duration(telemetry.remain_time)} · SD ${telemetry.remain_capacity == null ? '未知' : telemetry.remain_capacity + ' MB'} · ${telemetry.parameters || '格式未知'}` :
+    `錄影 ${telemetry.record_time_estimated ? '約 ' : ''}${duration(telemetry.record_time)} · 剩餘 ${duration(telemetry.remain_time)} · ${nano ? '內部空間' : 'SD'} ${telemetry.remain_capacity == null ? '未知' : telemetry.remain_capacity + ' MB'} · ${telemetry.parameters || '格式未知'}` :
     '目前韌體未提供詳細遙測。相機未支援或資料過期的欄位會顯示未知。';
-  const warnings = [[1, '沒有 SD 卡'], [2, 'SD 卡已滿'], [4, 'SD 卡格式錯誤'], [8, 'SD 卡寫入過慢'], [16, '請切換影片模式'], [32, '相機過熱'], [64, '相機過冷'], [128, '剩餘錄影時間偏低'], [256, '相機電量偏低']];
+  if (telemetry) {
+    const details = [telemetry.mode, telemetry.eis, telemetry.preset != null && '預設 ' + telemetry.preset,
+      telemetry.hilights != null && 'HiLight ' + telemetry.hilights].filter(Boolean);
+    if (details.length) $('camera-telemetry').textContent += ' · ' + details.join(' · ');
+  }
+  const warnings = [[1, '沒有 SD 卡'], [2, 'SD 卡已滿'], [4, 'SD 卡格式錯誤'], [8, 'SD 卡寫入過慢'], [16, '請切換影片模式'], [32, '相機過熱'], [64, '相機過冷'], [128, '剩餘錄影時間偏低'], [256, '相機電量偏低'], [512, '請喚醒相機'], [1024, '僅預錄，尚未正式錄影'], [2048, '內部儲存空間已滿']];
   $('camera-warnings').textContent = warnings.filter(([bit]) => telemetry?.warnings & bit).map(([, text]) => text).join('；');
-  if (populate) {
+  // A restart after saving one section must not discard drafts in the others.
+  if (populate === 'all' || populate === 'layout')
     (value.saved_osd_layout ?? ['', '', '', '']).forEach((row, i) => { $(`layout-${i}`).value = row; });
-    $('camera').value = value.camera;
+  if (populate === 'all' || populate === 'camera') $('camera').value = value.camera;
+  if (populate === 'all' || populate === 'settings') {
     if (value.settings_raw !== undefined) {
       const settings = decodeSettings(value.saved_settings_raw ?? value.settings_raw);
+      $('gopro-auto-wake').checked = settings.gopro_auto_wake;
+      $('hilight-user').value = settings.hilight_user;
       $('user').value = settings.user_mode_id; $('osd').value = settings.osd_lines;
       $('led').value = settings.led_percent; $('low-battery').value = settings.low_battery_percent; $('link-pause').checked = settings.link_paused;
     }
@@ -84,23 +106,18 @@ function showInfo(value, populate = false) {
   }
   renderControls();
 }
-function stopPoll() { clearTimeout(poll); poll = null; }
-function startPoll() {
-  stopPoll(); if (!client || busy) return;
-  poll = setTimeout(() => run(async () => showInfo(await client.info())), 8000);
-}
 async function closeConnection(sendExit = true) {
-  stopPoll();
   if (client && sendExit && !client.uncertain) { try { await client.request(CMD.EXIT, undefined, 300, 1); } catch {} }
-  client = null; current = null; wifiCredentials = null;
+  client = null; current = null;
   $('reset-confirm').checked = false;
-  if (transport) { const closing = transport; transport = null; await closing.close(); }
   for (const id of ['board', 'version', 'phase', 'battery']) $(id).textContent = '—';
-  $('device-status').textContent = wifiPage ? '網頁已斷線；模組仍可能在 Wi-Fi 維護模式。重新連線後退出維護，或將模組重新上電。' : '已斷線；請將飛控重新上電以恢復正常控制。'; $('pair-code').hidden = true; $('pending').textContent = '';
-  renderControls();
+  for (const id of ['preflight-status', 'camera-telemetry', 'camera-warnings', 'pending', 'pair-code', 'wifi-credentials']) $(id).textContent = '';
+  $('pair-code').hidden = true;
+  $('device-status').textContent = wifiPage ? '網頁已斷線；模組仍可能在 Wi-Fi 維護模式。重新連線後退出維護，或將模組重新上電。' : '已斷線；請將飛控重新上電以恢復正常控制。';
+  if (transport) { const closing = transport; transport = null; await closing.close(); }
 }
 async function run(action, disconnectOnError = true) {
-  if (busy) return; busy = true; stopPoll(); renderControls();
+  if (busy) return; busy = true; clearTimeout(poll); renderControls();
   try { await action(); }
   catch (error) {
     result(error.message || String(error), 'error');
@@ -108,10 +125,13 @@ async function run(action, disconnectOnError = true) {
     // Confirmed ABORT / rejected commands still have a synchronized session.
     // closeConnection skips EXIT automatically when the outcome is uncertain.
     if (disconnectOnError) await closeConnection();
-  } finally { busy = false; flashing = false; renderControls(); startPoll(); }
+  } finally {
+    busy = false; flashing = false; renderControls();
+    if (client) poll = setTimeout(() => run(async () => showInfo(await client.info())), 8000);
+  }
 }
 $('connect').addEventListener('click', () => run(async () => {
-  wifiCredentials = null; $('wifi-credentials').textContent = '';
+  $('wifi-credentials').textContent = '';
   if (wifiPage) { transport = new HttpTransport(); await transport.open(); }
   else {
     const port = await navigator.serial.requestPort(); // Must remain in this user gesture.
@@ -120,32 +140,45 @@ $('connect').addEventListener('click', () => run(async () => {
     if (!$('direct').checked) await enterPassthrough(transport, $('uart').value, log);
     $('direct').checked = true; automaticDirect = true; lastPort = port;
   }
-  client = new Client(transport); showInfo(await client.info(true), true);
+  client = new Client(transport); showInfo(await client.info(true), 'all');
   result(wifiPage ? '已連接模組的本機 Wi-Fi 網頁。相機與飛控控制已停用；完成後請退出 Wi-Fi。' : '已連接 RotorREC。管理期間遙控錄影與 OSD 暫停；完成後請將飛控重新上電。', 'success');
 }));
 $('uart').addEventListener('input', () => { $('direct').checked = false; automaticDirect = false; });
 $('direct').addEventListener('change', () => { automaticDirect = false; });
-$('disconnect').addEventListener('click', () => run(async () => { await closeConnection(); result(wifiPage ? '已中斷網頁連線；模組仍在 Wi-Fi 模式，可長按 BOOT 放開退出。' : '已斷線。請將飛控重新上電以結束 Passthrough。'); }));
-$('refresh').addEventListener('click', () => run(async () => { showInfo(await client.info(), true); result('已讀取目前裝置狀態與設定。', 'success'); }));
+$('disconnect').addEventListener('click', () => run(async () => {
+  const exitAction = current?.board === 'rotorrec_c3_mini_r4' ? '短接 JP1 1.2 秒再放開' : '長按 BOOT 再放開';
+  await closeConnection();
+  result(wifiPage ? `已中斷網頁連線。模組仍在 Wi-Fi 模式，可${exitAction}退出。` : '已斷線。請將飛控重新上電以結束 Passthrough。');
+}));
+$('refresh').addEventListener('click', () => run(async () => { showInfo(await client.info(), 'all'); result('已讀取目前裝置狀態與設定。', 'success'); }));
+$('camera').addEventListener('change', renderControls);
 $('save-camera').addEventListener('click', () => run(async () => {
   const camera = Number($('camera').value); await client.request(CMD.CAMERA, Uint8Array.of(camera));
-  showInfo(await client.reboot({ camera }), true); result('相機選擇已保存，並已在重啟後讀回確認。', 'success');
+  showInfo(await client.reboot({ camera }), 'camera'); result('相機選擇已保存，並已在重啟後讀回確認。', 'success');
 }));
-$('save-settings').addEventListener('click', () => run(async () => {
-  if (!$('led').reportValidity() || !$('low-battery').reportValidity()) return;
+$('save-settings').addEventListener('click', () => {
+  // Disabled fieldsets skip native validation, so check before run() locks them.
+  for (const field of $('settings-controls').elements) if (!field.reportValidity()) return;
   const changes = { user_mode_id: Number($('user').value), osd_lines: Number($('osd').value),
-    led_percent: Number($('led').value), low_battery_percent: Number($('low-battery').value), link_paused: $('link-pause').checked };
+    led_percent: $('led').valueAsNumber, low_battery_percent: $('low-battery').valueAsNumber, link_paused: $('link-pause').checked };
   if (current.control_raw !== undefined) {
-    if (!$('stop-delay').reportValidity() || !$('low-remaining').reportValidity()) return;
-    Object.assign(changes, { record_mode: Number($('record-mode').value), stop_delay_seconds: Number($('stop-delay').value),
+    Object.assign(changes, { record_mode: Number($('record-mode').value), stop_delay_seconds: $('stop-delay').valueAsNumber,
       auto_record: $('auto-record').checked, auto_stop: $('auto-stop').checked,
-      low_remaining_seconds: Number($('low-remaining').value), heads_up_warnings: $('heads-up').checked });
+      low_remaining_seconds: $('low-remaining').valueAsNumber, heads_up_warnings: $('heads-up').checked });
   }
-  showInfo(await client.setSettings(changes), true);
-  result('設定已保存，並已在重啟後讀回確認。', 'success');
-}));
+  if (current.gopro_controls === 1) {
+    if (current.camera !== NANO) changes.gopro_auto_wake = $('gopro-auto-wake').checked;
+    changes.hilight_user = Number($('hilight-user').value);
+    if (changes.hilight_user + 39 === changes.user_mode_id)
+      return result('HiLight 和錄影開關需要不同的 USER。', 'error');
+  }
+  return run(async () => {
+    showInfo(await client.setSettings(changes), 'settings');
+    result('設定已保存，並已在重啟後讀回確認。', 'success');
+  });
+});
 $('pair').addEventListener('click', () => run(async () => {
-  if (current?.wifi_active) throw new Error('Wi-Fi 維護模式未啟動 BLE；請保存相機選擇後退出 Wi-Fi，再長按 BOOT 配對。');
+  if (current?.wifi_active) throw new Error('請保存相機選擇後退出 Wi-Fi，再長按 BOOT 配對（Mini R4 短接 JP1 約 2 秒後放開）。');
   await client.request(CMD.PAIR); result('配對中，請留意相機的配對確認畫面（最多等待 120 秒）。');
   const deadline = performance.now() + 120000;
   while (performance.now() < deadline) {
@@ -155,7 +188,7 @@ $('pair').addEventListener('click', () => run(async () => {
   throw new Error('配對尚未確認。請查看相機確認畫面並重新讀取狀態。');
 }));
 $('save-layout').addEventListener('click', () => run(async () => {
-  showInfo(await client.setLayout(Array.from({length: 4}, (_, i) => $(`layout-${i}`).value)), true);
+  showInfo(await client.setLayout(Array.from({length: 4}, (_, i) => $(`layout-${i}`).value)), 'layout');
   result('OSD 版面已保存，並在重啟後讀回確認。', 'success');
 }));
 $('reset-layout').addEventListener('click', () => { for (let i = 0; i < 4; i++) $(`layout-${i}`).value = ''; });
@@ -167,7 +200,8 @@ $('reset-device').addEventListener('click', () => run(async () => {
   $('reset-confirm').checked = false;
   const value = await client.resetDevice(scope);
   if (value) {
-    showInfo(value, true);
+    if (scope === 2) $('wifi-credentials').textContent = '';
+    showInfo(value, 'all');
     result(scope === 1 ? '清除配對與重啟已確認。設定已保留，Link Pause 已開啟；需要相機時請恢復連線並重新配對。' : '恢復出廠與重啟已確認，請重新設定相機及錄影控制。', 'success');
   } else {
     await closeConnection(false);
@@ -175,13 +209,15 @@ $('reset-device').addEventListener('click', () => run(async () => {
   }
 }));
 $('wifi-info').addEventListener('click', () => run(async () => {
-  wifiCredentials = JSON.parse(new TextDecoder().decode(await client.request(CMD.WIFI_INFO)));
-  $('wifi-credentials').textContent = `熱點：${wifiCredentials.ssid}\n密碼：${wifiCredentials.password}\n網址：${wifiCredentials.url}\n請先保存以上資訊，再進入 Wi-Fi。`;
+  const {ssid, password, url} = JSON.parse(new TextDecoder().decode(await client.request(CMD.WIFI_INFO)));
+  $('wifi-credentials').textContent = `熱點：${ssid}\n密碼：${password}\n網址：${url}\n請先保存以上資訊，再進入 Wi-Fi。`;
 }));
 $('wifi-enter').addEventListener('click', () => run(async () => {
-  if (!wifiCredentials) throw new Error('請先讀取並保存 Wi-Fi 連線資訊');
+  const credentials = $('wifi-credentials').textContent;
+  if (!credentials) throw new Error('請先讀取並保存 Wi-Fi 連線資訊');
   try { await client.request(CMD.WIFI_ENTER, undefined, 1000, 1); }
   finally { await closeConnection(false); }
+  $('wifi-credentials').textContent = credentials;
   result('已送出進入 Wi-Fi 的要求。請在手機連接上方熱點並開啟網址；若熱點未出現，重新讀取模組狀態。FC 仍在透傳，最後需將飛控重新上電。');
 }));
 $('wifi-exit').addEventListener('click', () => run(async () => {
@@ -211,7 +247,7 @@ $('flash').addEventListener('click', () => run(async () => {
       $('progress-text').textContent = `${Math.floor(progress.sent * 100 / progress.total)}% · ${(progress.sent / 1024).toFixed(0)} / ${(progress.total / 1024).toFixed(0)} KiB · ${(rate / 1024).toFixed(1)} KiB/s`;
     }
   }, () => cancelRequested);
-  showInfo(value, true); $('progress-text').textContent = '更新完成 · 版本與 ELF 指紋確認成功';
+  showInfo(value, 'all'); $('progress-text').textContent = '更新完成 · 版本與 ELF 指紋確認成功';
   result(wifiPage ? '韌體更新與重啟指紋已確認。完成設定後請退出 Wi-Fi。' : '韌體刷寫完成；已確認新韌體啟動、版本與 ELF 指紋。請將飛控重新上電。', 'success');
 }));
 $('cancel').addEventListener('click', () => { cancelRequested = true; renderControls(); $('progress-text').textContent = '等待目前封包完成後取消…'; });
@@ -230,7 +266,8 @@ if ('serial' in navigator) navigator.serial.addEventListener('disconnect', event
   }
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden && busy) log('分頁進入背景；瀏覽器可能延遲通訊，請返回此分頁。'); });
-$('support').textContent = wifiPage ? (supported ? '模組本機 Wi-Fi 網頁 · 不需要網際網路。更新時保持頁面在前景。' : '此瀏覽器缺少 ZIP 解壓縮能力；請使用支援 DecompressionStream 的新版瀏覽器。') : supported ? 'Web Serial 已就緒 · 使用飛控 USB 連線，所有處理都在本機完成。' : '無法使用：請以桌面 Chrome / Edge 從 http://localhost 或 HTTPS 開啟，並確認瀏覽器支援 Web Serial 與 DecompressionStream。';
+$('support').textContent = wifiPage ? '模組本機 Wi-Fi 網頁 · 不需要網際網路。更新時保持頁面在前景。' :
+  supported ? 'Web Serial 已就緒 · 使用飛控 USB 連線，所有處理都在本機完成。' : '請用支援 Web Serial 的桌面 Chrome / Edge 從 http://localhost 或 HTTPS 開啟。';
 if (wifiPage) {
   $('connect').textContent = '連接 Wi-Fi 模組';
   $('connection-title').textContent = '連接 RotorREC';

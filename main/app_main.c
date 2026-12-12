@@ -22,19 +22,9 @@
 #include "ui/headless_status.h"
 #include "ui/status_indicator.h"
 #include "platform/status_led.h"
-#include "esp_timer.h"
 #endif
 
 static const char *TAG = "RotorREC";
-
-static void run_self_check(void)
-{
-    assert(camera_controller_reconnect_delay_ms(0) == 1000);
-    assert(camera_controller_reconnect_delay_ms(1) == 1000);
-    assert(camera_controller_reconnect_delay_ms(3) == 1000);
-    assert(camera_controller_reconnect_delay_ms(20) == 1000);
-    assert(betaflight_protocol_self_check());
-}
 
 static void startup_timeout(void *unused)
 {
@@ -60,42 +50,47 @@ void app_main(void)
     }
     if (bf_result != ESP_OK) ESP_LOGE(TAG, "UART management failed: %s", esp_err_to_name(bf_result));
     ESP_LOGI(TAG, "RotorREC %s", esp_app_get_description()->version);
-    run_self_check();
+    assert(betaflight_protocol_self_check());
 #ifdef CONFIG_BF_CAM_LCD
     display_init();
     dashboard_init();
 #else
-    ESP_LOGI(TAG, "ESP32-C3-Zero: headless camera / Betaflight bridge; BOOT=GPIO9");
+    ESP_LOGI(TAG, "ESP32-C3: headless camera / Betaflight bridge; BOOT=GPIO9");
     esp_err_t led_result = status_led_init();
     if (led_result != ESP_OK) ESP_LOGE(TAG, "Status LED initialization failed: %s", esp_err_to_name(led_result));
 #endif
 
-    char wifi_ssid[33] = {0}, wifi_password[17] = {0};
     if (wifi_mode) {
-        (void)ground_wifi_credentials(wifi_ssid, wifi_password);
+#ifdef CONFIG_BF_CAM_LCD
+        char ssid[33], password[17];
+        if (ground_wifi_credentials(ssid, password) == ESP_OK) dashboard_wifi(ssid, password);
+#endif
         boot_button_start(NULL, ground_wifi_exit_button, ground_wifi_exit_button);
-    } else if (storage_result != ESP_OK || wifi_result != ESP_OK || camera_controller_init() != ESP_OK) {
-        ESP_LOGE(TAG, "Camera controller initialization failed");
     } else {
-        camera_controller_start();
+        if (storage_result == ESP_OK && wifi_result == ESP_OK && camera_controller_init() == ESP_OK)
+            camera_controller_start();
+        else ESP_LOGE(TAG, "Camera controller initialization failed");
+        boot_button_start(camera_controller_short_press, management_button_pair, management_button_wifi);
     }
-    if (!wifi_mode) boot_button_start(camera_controller_short_press, management_button_pair, management_button_wifi);
     bool checked = false;
     unsigned startup_cycles = 0;
 
     while (true) {
-        camera_controller_state_t state;
-        camera_controller_get_state(&state);
+        camera_controller_state_t state = {0};
+        if (!wifi_mode) camera_controller_get_state(&state);
 #ifdef CONFIG_BF_CAM_LCD
-        if (wifi_mode) dashboard_wifi(wifi_ssid, wifi_password);
-        else dashboard_refresh(&state);
+        if (!wifi_mode) dashboard_refresh(&state, management_active());
         display_process();
 #else
-        headless_status_refresh(&state);
-        indicator_rgb_t pixel = status_indicator_pixel(status_indicator_select(&state),
-                                                        (uint32_t)(esp_timer_get_time() / 1000));
+        if (!wifi_mode) headless_status_refresh(&state);
+        uint32_t time_ms = (uint32_t)(esp_timer_get_time() / 1000);
+        status_indicator_t indicator = wifi_mode ? INDICATOR_WIFI : status_indicator_select(&state);
+#ifdef CONFIG_BF_CAM_MINI_R4
+        indicator_rgb_t pixel = status_indicator_r4_pixel(indicator, time_ms);
+#else
+        indicator_rgb_t pixel = status_indicator_pixel(indicator, time_ms);
+#endif
         pixel = status_indicator_brightness(pixel, management_settings()->led_percent);
-        if (wifi_mode) pixel = (indicator_rgb_t){0, 0, (esp_timer_get_time() / 500000) % 2 ? 20 : 0};
         status_led_set_rgb(pixel.red, pixel.green, pixel.blue);
 #endif
         vTaskDelay(pdMS_TO_TICKS(50));

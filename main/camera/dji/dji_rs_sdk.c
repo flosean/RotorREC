@@ -1,7 +1,4 @@
-#include "dji_rs_sdk.h"
-
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #ifdef RR_RSDK_HOST_TEST
@@ -16,14 +13,15 @@
 #include "data.h"
 #include "dji_protocol_data_structures.h"
 #include "enums_logic.h"
-#include "status_logic.h"
 #endif
+#include "dji_rs_sdk.h"
 
 static portMUX_TYPE s_snapshot_mux = portMUX_INITIALIZER_UNLOCKED;
 static camera_snapshot_t s_snapshot;
 static TickType_t s_snapshot_tick;
 static TickType_t s_parameters_tick;
 static uint32_t s_status_generation;
+static uint8_t s_mode;
 
 static const char *resolution_name(uint8_t resolution)
 {
@@ -67,6 +65,11 @@ static const char *mode_name(uint8_t mode)
         case CAMERA_MODE_HYPERLAPSE: return "HYPERLAPSE";
         case CAMERA_MODE_SUPERNIGHT: return "SUPERNIGHT";
         case CAMERA_MODE_PANORAMIC_VIDEO_360: return "360 VIDEO";
+        case CAMERA_MODE_HYPERLAPSE_360: return "360 HYPERLAPSE";
+        case CAMERA_MODE_PANORAMIC_PHOTO_360: return "360 PHOTO";
+        case CAMERA_MODE_BOOST_VIDEO_360: return "BOOST VIDEO";
+        case CAMERA_MODE_PANORAMIC_SUPERNIGHT_360: return "360 SUPERNIGHT";
+        case CAMERA_MODE_SINGLE_LENS_SUPERNIGHT_360: return "LENS SUPERNIGHT";
         default: return "CAMERA";
     }
 }
@@ -75,7 +78,14 @@ static void camera_status_callback(void *data)
 {
     const camera_status_push_command_frame *status = data;
     if (status != NULL) {
+        const char *resolution = resolution_name(status->video_resolution);
+        const char *fps = fps_name(status->fps_idx);
+        char parameters[sizeof(s_snapshot.parameters)];
+        snprintf(parameters, sizeof(parameters), "%s %s", resolution, fps);
         portENTER_CRITICAL(&s_snapshot_mux);
+        bool same_mode = s_snapshot.valid && s_mode == status->camera_mode &&
+            (TickType_t)(xTaskGetTickCount() - s_snapshot_tick) < pdMS_TO_TICKS(5000);
+        s_mode = status->camera_mode;
         s_snapshot.valid = true;
         s_snapshot_tick = xTaskGetTickCount();
         ++s_status_generation;
@@ -85,62 +95,89 @@ static void camera_status_callback(void *data)
         s_snapshot.remain_time = status->remain_time;
         s_snapshot.remain_capacity = status->remain_capacity;
         /* Photo/burst fields use different units; unknown modes remain unknown. */
-        bool video = status->camera_mode == CAMERA_MODE_NORMAL ||
-                     status->camera_mode == CAMERA_MODE_SLOW_MOTION ||
-                     status->camera_mode == CAMERA_MODE_TIMELAPSE ||
-                     status->camera_mode == CAMERA_MODE_HYPERLAPSE ||
-                     status->camera_mode == CAMERA_MODE_SUPERNIGHT;
+        bool video = s_mode == CAMERA_MODE_NORMAL ||
+                     s_mode == CAMERA_MODE_SLOW_MOTION ||
+                     s_mode == CAMERA_MODE_TIMELAPSE ||
+                     s_mode == CAMERA_MODE_HYPERLAPSE ||
+                     s_mode == CAMERA_MODE_SUPERNIGHT ||
+                     s_mode == CAMERA_MODE_PANORAMIC_VIDEO_360 ||
+                     s_mode == CAMERA_MODE_HYPERLAPSE_360 ||
+                     s_mode == CAMERA_MODE_BOOST_VIDEO_360 ||
+                     s_mode == CAMERA_MODE_PANORAMIC_SUPERNIGHT_360 ||
+                     s_mode == CAMERA_MODE_SINGLE_LENS_SUPERNIGHT_360;
+        s_snapshot.sleeping = status->power_mode == 3;
+        s_snapshot.pre_recording = video && status->camera_status == CAMERA_STATUS_PRE_RECORDING;
+        s_snapshot.preset_valid = status->user_mode <= 5;
+        s_snapshot.preset = status->user_mode;
+        static const char *const eis[] = {"OFF", "RS", "HS", "RS+", "HB"};
+        strcpy(s_snapshot.eis, video && status->eis_mode < sizeof(eis) / sizeof(eis[0])
+            ? eis[status->eis_mode] : "");
         /* PRE_RECORDING is a buffer, not confirmation that a file is recording.
          * Photo, playback, streaming and unknown states cannot authorize shutter. */
-        s_snapshot.recording_valid = video &&
+        s_snapshot.recording_valid = video && status->power_mode == 0 &&
             (status->camera_status == CAMERA_STATUS_SCREEN_OFF ||
              status->camera_status == CAMERA_STATUS_LIVE_STREAMING ||
              status->camera_status == CAMERA_STATUS_PHOTO_OR_RECORDING);
-        s_snapshot.record_time_valid = video;
+        s_snapshot.record_time_valid = s_snapshot.recording_valid;
         s_snapshot.remain_time_valid = video && status->remain_time != UINT32_MAX;
         s_snapshot.remain_capacity_valid = status->remain_capacity != UINT32_MAX;
-        s_snapshot.mode_valid = strcmp(mode_name(status->camera_mode), "CAMERA") != 0;
+        s_snapshot.mode_valid = strcmp(mode_name(s_mode), "CAMERA") != 0;
         s_snapshot.video_mode = video;
         s_snapshot.temperature_valid = status->temp_over <= 3;
         s_snapshot.temperature = status->temp_over;
-        /* Only normal video FPS has the meanings represented by this formatter. */
-        s_snapshot.parameters_valid = (status->camera_mode == CAMERA_MODE_NORMAL ||
-            status->camera_mode == CAMERA_MODE_SUPERNIGHT) &&
-            strcmp(resolution_name(status->video_resolution), "--") != 0 &&
-            strcmp(fps_name(status->fps_idx), "--") != 0;
-        s_parameters_tick = s_snapshot_tick;
-        snprintf(s_snapshot.mode, sizeof(s_snapshot.mode), "%s", mode_name(status->camera_mode));
-        snprintf(s_snapshot.parameters, sizeof(s_snapshot.parameters), "%s %s",
-                 resolution_name(status->video_resolution), fps_name(status->fps_idx));
+        /* 1D06 follows a mode change. Periodic 1D02 must not erase it or
+         * extend its lifetime. Never decode legacy resolution IDs for 360. */
+        if (!same_mode || s_mode <= CAMERA_MODE_SUBJECT_TRACKING ||
+            (TickType_t)(s_snapshot_tick - s_parameters_tick) >= pdMS_TO_TICKS(5000)) {
+            s_snapshot.parameters_valid = (s_mode == CAMERA_MODE_NORMAL || s_mode == CAMERA_MODE_SUPERNIGHT) &&
+                strcmp(resolution, "--") != 0 && strcmp(fps, "--") != 0;
+            s_parameters_tick = s_snapshot_tick;
+            strcpy(s_snapshot.mode, mode_name(s_mode));
+            strcpy(s_snapshot.parameters, parameters);
+        }
         portEXIT_CRITICAL(&s_snapshot_mux);
     }
-    update_camera_state_handler(data);
+}
+
+static bool valid_text(const uint8_t *text, uint8_t length)
+{
+    if (!length || length > 20) return false;
+    for (unsigned i = 0; i < length; i++)
+        if (text[i] < 32 || text[i] > 126) return false;
+    return true;
 }
 
 static void new_camera_status_callback(void *data)
 {
     const new_camera_status_push_command_frame *status = data;
     if (status != NULL) {
-        size_t name_length = status->mode_name_length > 20 ? 20 : status->mode_name_length;
-        size_t parameter_length = status->mode_param_length > 20 ? 20 : status->mode_param_length;
+        bool valid = status->type_mode_name == 1 && status->type_mode_param == 2 &&
+            valid_text(status->mode_name, status->mode_name_length) &&
+            valid_text(status->mode_param, status->mode_param_length);
         portENTER_CRITICAL(&s_snapshot_mux);
-        memcpy(s_snapshot.mode, status->mode_name, name_length);
-        s_snapshot.mode[name_length] = '\0';
-        memcpy(s_snapshot.parameters, status->mode_param, parameter_length);
-        s_snapshot.parameters[parameter_length] = '\0';
-        s_snapshot.parameters_valid = status->type_mode_name == 1 && status->type_mode_param == 2 &&
-            status->mode_param_length > 0 && status->mode_param_length <= 20;
-        s_parameters_tick = xTaskGetTickCount();
+        if (s_snapshot.valid && s_mode > CAMERA_MODE_SUBJECT_TRACKING && s_snapshot.mode_valid) {
+            s_snapshot.parameters_valid = valid;
+            if (valid) {
+                memcpy(s_snapshot.mode, status->mode_name, status->mode_name_length);
+                s_snapshot.mode[status->mode_name_length] = '\0';
+                memcpy(s_snapshot.parameters, status->mode_param, status->mode_param_length);
+                s_snapshot.parameters[status->mode_param_length] = '\0';
+                s_parameters_tick = xTaskGetTickCount();
+            } else {
+                strcpy(s_snapshot.mode, mode_name(s_mode));
+            }
+        }
         portEXIT_CRITICAL(&s_snapshot_mux);
     }
-    update_new_camera_state_handler(data);
 }
 
-void dji_rs_sdk_init(void)
+esp_err_t dji_rs_sdk_init(void)
 {
-    data_init();
+    esp_err_t result = data_init();
+    if (result != ESP_OK) return result;
     data_register_status_update_callback(camera_status_callback);
     data_register_new_status_update_callback(new_camera_status_callback);
+    return ESP_OK;
 }
 
 void dji_rs_sdk_reset(void)
@@ -153,31 +190,18 @@ void dji_rs_sdk_reset(void)
 dji_rs_sdk_connect_result_t dji_rs_sdk_connect(uint16_t pairing_code, bool remembered)
 {
     uint8_t bluetooth_mac[6];
-    int8_t controller_mac[6];
-
-    ESP_ERROR_CHECK(esp_read_mac(bluetooth_mac, ESP_MAC_BT));
-    memcpy(controller_mac, bluetooth_mac, sizeof(controller_mac));
-    int connected = connect_logic_protocol_connect(0x12345678, sizeof(controller_mac), controller_mac,
+    if (esp_read_mac(bluetooth_mac, ESP_MAC_BT) != ESP_OK) return DJI_RSDK_CONNECT_FAILED;
+    int connected = connect_logic_protocol_connect(0x12345678, sizeof(bluetooth_mac), (const int8_t *)bluetooth_mac,
                                                    0, remembered ? 0 : 1, pairing_code, 0);
     if (connected != 0) {
         return connected == CONNECT_PROTOCOL_REJECTED ? DJI_RSDK_CONNECT_REJECTED : DJI_RSDK_CONNECT_FAILED;
     }
 
-    version_query_response_frame_t *version = command_logic_get_version();
-    bool version_ok = version != NULL && version->ack_result == 0;
-    free(version);
-    if (!version_ok) return DJI_RSDK_CONNECT_FAILED;
+    if (!command_logic_check_version()) return DJI_RSDK_CONNECT_FAILED;
     if (subscript_camera_status(PUSH_MODE_PERIODIC_WITH_STATE_CHANGE, PUSH_FREQ_2HZ) != 0) {
         return DJI_RSDK_CONNECT_SUBSCRIBE_FAILED;
     }
     return DJI_RSDK_CONNECT_READY;
-}
-
-int dji_rs_sdk_toggle_recording(void)
-{
-    camera_snapshot_t snapshot;
-    dji_rs_sdk_get_snapshot(&snapshot);
-    return dji_rs_sdk_set_recording(!snapshot.recording);
 }
 
 int dji_rs_sdk_set_recording(bool recording)
@@ -188,14 +212,11 @@ int dji_rs_sdk_set_recording(bool recording)
         return -1;
     }
     if (snapshot.recording == recording) return 0;
+    if (recording && snapshot.temperature_valid && snapshot.temperature >= 2) return -1;
     portENTER_CRITICAL(&s_snapshot_mux);
     s_snapshot.recording_valid = false;
     portEXIT_CRITICAL(&s_snapshot_mux);
-    record_control_response_frame_t *response = recording
-        ? command_logic_start_record()
-        : command_logic_stop_record();
-    int result = response == NULL ? -2 : response->ret_code;
-    free(response);
+    int result = command_logic_set_recording(recording);
     portENTER_CRITICAL(&s_snapshot_mux);
     uint32_t generation = s_status_generation;
     s_snapshot.recording_valid = false;
@@ -230,10 +251,13 @@ void dji_rs_sdk_get_snapshot(camera_snapshot_t *snapshot)
         (TickType_t)(xTaskGetTickCount() - s_snapshot_tick) < pdMS_TO_TICKS(5000);
     snapshot->parameters_valid = snapshot->parameters_valid &&
         (TickType_t)(xTaskGetTickCount() - s_parameters_tick) < pdMS_TO_TICKS(5000);
+    if (!snapshot->parameters_valid) strcpy(snapshot->mode, mode_name(s_mode));
     portEXIT_CRITICAL(&s_snapshot_mux);
     if (connect_logic_get_state() != PROTOCOL_CONNECTED) snapshot->valid = false;
     if (!snapshot->valid) {
-        snapshot->recording_valid = false;
+        snapshot->recording_valid = snapshot->mode_valid = snapshot->preset_valid = false;
+        snapshot->eis[0] = 0;
+        snapshot->sleeping = snapshot->pre_recording = false;
         snapshot->record_time_valid = snapshot->remain_time_valid = false;
         snapshot->remain_capacity_valid = snapshot->parameters_valid = false;
     }

@@ -22,43 +22,32 @@
 
 #include <stdint.h>
 #include <stdbool.h>
-#include <stdlib.h>
+#include <stdatomic.h>
+#include <stddef.h>
 #include "esp_err.h"
 #include "esp_gatt_defs.h"
 #include "esp_gattc_api.h"
 
-/* Connection status structure */
-/* Connection state structure */
 typedef struct {
-    bool is_connected; // Connection status
+    atomic_bool is_connected; // Connection status
 } connection_status_t;
 
-/* Handle discovery status structure */
-/* Characteristic handle lookup state */
 typedef struct {
-    bool notify_char_handle_found; // Notify characteristic handle found
-    bool write_char_handle_found;  // Write characteristic handle found
+    atomic_bool notify_char_handle_found; // Notify characteristic handle found
+    atomic_bool write_char_handle_found;  // Write characteristic handle found
 } handle_discovery_t;
 
-/* Global profile structure to manage connection and characteristic information */
-/* A single global profile stores connection and characteristic information */
 typedef struct {
     uint16_t conn_id;              // Connection ID
     esp_gatt_if_t gattc_if;        // GATT client interface
 
-    /* Handles for characteristics we need to operate on */
-    /* Store the characteristic handles used by this application */
     uint16_t notify_char_handle;   // Notify characteristic handle
     uint16_t write_char_handle;    // Write characteristic handle
     uint16_t read_char_handle;     // Read characteristic handle
 
-    /* Start and end handles of the service */
-    /* Service start and end handles */
     uint16_t service_start_handle; // Service start handle
     uint16_t service_end_handle;   // Service end handle
 
-    /* Remote device address */
-    /* Remote device address */
     esp_bd_addr_t remote_bda;      // Remote Bluetooth device address
 
     connection_status_t connection_status;     // Connection status
@@ -67,15 +56,6 @@ typedef struct {
 
 extern ble_profile_t s_ble_profile;
 
-/**
- * @brief Notify callback function type for receiving data from remote
- * Callback type for notifications received from the remote device
- *
- * @param data   Pointer to the notification data
- *               Notification data pointer
- * @param length Length of the notification data
- *               Notification data length
- */
 typedef void (*ble_notify_callback_t)(const uint8_t *data, size_t length);
 
 typedef void (*connect_logic_state_callback_t)(void);
@@ -84,24 +64,17 @@ typedef struct {
     int8_t rssi;
     uint8_t address_type;
     uint16_t mtu;
-    uint16_t service_count;
-    uint16_t attribute_count;
-    uint32_t notification_count;
-    esp_gatt_status_t last_write_status;
     bool target_service_found;
 } ble_diagnostics_t;
 
-esp_err_t ble_init();
+// Select once before ble_init(). Default is the Action 2 / R SDK transport.
+void ble_select_nano(bool enabled);
+esp_err_t ble_init(void);
 
-esp_err_t ble_start_scanning_and_connect(void);
-
-void ble_set_reconnecting(bool flag);
-
-bool ble_get_reconnecting(void);
+esp_err_t ble_start_scanning_and_connect(bool reconnect);
 
 void ble_set_reconnect_target(const uint8_t address[ESP_BD_ADDR_LEN], uint8_t address_type);
 
-esp_err_t ble_reconnect(void);
 bool ble_connect_attempt_finished(void);
 
 esp_err_t ble_cancel_pending_connect(void);
@@ -116,14 +89,10 @@ esp_err_t ble_write_with_response(uint16_t conn_id, uint16_t handle, const uint8
 
 esp_err_t ble_register_notify(uint16_t conn_id, uint16_t char_handle);
 
-esp_err_t ble_unregister_notify(uint16_t conn_id, uint16_t char_handle);
-
 void ble_set_notify_callback(ble_notify_callback_t cb);
 
 void ble_set_state_callback(connect_logic_state_callback_t cb);
 
 void ble_get_diagnostics(ble_diagnostics_t *diagnostics);
-
-esp_err_t ble_start_advertising(void);
 
 #endif

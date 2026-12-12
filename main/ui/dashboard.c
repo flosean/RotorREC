@@ -8,6 +8,7 @@ static lv_obj_t *s_connection_label;
 static lv_obj_t *s_record_label;
 static lv_obj_t *s_spec_label;
 static lv_obj_t *s_detail_label;
+static lv_obj_t *s_help_label;
 
 static lv_obj_t *create_label(lv_obj_t *parent, int y, const lv_font_t *font, uint32_t color)
 {
@@ -47,15 +48,26 @@ void dashboard_init(void)
     s_spec_label = create_label(screen, 88, &lv_font_montserrat_14, 0xA9BAC5);
     s_detail_label = create_label(screen, 111, &lv_font_montserrat_14, 0xA9BAC5);
 
-    lv_obj_t *help = create_label(screen, 149, &lv_font_montserrat_14, 0x6E8795);
-    lv_label_set_text(help, "BOOT: REC   HOLD: CONNECT");
+    s_help_label = create_label(screen, 149, &lv_font_montserrat_14, 0x6E8795);
 }
 
-void dashboard_refresh(const camera_controller_state_t *state)
+static const char *button_hint(const camera_controller_state_t *state)
+{
+    if (state->phase == CAMERA_PHASE_LINK_PAUSED) return "HOLD BOOT TO RESUME";
+    if (state->command_pending || state->saving) return "";
+    if (state->protocol == CAMERA_PROTOCOL_DJI_ACTION2 &&
+        (state->phase == CAMERA_PHASE_ACTION2_SESSION || state->phase == CAMERA_PHASE_PAIR_REJECTED))
+        return "PRESS BOOT TO RETRY PAIRING";
+    if (!camera_can_request_recording(state) || *camera_alert(state)) return "";
+    return state->recording ? "PRESS BOOT TO STOP" : "PRESS BOOT TO RECORD";
+}
+
+void dashboard_refresh(const camera_controller_state_t *state, bool maintenance)
 {
     if (state == NULL) {
         return;
     }
+    lv_label_set_text(s_help_label, maintenance ? "MAINTENANCE ACTIVE" : button_hint(state));
     uint32_t connection_color = 0xFFCC66;
     if (state->phase == CAMERA_PHASE_LINK_PAUSED) {
         lv_label_set_text(s_connection_label, "LINK PAUSE");
@@ -63,7 +75,7 @@ void dashboard_refresh(const camera_controller_state_t *state)
         lv_label_set_text(s_record_label, "CAMERA LINK DISABLED");
         lv_obj_set_style_text_color(s_record_label, lv_color_hex(0xF2F5F7), 0);
         lv_label_set_text(s_spec_label, "PAIRING IS SAVED");
-        lv_label_set_text(s_detail_label, "HOLD BOOT TO RESUME");
+        lv_label_set_text(s_detail_label, "");
         return;
     }
     switch (state->phase) {
@@ -92,6 +104,8 @@ void dashboard_refresh(const camera_controller_state_t *state)
                 lv_label_set_text(s_connection_label, "GOPRO CONNECTED");
             } else if (state->protocol == CAMERA_PROTOCOL_DJI_ACTION2) {
                 lv_label_set_text(s_connection_label, "ACTION 2 BLE READY");
+            } else if (state->protocol == CAMERA_PROTOCOL_DJI_NANO) {
+                lv_label_set_text(s_connection_label, "OSMO NANO CONNECTED");
             } else {
                 lv_label_set_text(s_connection_label, state->snapshot.valid
                     ? "DJI CONNECTED" : "CONNECTED - WAITING STATUS");
@@ -121,36 +135,21 @@ void dashboard_refresh(const camera_controller_state_t *state)
             lv_label_set_text(s_connection_label, "WAITING CAMERA STATUS...");
             break;
         default:
-            lv_label_set_text(s_connection_label, "HOLD BOOT TO PAIR");
+            lv_label_set_text(s_connection_label, maintenance ? "CAMERA IDLE" : "HOLD BOOT TO PAIR");
             break;
     }
     lv_obj_set_style_text_color(s_connection_label, lv_color_hex(connection_color), 0);
 
-    if (state->record_result != CAMERA_RECORD_OK || state->stop_persistence_error) {
-        lv_label_set_text(s_record_label, state->record_result != CAMERA_RECORD_OK
-            ? camera_record_message(state->record_result) : "!STOP NOT SAVED");
+    const char *alert = camera_alert(state);
+    if (*alert || state->stop_delay_remaining) {
+        if (*alert) lv_label_set_text(s_record_label, alert);
+        else lv_label_set_text_fmt(s_record_label, "STOP IN %u SECONDS", state->stop_delay_remaining);
         lv_obj_set_style_text_color(s_record_label, lv_color_hex(0xFFCC66), 0);
-        lv_label_set_text(s_spec_label, state->recording_valid
-            ? state->recording ? "CAMERA IS RECORDING" : "CAMERA IS NOT RECORDING"
-            : "RECORDING STATE UNKNOWN");
-        lv_label_set_text(s_detail_label, "CHECK CAMERA BEFORE POWER OFF");
-        return;
-    }
-    if (state->warnings) {
-        lv_label_set_text(s_record_label, camera_warning_message(state->warnings));
-        lv_obj_set_style_text_color(s_record_label, lv_color_hex(0xFFCC66), 0);
-        lv_label_set_text(s_spec_label, state->recording_valid
-            ? state->recording ? "CAMERA IS RECORDING" : "CAMERA IS NOT RECORDING" : "RECORDING STATE UNKNOWN");
-        lv_label_set_text(s_detail_label, "CHECK CAMERA BEFORE FLIGHT");
-        return;
-    }
-    if (state->stop_delay_remaining) {
-        lv_label_set_text_fmt(s_record_label, "STOP IN %u SECONDS", state->stop_delay_remaining);
-        lv_obj_set_style_text_color(s_record_label, lv_color_hex(0xFFCC66), 0);
-        lv_label_set_text(s_spec_label, state->recording_valid
-            ? state->recording ? "CAMERA IS RECORDING" : "CAMERA IS NOT RECORDING"
-            : "RECORDING STATE UNKNOWN");
-        lv_label_set_text(s_detail_label, "WAIT FOR CONFIRMED STOP");
+        lv_label_set_text(s_spec_label, !state->recording_valid ? "RECORDING STATE UNKNOWN" :
+                          state->recording ? "CAMERA IS RECORDING" : "CAMERA IS NOT RECORDING");
+        lv_label_set_text(s_detail_label, state->record_result != CAMERA_RECORD_OK || state->stop_persistence_error
+            ? "CHECK CAMERA BEFORE POWER OFF" : state->warnings
+            ? "CHECK CAMERA BEFORE FLIGHT" : "WAIT FOR CONFIRMED STOP");
         return;
     }
 
@@ -159,7 +158,7 @@ void dashboard_refresh(const camera_controller_state_t *state)
             lv_label_set_text(s_record_label, state->command_pending
                 ? "WAITING CAMERA..." : !state->recording_valid ? "STATUS UNKNOWN"
                 : state->saving ? "CAMERA BUSY"
-                : state->recording ? "REC - CAMERA STATUS" : "STANDBY - PRESS BOOT");
+                : state->recording ? "REC - CAMERA STATUS" : "STANDBY");
             lv_obj_set_style_text_color(s_record_label, lv_color_hex(
                 state->command_pending || !state->recording_valid || state->saving
                 ? 0xFFCC66 : state->recording ? 0xFF4D5A : 0xF2F5F7), 0);
@@ -174,7 +173,7 @@ void dashboard_refresh(const camera_controller_state_t *state)
         lv_label_set_text(s_detail_label, state->last_command_result == -3
             ? "NO COMMAND ACK - CHECK CAMERA"
             : state->protocol == CAMERA_PROTOCOL_GOPRO && !state->recording_valid
-            ? "SELECT VIDEO / CHECK STATUS" : "HOLD BOOT TO PAIR");
+            ? "SELECT VIDEO / CHECK STATUS" : "");
         return;
     }
 
@@ -182,7 +181,8 @@ void dashboard_refresh(const camera_controller_state_t *state)
         lv_label_set_text(s_record_label, state->last_command_result == -1
             ? "CONNECT CAMERA FIRST" : "--  NOT READY  --");
         lv_label_set_text(s_spec_label, "WAITING FOR CAMERA STATUS");
-        lv_label_set_text(s_detail_label, "DJI PUBLIC R SDK");
+        lv_label_set_text(s_detail_label, state->protocol == CAMERA_PROTOCOL_DJI_NANO
+            ? "OSMO NANO / CHECK CAMERA" : "DJI PUBLIC R SDK");
         return;
     }
 
@@ -211,7 +211,8 @@ void dashboard_refresh(const camera_controller_state_t *state)
     else snprintf(capacity, sizeof(capacity), "--");
     if (state->battery_valid) snprintf(battery, sizeof(battery), "%u%%", state->snapshot.battery);
     else snprintf(battery, sizeof(battery), "--");
-    lv_label_set_text_fmt(s_detail_label, "BAT %s   SD %s   REM %s", battery, capacity, remaining);
+    lv_label_set_text_fmt(s_detail_label, "BAT %s   %s %s   REM %s", battery,
+                          state->protocol == CAMERA_PROTOCOL_DJI_NANO ? "INT" : "SD", capacity, remaining);
 }
 
 void dashboard_wifi(const char *ssid, const char *password)
@@ -219,5 +220,6 @@ void dashboard_wifi(const char *ssid, const char *password)
     lv_label_set_text(s_connection_label, "GROUND WIFI SETUP");
     lv_label_set_text(s_record_label, ssid);
     lv_label_set_text_fmt(s_spec_label, "PASSWORD: %s", password);
-    lv_label_set_text(s_detail_label, "192.168.4.1 / HOLD BOOT: EXIT");
+    lv_label_set_text(s_detail_label, "http://192.168.4.1");
+    lv_label_set_text(s_help_label, "HOLD BOOT TO EXIT");
 }

@@ -1,6 +1,40 @@
 # RotorREC verification status
 
-Updated: 2026-10-25. Firmware version: 1.2.0-dev (unreleased; new hardware acceptance pending).
+Updated 2026-12-12. Firmware 1.2.0-dev remains under hardware validation.
+
+## 2026-12-12 Software cleanup
+
+The [architecture overview](architecture.md) describes the four camera adapters and shared recording, OSD and management paths. The source count fell from 15,074 to 10,981 lines across C, headers, Python, PowerShell, MJS, HTML and CSS in `main`, `components` and `tools`, including comments. The baseline is the working tree with Nano and two-byte GoPro support immediately before cleanup. Tests and documentation are excluded.
+
+- The 17 native programs passed, including 12,766 Betaflight checks, DJI packet and pairing tests, GoPro ID widths, LCD hints, management fault injection and BOOT timing.
+- The 33 Python manager tests, hidden Tk regression and 27 Node tests passed. Chrome with simulated devices passed 32 Web Serial, 30 mobile Wi-Fi and nine Betaflight OSD checks.
+- Additional local simulations exercised 37 GoPro sessions, 46 DJI GATT scenarios and 22 DJI scanning scenarios. They included late subscription replies, scan start and stop failures, and multiple nearby Nano cameras. These local harnesses run separately from the checked-in suites.
+
+ESP-IDF 5.5.5 application image sizes in bytes, measured before ZIP compression
+
+| Board | Before cleanup | After cleanup | Reduction |
+| --- | ---: | ---: | ---: |
+| C3 Mini R4 | 1,581,056 | 1,543,456 | 37,600 |
+| C3-Zero | 1,584,992 | 1,547,360 | 37,632 |
+| C6-LCD-1.47 | 2,053,824 | 2,016,464 | 37,360 |
+
+Python and web package readers verified all three OTA packages. No board was flashed. The bench checks still include pairing and reconnect after subscription failures, playable recordings on each adapter, physical LED/LCD and FC OSD behavior, and OTA rollback after power loss.
+
+## 2026-12-12 Open GoPro two-byte ID support
+
+The [GoPro adapter](gopro.md#automatic-id-width-selection) passed the protocol suite for capability parsing, both query widths, flatmode guards, high IDs, format decoding and keepalive acknowledgements. A local test harness exercised the session functions with 37 simulated GATT scenarios and checked 245 writes. It covered reconnects, missing and malformed replies, failed writes, compact status fallback and explicit keepalive rejection. The four native test scripts and 30 Python manager tests passed.
+
+ESP-IDF 5.5.5 built Mini R4, C3-Zero and C6. Python and Web Configurator package readers verified each OTA archive. No device was flashed. Mission hardware still needs pairing, flatmode and preset-group captures, keepalive acknowledgement checks, reconnects and recorded-file verification. The [GoPro bench checklist](gopro.md#verification) also covers regression on a one-byte camera.
+
+## 2026-12-12 Osmo Nano experimental adapter
+
+The [Nano bench checklist](osmo-nano.md) remains open. Host tests use simulated BLE, storage and time. They cover advertisement layouts, approval and rejection, profile reuse, reconnection during REC, fragment assembly, metadata, delayed confirmation, storage-full and mode guards. The four native suites passed, along with 30 manager tests, the Tk regression, 26 Node tests and simulated Serial and Wi-Fi setup. Python and browser package readers verified the three ESP-IDF 5.5.5 OTA archives. No physical device was flashed or tested.
+
+## 2026-12-12 GoPro and DJI software checks
+
+The [camera comparison and bench checklist](camlink-comparison-2026-12-12.md) covers the new controls and telemetry. The four native test scripts passed, including 12,686 Betaflight checks. The Python manager passed 27 tests plus its separate Tk regression. Node passed 25 tests. Headless Chrome passed the simulated Web Serial and Wi-Fi configurator flows.
+
+ESP-IDF builds for Mini R4, C3-Zero and C6 passed. Both the Python and browser package readers verified the board-specific OTA archives. These checks do not exercise BLE hardware, confirm markers in a saved video, or test physical wake and reconnect. No device was flashed.
 
 ## 2026-10-25 recording and setup software completion
 

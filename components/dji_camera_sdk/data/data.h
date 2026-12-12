@@ -17,34 +17,20 @@
  * failure to do so.
  */
 
-#ifndef __DATA_H__
-#define __DATA_H__
-
-#include <stdint.h>
+#pragma once
+#include "dji_protocol_data_structures.h"
 #include <stddef.h>
-#include <stdbool.h>
+#include <stdint.h>
+#ifndef RR_DJI_WIRE_TEST
 #include "esp_err.h"
+#endif
 
-void data_init(void);
-
-bool is_data_layer_initialized(void);
-
-esp_err_t data_write_with_response(uint16_t seq, const uint8_t *raw_data, size_t raw_data_length);
-
-esp_err_t data_write_without_response(uint16_t seq, const uint8_t *raw_data, size_t raw_data_length);
-
-esp_err_t data_wait_for_result_by_seq(uint16_t seq, int timeout_ms, void **out_result, size_t *out_result_length);
-
-esp_err_t data_wait_for_result_by_cmd(uint8_t cmd_set, uint8_t cmd_id, int timeout_ms, uint16_t *out_seq, void **out_result, size_t *out_result_length);
-
-esp_err_t data_send_raw_bytes(const char *raw_data_string, int timeout_ms);
+esp_err_t data_init(void);
+void data_disconnected(void);
+esp_err_t data_exchange(const uint8_t *frame, size_t length, int timeout_ms, dji_reply_t *reply);
+esp_err_t data_wait_approval(int timeout_ms, uint16_t *seq, connection_request_command_frame *approval);
 
 typedef void (*camera_status_update_cb_t)(void *data);
 void data_register_status_update_callback(camera_status_update_cb_t callback);
-
-typedef void (*new_camera_status_update_cb_t)(void *data);
-void data_register_new_status_update_callback(new_camera_status_update_cb_t callback);
-
+void data_register_new_status_update_callback(camera_status_update_cb_t callback);
 void receive_camera_notify_handler(const uint8_t *raw_data, size_t raw_data_length);
-
-#endif

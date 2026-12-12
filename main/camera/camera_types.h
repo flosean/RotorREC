@@ -8,6 +8,7 @@ typedef enum {
     CAMERA_PROTOCOL_DJI_RSDK,
     CAMERA_PROTOCOL_DJI_ACTION2,
     CAMERA_PROTOCOL_GOPRO,
+    CAMERA_PROTOCOL_DJI_NANO,
 } camera_protocol_t;
 
 typedef enum {
@@ -37,6 +38,13 @@ typedef struct {
     bool mode_valid;
     bool video_mode;
     bool record_time_estimated;
+    bool preset_valid;
+    bool hilights_valid;
+    bool sleeping;
+    bool pre_recording;
+    uint32_t preset; /* GoPro preset ID or DJI custom mode (0 = general). */
+    uint8_t hilights;
+    char eis[5];
     bool storage_valid;
     bool temperature_valid;
     bool cold_valid;
@@ -58,15 +66,20 @@ enum {
     CAMERA_WARN_SD_MISSING = 1, CAMERA_WARN_SD_FULL = 2, CAMERA_WARN_SD_ERROR = 4,
     CAMERA_WARN_SD_SLOW = 8, CAMERA_WARN_MODE = 16, CAMERA_WARN_HOT = 32,
     CAMERA_WARN_COLD = 64, CAMERA_WARN_LOW_TIME = 128, CAMERA_WARN_LOW_BATTERY = 256,
+    CAMERA_WARN_SLEEP = 512, CAMERA_WARN_PRE_RECORD = 1024,
+    CAMERA_WARN_INT_FULL = 2048,
 };
 static inline const char *camera_warning_message(uint16_t warnings)
 {
     if (warnings & CAMERA_WARN_SD_MISSING) return "!NO SD CARD";
     if (warnings & CAMERA_WARN_SD_FULL) return "!SD FULL";
+    if (warnings & CAMERA_WARN_INT_FULL) return "!INT FULL";
     if (warnings & CAMERA_WARN_SD_ERROR) return "!SD ERROR";
     if (warnings & CAMERA_WARN_SD_SLOW) return "!SD TOO SLOW";
+    if (warnings & CAMERA_WARN_SLEEP) return "!WAKE CAMERA";
     if (warnings & CAMERA_WARN_MODE) return "!SELECT VIDEO";
     if (warnings & CAMERA_WARN_HOT) return "!CAM TOO HOT";
+    if (warnings & CAMERA_WARN_PRE_RECORD) return "!PRE-REC ONLY";
     if (warnings & CAMERA_WARN_COLD) return "!CAM TOO COLD";
     if (warnings & CAMERA_WARN_LOW_TIME) return "!LOW REC TIME";
     if (warnings & CAMERA_WARN_LOW_BATTERY) return "!LOW CAM BAT";
@@ -114,10 +127,18 @@ typedef struct {
     bool saving;
     bool battery_valid;
     int8_t rssi;
-    uint8_t address_type;
-    uint16_t mtu;
-    uint16_t gatt_attribute_count;
-    uint32_t notification_count;
-    bool target_service_found;
     camera_snapshot_t snapshot;
 } camera_controller_state_t;
+
+static inline bool camera_can_request_recording(const camera_controller_state_t *state)
+{
+    return state->phase == CAMERA_PHASE_READY && state->recording_valid &&
+        !state->saving && !state->command_pending;
+}
+
+static inline const char *camera_alert(const camera_controller_state_t *state)
+{
+    if (state->record_result != CAMERA_RECORD_OK) return camera_record_message(state->record_result);
+    if (state->stop_persistence_error) return "!STOP NOT SAVED";
+    return camera_warning_message(state->warnings);
+}

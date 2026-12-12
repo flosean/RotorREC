@@ -219,6 +219,21 @@ static bool indicator_tests(void)
         p = status_indicator_pixel(INDICATOR_UNCERTAIN, t);
         CHECK(p.red == ((t % 400) < 200 ? 12 : 0) &&
               p.green == ((t % 400) < 200 ? 8 : 0) && p.blue == 0);
+        for (int i = INDICATOR_DISCONNECTED; i < INDICATOR_PAUSED; ++i) {
+            indicator_rgb_t expected = status_indicator_pixel((status_indicator_t)i, t);
+            p = status_indicator_r4_pixel((status_indicator_t)i, t);
+            CHECK(p.red == expected.red && p.green == expected.green && p.blue == 0);
+        }
+        p = status_indicator_r4_pixel(INDICATOR_PAUSED, t);
+        CHECK(p.red == 12 && p.green == 12 && p.blue == 0);
+        p = status_indicator_pixel(INDICATOR_WIFI, t);
+        CHECK(!p.red && !p.green && p.blue == (t % 1000 < 500 ? 0 : 12));
+        p = status_indicator_r4_pixel(INDICATOR_WIFI, t);
+        CHECK(p.red == (t % 1000 < 500 ? 12 : 0) && p.green == (t % 1000 < 500 ? 0 : 12) && p.blue == 0);
+        p = status_indicator_brightness(p, 100);
+        CHECK((p.red + p.green) == 255);
+        p = status_indicator_pixel(INDICATOR_PAUSED, t);
+        CHECK(p.blue == 12 && !p.red && !p.green);
     }
     return true;
 }

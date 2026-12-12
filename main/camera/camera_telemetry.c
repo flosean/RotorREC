@@ -31,11 +31,14 @@ void camera_telemetry_apply(camera_telemetry_t *m, uint32_t now,
     const camera_snapshot_t *v = &s->snapshot;
     if (telemetry) {
         if (v->storage_valid) {
-            if (v->storage == 1) s->warnings |= CAMERA_WARN_SD_FULL;
+            if (v->storage == 1) s->warnings |= s->protocol == CAMERA_PROTOCOL_DJI_NANO
+                ? CAMERA_WARN_INT_FULL : CAMERA_WARN_SD_FULL;
             if (v->storage == 2) s->warnings |= CAMERA_WARN_SD_MISSING;
             if (v->storage == 3) s->warnings |= CAMERA_WARN_SD_ERROR;
         }
         if (v->write_speed_valid && v->write_speed_error) s->warnings |= CAMERA_WARN_SD_SLOW;
+        if (v->sleeping) s->warnings |= CAMERA_WARN_SLEEP;
+        if (v->pre_recording) s->warnings |= CAMERA_WARN_PRE_RECORD;
         if (v->mode_valid && !v->video_mode) s->warnings |= CAMERA_WARN_MODE;
         /* Blocking heat must remain visible even with heads-up warnings disabled. */
         if (v->temperature_valid && (v->temperature >= 2 || (settings->heads_up_warnings && v->temperature)))

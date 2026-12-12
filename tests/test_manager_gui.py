@@ -27,14 +27,16 @@ class ManagerGuiTests(unittest.TestCase):
             entered.set()
             if not release.wait(3):
                 raise RuntimeError("test worker timeout")
-            if len(calls) == 2:
+            if len(calls) == 2 or args.action == "update":
                 raise RuntimeError("injected transport failure")
             passthrough()
             value = {"camera": 3, "settings_raw": m.encode_settings(dict(user_mode_id=42, osd_lines=4,
                 led_percent=25, low_battery_percent=20, link_paused=False, owns_extra_lines=True))}
             if len(calls) >= 3:
-                value.update(control_raw=0x01400328, reset_capable=1, reset_pending=0,
+                value.update(gopro_controls=1, nano_capable=1, control_raw=0x01400328, reset_capable=1, reset_pending=0,
                     osd_layout_version=1, saved_osd_layout=['{state}', '', '', ''])
+            if args.action == "camera":
+                value["camera"] = m.CAMERAS[args.camera]
             log(json.dumps(value))
 
         def widgets(parent):
@@ -57,6 +59,7 @@ class ManagerGuiTests(unittest.TestCase):
             direct = next(w for w in all_widgets if isinstance(w, ttk.Checkbutton))
             buttons = {w.cget("text"): w for w in all_widgets if isinstance(w, ttk.Button)}
             output = next(w for w in all_widgets if isinstance(w, tk.Text))
+            self.assertTrue(buttons["Cancel update"].instate(["disabled"]))
             port.set("FAKE_A")
             buttons["Save settings & restart"].invoke()
             self.assertEqual(calls, [])
@@ -65,6 +68,7 @@ class ManagerGuiTests(unittest.TestCase):
             self.assertTrue(entered.wait(1))
             for control in (*combos, uart, direct):
                 self.assertEqual(str(control.cget("state")), "disabled")
+            self.assertTrue(all(button.instate(["disabled"]) for button in buttons.values()))
             buttons["Read status"].invoke()
             self.assertEqual(len(calls), 1)
             release.set()
@@ -78,9 +82,8 @@ class ManagerGuiTests(unittest.TestCase):
                 self.assertEqual(str(control.cget("state")), "readonly")
             for control in (port, uart, led, battery, direct):
                 self.assertEqual(str(control.cget("state")), "normal")
-            # A new connection must read its own status before saving settings.
+            # A change without key events (e.g. mouse paste) still invalidates the old status.
             port.set("FAKE_B")
-            port.event_generate("<<ComboboxSelected>>")
             self.assertFalse(root.getvar(direct.cget("variable")))
             buttons["Save settings & restart"].invoke()
             self.assertEqual(len(calls), 1)
@@ -101,6 +104,25 @@ class ManagerGuiTests(unittest.TestCase):
             pump_until(lambda: str(port.cget("state")) == "normal")
             self.assertEqual(len(calls), 3)
             for control in combos[6:]: self.assertNotEqual(str(control.cget("state")), "disabled")
+            combos[9].set("3601")
+            buttons["Save settings & restart"].invoke()
+            self.assertEqual(len(calls), 3)
+            self.assertIn("low remaining seconds", output.get("1.0", "end"))
+            combos[9].set("0")
+            with patch("tkinter.filedialog.asksaveasfilename", return_value="fake.json"), \
+                 patch.object(Path, "write_text", side_effect=PermissionError("read only")):
+                buttons["Export diagnostics"].invoke()
+                self.assertIn("Could not export diagnostics: read only", output.get("1.0", "end"))
+            buttons["Edit OSD"].invoke()
+            popup = root.grab_current()
+            self.assertIsInstance(popup, tk.Toplevel)
+            first = next(w for w in widgets(popup) if isinstance(w, ttk.Entry))
+            first.insert("end", "{unsupported}")
+            with patch("tkinter.messagebox.showerror") as error:
+                next(w for w in widgets(popup) if isinstance(w, ttk.Button)).invoke()
+                self.assertIs(error.call_args.kwargs["parent"], popup)
+                self.assertEqual(len(calls), 3)
+            popup.destroy()
             with patch("tkinter.messagebox.askyesno", return_value=False):
                 buttons["Factory reset"].invoke()
                 self.assertEqual(len(calls), 3)
@@ -108,6 +130,29 @@ class ManagerGuiTests(unittest.TestCase):
                 buttons["Remove all camera pairings"].invoke()
                 pump_until(lambda: str(port.cget("state")) == "normal")
             self.assertEqual((calls[-1].action, calls[-1].scope, calls[-1].confirm), ("reset", "pairings", True))
+            self.assertIn("nano", camera.cget("values"))
+            camera.set("nano")
+            buttons["Save camera & restart"].invoke()
+            pump_until(lambda: str(port.cget("state")) == "normal")
+            self.assertEqual((calls[-1].action, calls[-1].camera, camera.get()), ("camera", "nano", "nano"))
+            self.assertIn("DJI Osmo Nano (experimental)", output.get("1.0", "end"))
+            self.assertEqual(str(combos[-1].cget("state")), "disabled")
+            entered.clear()
+            release.clear()
+            with patch("tkinter.filedialog.askopenfilename", return_value="fake.zip"):
+                buttons["Update firmware"].invoke()
+            self.assertTrue(entered.wait(1))
+            self.assertTrue(buttons["Cancel update"].instate(["!disabled"]))
+            release.set()
+            pump_until(lambda: str(port.cget("state")) == "normal")
+            self.assertTrue(buttons["Cancel update"].instate(["disabled"]))
+            # Failed reboot verification cannot authorize edits using the previous firmware.
+            count = len(calls)
+            buttons["Save settings & restart"].invoke()
+            self.assertEqual(len(calls), count)
+            self.assertTrue(root.getvar(direct.cget("variable")))
+            uart.insert(0, "2")
+            self.assertFalse(root.getvar(direct.cget("variable")))
 
         try:
             with patch("tkinter.Tk", return_value=root), patch.object(root, "mainloop", exercise), \

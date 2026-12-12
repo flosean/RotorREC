@@ -27,6 +27,7 @@ indicator_rgb_t status_indicator_pixel(status_indicator_t indicator, uint32_t ti
     bool slow_on = (time_ms % 2000) < 1000;
     bool fast_on = (time_ms % 400) < 200;
     switch (indicator) {
+    case INDICATOR_WIFI: return (indicator_rgb_t){0, 0, time_ms % 1000 < 500 ? 0 : 12};
     case INDICATOR_PAUSED: return (indicator_rgb_t){0, 0, 12};
     case INDICATOR_CONNECTED: return (indicator_rgb_t){0, 12, 0};
     case INDICATOR_RECORDING: return (indicator_rgb_t){0, slow_on ? 12 : 0, 0};
@@ -34,6 +35,16 @@ indicator_rgb_t status_indicator_pixel(status_indicator_t indicator, uint32_t ti
     case INDICATOR_UNCERTAIN: return (indicator_rgb_t){fast_on ? 12 : 0, fast_on ? 8 : 0, 0};
     default: return (indicator_rgb_t){slow_on ? 12 : 0, 0, 0};
     }
+}
+
+indicator_rgb_t status_indicator_r4_pixel(status_indicator_t indicator, uint32_t time_ms)
+{
+    /* These two states use blue on the RGB boards. R4 only has discrete red and green. */
+    if (indicator == INDICATOR_WIFI) {
+        return time_ms % 1000 < 500 ? (indicator_rgb_t){12, 0, 0} : (indicator_rgb_t){0, 12, 0};
+    }
+    if (indicator == INDICATOR_PAUSED) return (indicator_rgb_t){12, 12, 0};
+    return status_indicator_pixel(indicator, time_ms);
 }
 
 indicator_rgb_t status_indicator_brightness(indicator_rgb_t pixel, uint8_t percent)

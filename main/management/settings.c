@@ -3,7 +3,7 @@
 
 rr_settings_t rr_settings_defaults(uint8_t user_mode_id)
 {
-    return (rr_settings_t){.user_mode_id = user_mode_id, .osd_lines = 2,
+    return (rr_settings_t){.user_mode_id = user_mode_id, .gopro_auto_wake = true, .osd_lines = 2,
         .led_percent = 5, .low_battery_percent = 0, .record_mode = RR_RECORD_USER,
         .stop_delay_seconds = 5, .auto_record = true, .auto_stop = true,
         .heads_up_warnings = true};
@@ -12,6 +12,7 @@ rr_settings_t rr_settings_defaults(uint8_t user_mode_id)
 bool rr_settings_valid(const rr_settings_t *s)
 {
     return s && s->user_mode_id >= 40 && s->user_mode_id <= 43 &&
+        s->hilight_user <= 4 && s->hilight_user + 39 != s->user_mode_id &&
         (s->osd_lines == 2 || s->osd_lines == 4) &&
         s->led_percent >= 1 && s->led_percent <= 100 &&
         s->low_battery_percent <= 100 && (s->osd_lines != 4 || s->owns_extra_lines) &&
@@ -25,20 +26,22 @@ uint32_t rr_settings_encode(const rr_settings_t *s)
     return 0x01000000U | (uint32_t)(s->user_mode_id - 40) |
         (s->osd_lines == 4 ? 4U : 0U) | (s->link_paused ? 8U : 0U) |
         ((uint32_t)s->led_percent << 4) | ((uint32_t)s->low_battery_percent << 11) |
-        (s->owns_extra_lines ? (1U << 18) : 0U);
+        (s->owns_extra_lines ? (1U << 18) : 0U) | ((uint32_t)s->hilight_user << 20) |
+        (s->gopro_auto_wake ? 0 : 1U << 23);
 }
 
 bool rr_settings_decode(uint32_t raw, rr_settings_t *s)
 {
     /* Version 1; reserved bits must be zero. Never reinterpret corrupt/future data. */
-    if (!s || (raw & 0xfff80000U) != 0x01000000U) return false;
-    rr_settings_t candidate = {.user_mode_id = (uint8_t)(40 + (raw & 3)),
-        .osd_lines = (raw & 4) ? 4 : 2, .link_paused = (raw & 8) != 0,
-        .led_percent = (uint8_t)((raw >> 4) & 127),
-        .low_battery_percent = (uint8_t)((raw >> 11) & 127),
-        .owns_extra_lines = (raw & (1U << 18)) != 0,
-        .record_mode = RR_RECORD_USER, .stop_delay_seconds = 5,
-        .auto_record = true, .auto_stop = true, .heads_up_warnings = true};
+    if (!s || (raw & 0xff080000U) != 0x01000000U) return false;
+    rr_settings_t candidate = rr_settings_defaults((uint8_t)(40 + (raw & 3)));
+    candidate.osd_lines = (raw & 4) ? 4 : 2;
+    candidate.link_paused = (raw & 8) != 0;
+    candidate.led_percent = (uint8_t)((raw >> 4) & 127);
+    candidate.low_battery_percent = (uint8_t)((raw >> 11) & 127);
+    candidate.gopro_auto_wake = (raw & (1U << 23)) == 0;
+    candidate.hilight_user = (uint8_t)((raw >> 20) & 7);
+    candidate.owns_extra_lines = (raw & (1U << 18)) != 0;
     if (!rr_settings_valid(&candidate)) return false;
     *s = candidate;
     return true;
@@ -67,10 +70,28 @@ bool rr_control_decode(uint32_t raw, rr_settings_t *s)
     return true;
 }
 
+static const char *const rr_osd_tokens[] = {
+    "{state}", "{battery}", "{elapsed}", "{remaining}", "{format}", "{space}", "{mode}",
+    "{preset}", "{tags}", "{eis}"
+};
+
+_Static_assert(sizeof(rr_osd_tokens) / sizeof(rr_osd_tokens[0]) == RR_OSD_TOKEN_COUNT, "OSD token count");
+
+int rr_osd_token(const char *text, unsigned *offset)
+{
+    for (int t = 0; t < RR_OSD_TOKEN_COUNT; ++t) {
+        size_t n = strlen(rr_osd_tokens[t]);
+        if (strncmp(text + *offset, rr_osd_tokens[t], n) == 0) {
+            *offset += (unsigned)n;
+            return t;
+        }
+    }
+    return -1;
+}
+
 bool rr_osd_layout_valid(const rr_osd_layout_t *layout)
 {
     if (!layout || layout->version != 1) return false;
-    static const char *tokens[] = {"{state}", "{battery}", "{elapsed}", "{remaining}", "{format}", "{space}", "{mode}"};
     for (unsigned row = 0; row < 4; ++row) {
         const char *text = layout->rows[row];
         if (!memchr(text, 0, 64)) return false;
@@ -78,12 +99,7 @@ bool rr_osd_layout_valid(const rr_osd_layout_t *layout)
         for (unsigned i = 0; text[i];) {
             if ((unsigned char)text[i] < 32 || (unsigned char)text[i] > 126 || text[i] == '}') return false;
             if (text[i] != '{') { ++i; continue; }
-            bool found = false;
-            for (unsigned t = 0; t < sizeof(tokens) / sizeof(tokens[0]); ++t) {
-                size_t n = strlen(tokens[t]);
-                if (!strncmp(text + i, tokens[t], n)) { i += (unsigned)n; found = true; break; }
-            }
-            if (!found || ++count > 8) return false;
+            if (++count > 8 || rr_osd_token(text, &i) < 0) return false;
         }
     }
     return true;

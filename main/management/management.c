@@ -84,6 +84,11 @@ esp_err_t management_leave_wifi(void)
     return result;
 }
 
+static bool valid_camera(uint32_t id)
+{
+    return id >= CAMERA_PROTOCOL_DJI_RSDK && id <= CAMERA_PROTOCOL_DJI_NANO;
+}
+
 esp_err_t management_init(void)
 {
     s_stop_loaded = false;
@@ -102,7 +107,7 @@ esp_err_t management_init(void)
     if (err != ESP_OK) return s_storage = err;
     uint32_t setting = 0;
     err = nvs_get_u32(handle, "camera_v1", &setting);
-    if (err == ESP_OK && setting >= CAMERA_PROTOCOL_DJI_RSDK && setting <= CAMERA_PROTOCOL_GOPRO)
+    if (err == ESP_OK && valid_camera(setting))
         s_camera = (camera_protocol_t)setting;
     else if (err != ESP_ERR_NVS_NOT_FOUND) {
         nvs_close(handle);
@@ -143,7 +148,6 @@ static esp_err_t stop_result(esp_err_t result)
 }
 static esp_err_t stop_load(bool *pending, uint8_t *remaining)
 {
-    *pending = false; *remaining = 0;
     if (s_storage != ESP_OK) return stop_result(s_storage);
     nvs_handle_t handle;
     esp_err_t err = nvs_open("rotorrec", NVS_READONLY, &handle);
@@ -155,11 +159,13 @@ static esp_err_t stop_load(bool *pending, uint8_t *remaining)
     if (err == ESP_ERR_NVS_NOT_FOUND) err = ESP_OK;
     if (err != ESP_OK) return stop_result(err);
     s_stop_loaded = true; s_stop_saved = raw;
-    if (raw && ((uint32_t)raw & 0xfffcffc0U) != 0x01000000U)
+    /* Validate the whole camera byte so unknown IDs cannot alias a legacy STOP. */
+    uint8_t camera_id = (uint8_t)(raw >> 16);
+    if (raw && (((uint32_t)raw & 0xff00ffc0U) != 0x01000000U || !valid_camera(camera_id)))
         return stop_result(ESP_ERR_INVALID_STATE);
     if (raw && (raw & 63) > 30) return stop_result(ESP_ERR_INVALID_STATE);
     if (raw && (uint32_t)(raw >> 32) == rr_control_encode(&s_settings) &&
-        ((raw >> 16) & 3) == (unsigned)s_camera && s_settings.record_mode != RR_RECORD_OFF) {
+        camera_id == s_camera && s_settings.record_mode != RR_RECORD_OFF) {
         *pending = true; *remaining = (uint8_t)(raw & 63);
     }
     /* Reading the old durable value does not repair a failed intent write.
@@ -247,6 +253,13 @@ static esp_err_t save_settings(rr_settings_t candidate)
     if (err == ESP_OK) s_saved_settings = candidate;
     return err;
 }
+static esp_err_t json_reply(int n)
+{
+    if (n <= 0 || n >= RR_PAYLOAD_MAX - 4) return ESP_ERR_INVALID_SIZE;
+    s_reply.length = (uint16_t)(n + 4);
+    return ESP_OK;
+}
+
 static esp_err_t info(void)
 {
     camera_controller_state_t state;
@@ -266,7 +279,9 @@ static esp_err_t info(void)
         "\"pending_verify\":%u,\"updating\":%u,\"offset\":%lu,\"elf_sha256\":\"%s\","
         "\"settings_raw\":%lu,\"saved_settings_raw\":%lu,\"user_mode_id\":%u,\"osd_lines\":%u,"
         "\"osd_owned_lines\":%u,\"led_percent\":%u,\"low_battery_percent\":%u,\"link_paused\":%u,"
-        "\"control_raw\":%lu,\"saved_control_raw\":%lu,\"stop_delay_remaining\":%u,\"stop_storage_error\":%d,\"telemetry_version\":1,\"osd_layout_version\":1,\"wifi_capable\":1,\"wifi_active\":%u,\"reset_capable\":1,\"reset_pending\":%lu}",
+        "\"control_raw\":%lu,\"saved_control_raw\":%lu,\"stop_delay_remaining\":%u,\"stop_storage_error\":%d,"
+        "\"telemetry_version\":1,\"gopro_controls\":1,\"nano_capable\":1,\"osd_layout_version\":1,"
+        "\"wifi_capable\":1,\"wifi_active\":%u,\"reset_capable\":1,\"reset_pending\":%lu}",
         app->project_name, app->version, (unsigned long)(next ? next->size : 0),
         (unsigned)s_camera, (unsigned)state.phase, state.pairing_code,
         state.recording, state.recording_valid, state.command_pending, state.saving,
@@ -278,9 +293,7 @@ static esp_err_t info(void)
         s_settings.led_percent, s_settings.low_battery_percent, s_settings.link_paused,
         (unsigned long)rr_control_encode(&s_settings), (unsigned long)rr_control_encode(&s_saved_settings),
         state.stop_delay_remaining, s_stop_storage, ground_wifi_active(), (unsigned long)rr_reset_pending());
-    if (n <= 0 || n >= RR_PAYLOAD_MAX - 4) return ESP_ERR_INVALID_SIZE;
-    s_reply.length = (uint16_t)(n + 4);
-    return ESP_OK;
+    return json_reply(n);
 }
 static const char *json_number(char text[16], bool valid, uint32_t value)
 {
@@ -304,13 +317,13 @@ static esp_err_t telemetry(void)
     camera_controller_get_state(&state);
     const camera_snapshot_t *v = &state.snapshot;
     bool valid = state.phase == CAMERA_PHASE_READY && v->valid;
-    char numbers[7][16], parameters[41], mode[41];
+    char numbers[9][16], parameters[41], mode[41];
     json_label(parameters, v->parameters_valid && valid ? v->parameters : "");
     json_label(mode, v->mode_valid && valid ? v->mode : "");
     int n = snprintf((char *)s_reply.payload + 4, RR_PAYLOAD_MAX - 4,
         "{\"warnings\":%u,\"record_time\":%s,\"record_time_estimated\":%u,\"remain_time\":%s,"
         "\"remain_capacity\":%s,\"storage\":%s,\"temperature\":%s,\"cold\":%s,\"write_speed_error\":%s,"
-        "\"parameters\":\"%s\",\"mode\":\"%s\"}", state.warnings,
+        "\"parameters\":\"%s\",\"mode\":\"%s\",\"preset\":%s,\"hilights\":%s,\"eis\":\"%.4s\"}", state.warnings,
         json_number(numbers[0], valid && v->record_time_valid, v->record_time),
         valid && v->record_time_valid && v->record_time_estimated,
         json_number(numbers[1], valid && v->remain_time_valid, v->remain_time),
@@ -318,10 +331,10 @@ static esp_err_t telemetry(void)
         json_number(numbers[3], valid && v->storage_valid, v->storage),
         json_number(numbers[4], valid && v->temperature_valid, v->temperature),
         json_number(numbers[5], valid && v->cold_valid, v->cold),
-        json_number(numbers[6], valid && v->write_speed_valid, v->write_speed_error), parameters, mode);
-    if (n <= 0 || n >= RR_PAYLOAD_MAX - 4) return ESP_ERR_INVALID_SIZE;
-    s_reply.length = (uint16_t)(n + 4);
-    return ESP_OK;
+        json_number(numbers[6], valid && v->write_speed_valid, v->write_speed_error), parameters, mode,
+        json_number(numbers[7], valid && v->preset_valid, v->preset),
+        json_number(numbers[8], valid && v->hilights_valid, v->hilights), valid ? v->eis : "");
+    return json_reply(n);
 }
 static esp_err_t begin_update(const rr_packet_t *p)
 {
@@ -398,7 +411,7 @@ static esp_err_t execute(const rr_packet_t *p)
         return ESP_ERR_INVALID_SIZE;
     switch (p->command) {
     case RR_HELLO: case RR_INFO: return info();
-    case RR_TELEMETRY: return p->length ? ESP_ERR_INVALID_ARG : telemetry();
+    case RR_TELEMETRY: return telemetry();
     case RR_RESET:
         if (p->length != 1) return ESP_ERR_INVALID_SIZE;
         if (s_committed || camera_busy()) return ESP_ERR_INVALID_STATE;
@@ -409,8 +422,7 @@ static esp_err_t execute(const rr_packet_t *p)
         if (err != ESP_OK) return err;
         int n = snprintf((char *)s_reply.payload + 4, RR_PAYLOAD_MAX - 4,
             "{\"ssid\":\"%s\",\"password\":\"%s\",\"url\":\"http://192.168.4.1\"}", ssid, password);
-        if (n <= 0 || n >= RR_PAYLOAD_MAX - 4) return ESP_ERR_INVALID_SIZE;
-        s_reply.length = (uint16_t)(4 + n); return ESP_OK;
+        return json_reply(n);
     }
     case RR_WIFI_ENTER: {
         if (s_committed || camera_busy()) return ESP_ERR_INVALID_STATE;
@@ -422,7 +434,6 @@ static esp_err_t execute(const rr_packet_t *p)
         if (!ground_wifi_active() || s_committed) return ESP_ERR_INVALID_STATE;
         return ground_wifi_request(false);
     case RR_OSD_LAYOUT:
-        if (p->length) return ESP_ERR_INVALID_ARG;
         memcpy(s_reply.payload + 4, &s_layout, sizeof(s_layout));
         memcpy(s_reply.payload + 4 + sizeof(s_layout), &s_saved_layout, sizeof(s_saved_layout));
         s_reply.length = 4 + sizeof(s_layout) + sizeof(s_saved_layout);
@@ -444,8 +455,7 @@ static esp_err_t execute(const rr_packet_t *p)
     }
     case RR_SET_CAMERA: {
         if (s_storage != ESP_OK || s_committed || camera_busy()) return ESP_ERR_INVALID_STATE;
-        if (p->length != 1 || p->payload[0] < CAMERA_PROTOCOL_DJI_RSDK ||
-            p->payload[0] > CAMERA_PROTOCOL_GOPRO) return ESP_ERR_INVALID_ARG;
+        if (p->length != 1 || !valid_camera(p->payload[0])) return ESP_ERR_INVALID_ARG;
         esp_err_t clear = management_stop_save(false, 0);
         if (clear != ESP_OK) return clear;
         nvs_handle_t handle;
@@ -466,6 +476,10 @@ static esp_err_t execute(const rr_packet_t *p)
         rr_settings_t candidate;
         if (p->length != 4 && p->length != 8) return ESP_ERR_INVALID_SIZE;
         if (!rr_settings_decode(rr_u32(p->payload), &candidate)) return ESP_ERR_INVALID_ARG;
+        if (p->length == 4) {
+            candidate.hilight_user = s_saved_settings.hilight_user;
+            candidate.gopro_auto_wake = s_saved_settings.gopro_auto_wake;
+        }
         /* Legacy clients can edit old fields without resetting new control options. */
         uint32_t control = p->length == 8 ? rr_u32(p->payload + 4) : rr_control_encode(&s_saved_settings);
         if (!rr_control_decode(control, &candidate)) return ESP_ERR_INVALID_ARG;

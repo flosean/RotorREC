@@ -17,45 +17,20 @@
  * failure to do so.
  */
 
-#ifndef DJI_PROTOCOL_PARSER_H
-#define DJI_PROTOCOL_PARSER_H
+#pragma once
+#include "dji_protocol_data_structures.h"
 
-#include <stdint.h>
-#include <stddef.h>
-
-/**
- * @brief Protocol frame parsing result structure
- *        Parsed protocol frame structure
- */
+/* A validated view into a notification. The payload belongs to the caller. */
 typedef struct {
-    uint8_t sof;            // Start of frame (SOF)
-                            // Start of frame (SOF)
-    uint16_t version;       // Protocol version
-                            // Version number
-    uint16_t frame_length;  // Total frame length
-                            // Frame length
-    uint8_t cmd_type;       // Command type (CmdType)
-                            // Command type (CmdType)
-    uint8_t enc;            // Encryption flag (ENC)
-                            // Encryption flag (ENC)
-    uint8_t res[3];         // Reserved field (RES)
-                            // Reserved field (RES)
-    uint16_t seq;           // Sequence number (SEQ)
-                            // Sequence number (SEQ)
-    uint16_t crc16;         // CRC-16 checksum
-                            // CRC-16 checksum value
-    const uint8_t *data;    // Pointer to data segment (DATA)
-                            // DATA segment pointer
-    size_t data_length;     // Length of data segment
-                            // DATA segment length
-    uint32_t crc32;         // CRC-32 checksum
-                            // CRC-32 checksum value
+    uint16_t seq;
+    uint8_t cmd_set, cmd_id;
+    bool reply;
+    const uint8_t *payload;
+    size_t size;
 } protocol_frame_t;
 
-int protocol_parse_notification(const uint8_t *frame_data, size_t frame_length, protocol_frame_t *frame_out);
+#define DJI_TX_MAX (18 + sizeof(connection_request_command_frame))
 
-void* protocol_parse_data(const uint8_t *data, size_t data_length, uint8_t cmd_type, size_t *data_length_without_cmd_out);
-
-uint8_t* protocol_create_frame(uint8_t cmd_set, uint8_t cmd_id, uint8_t cmd_type, const void *structure, uint16_t seq, size_t *frame_length_out);
-
-#endif
+bool protocol_parse_notification(const uint8_t *data, size_t length, protocol_frame_t *out);
+size_t protocol_create_frame(uint8_t set, uint8_t id, uint8_t type, const void *payload,
+                             uint16_t seq, uint8_t out[DJI_TX_MAX]);

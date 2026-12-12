@@ -2,17 +2,19 @@
 
 ## Design principles
 
-The application uses one shared camera control interface and separate protocol adapters. DJI has public R SDK and legacy Action 2 paths. Each board image contains all adapters. NVS selects Action 2 (default), DJI R SDK or GoPro at startup; only that adapter initializes BLE. Switching requires an ESP restart.
+The application uses one shared camera control interface and separate protocol adapters. Each board image contains all adapters. NVS selects Action 2 (default), DJI R SDK, GoPro or Osmo Nano at startup. Only the selected adapter initializes BLE. Switching requires an ESP restart.
 
 ```text
 app_main
   platform/display -> Waveshare LCD component -> LVGL
-  platform/boot_button
+  platform/boot_button -> camera requests, pairing, ground Wi-Fi
+  management -> NVS settings, reset, OTA, serial and Wi-Fi maintenance
   ui/dashboard -> camera_controller_state
-  camera/camera_controller
+  camera/camera_controller -> recording_feedback, camera_telemetry
     camera/dji/dji_rs_sdk -> DJI public R SDK component
     camera/dji/dji_action2 -> model-specific payloads, NVS, keepalive
-      camera/dji/dji_duml -> bounded legacy framing/CRC and notification reassembly
+    camera/dji/dji_nano -> Nano-specific session, control and telemetry
+    camera/dji/dji_duml -> bounded legacy framing/CRC shared by Action 2 and Nano
     camera/gopro/gopro -> Open GoPro BLE, bonding, NVS, keepalive
     camera/gopro/gopro_protocol -> packet assembly and status parsing
   betaflight
@@ -26,10 +28,15 @@ app_main
 
 ### Board builds
 
-- C6-LCD-1.47 includes LCD, LVGL, and the dashboard, using `build-passthrough-c6` and an independent sdkconfig.
-- C3-Zero uses `tools/c3-zero.ps1`, `build-passthrough-c3`, and an independent sdkconfig. It includes `ui/headless_status` and excludes display dependencies. Component Manager is disabled to preserve the C6 dependency lock.
-- Camera and Betaflight modules are shared. UART defaults and protected pins depend on the board; C3 must not reuse C6 USB/flash pin assumptions.
-- `ui/status_indicator` maps state to testable blink patterns. `platform/status_led` drives GPIO10 through RMT. `status_led_color.h` provides testable serialization, using RGB for this board. RMT failure disables LED output without stopping the camera workflow.
+Use `tools/passthrough.ps1 -Board` with one of the following profiles. Each has its own sdkconfig, build directory and OTA identity.
+
+| Profile | Board | Output |
+| --- | --- | --- |
+| `c3` | C3-Zero | GPIO10 RGB via RMT |
+| `r4` | [C3 Mini R4](c3-mini-r4.md) | Green and red LEDs via LEDC |
+| `c6` | C6-LCD-1.47 | LVGL dashboard with context-sensitive BOOT hints |
+
+Both C3 builds exclude display dependencies. They share the status policy and brightness scaling. The C3-Zero wrapper delegates to the `c3` profile. UART1 runs at 115200 with board-specific pins.
 
 ### `main/camera/camera_controller.*`
 
@@ -37,7 +44,8 @@ app_main
 - Uses the explicitly selected DJI protocol without probing the other handshake.
 - Reconnects directly when an Action 2 profile is already saved.
 - Keeps DJI SDK calls and BLE globals out of UI code.
-- When GoPro is selected, delegates to the GoPro worker using the same public control/state interface.
+- GoPro and Nano each have a dedicated worker. Action 2 and R SDK initialize only their own selected session and callbacks.
+- The controller, BOOT, Betaflight and dashboard use `camera_can_request_recording` for basic readiness. Each adapter still enforces its own mode and command guards. The dashboard and OSD share the same alert priority.
 
 ### `main/camera/gopro/*`
 
@@ -46,7 +54,7 @@ app_main
 - Uses the official service/characteristic UUIDs, BLE bonding, hardware-readiness query, API-version query, third-party identification and protobuf pairing completion.
 - Reassembles bounded response packets per characteristic; validates complete status TLVs before publishing a snapshot under a lock.
 - The shutter request is nonblocking to BOOT/Betaflight. It is sent once, with acknowledgement and subsequent actual-state confirmation. A timeout reconnects instead of blindly retrying.
-- Queries encoding, busy, readiness, battery percentage and preset group. Video control requires the video preset group; stale state cannot authorize a command.
+- Selects [one-byte or two-byte IDs](gopro.md#automatic-id-width-selection) from camera capabilities. The GENERAL group requires an explicit video, looping or slo-mo flatmode. Stale status blocks the shutter.
 - Saves the selected camera in a separate NVS namespace. Long BOOT hold clears that profile and its bond before discovery. Normal reconnection retains bonding and restores notifications.
 
 ### `main/camera/dji/dji_rs_sdk.*`
@@ -64,11 +72,16 @@ app_main
 - Handles notifications and recording command confirmation.
 - Uses verified 02/70 recording state and 0d/02 battery data. Unverified 02/80 fields remain diagnostic and cannot overwrite confirmed state.
 
+### `main/camera/dji/dji_nano.*`
+
+- The [Nano worker](osmo-nano.md) owns discovery, explicit approval, paced DUML writes, keepalive and recovery. The BLE callback reassembles FFF4 notifications and publishes status under a lock.
+- A fresh, connected 02/80 push matching normal video enables control. The adapter uses a separate NVS identifier and saves the peer after approval and a full status push. The worker rechecks the requested target before writing.
+
 ### `main/betaflight/*`
 
 - `msp_v2`: framing, stream parsing, length checks, and CRC.
 - `osd_messages`: four Custom Message payloads and the 16-byte limit.
-- `bf_control`: testable USER mode mapping, debounce and loss-of-link policy, two/four camera OSD lines and low-battery hysteresis. Per-field validity gates extra telemetry.
+- `bf_control`: testable USER mode mapping, debounce and loss-of-link policy, two/four camera OSD lines and low-battery hysteresis. Per-field validity gates extra telemetry. Empty templates skip token expansion. Layout validation and rendering use the same token parser.
 - `bf_bridge`: a dedicated UART1 task that validates the FC/API, polls BOXIDS/STATUS, writes volatile OSD text, and handles acknowledgements and timeouts. It depends on the shared controller, not DJI details.
 - Non-blocking `request_recording` specifies the desired state and shares command gating with BOOT to avoid blind toggling. Betaflight UART and OSD operation have been confirmed on hardware by the project owner.
 
@@ -79,12 +92,18 @@ app_main
 - The existing `bf_bridge` task remains the only UART reader/writer. Its polling and disconnected waits service management frames; active management suppresses MSP and USER control. No second reader or UART input flush can consume HELLO.
 - Startup has a 20-second restart guard. After two seconds of main-loop operation, NVS/UART health gates pending-image confirmation. Camera presence is not required.
 - Management failure never erases all NVS. DJI SDK initialization returns storage errors rather than silently clearing profiles.
-- `settings.c` validates a versioned packed setting stored as one NVS key. Current settings are immutable for the boot; committed settings are reported separately until restart. Missing keys retain compile-time USER selection and previous display defaults; invalid stored formats block camera startup without erasing profiles.
+- `settings.c` validates both words of `settings_v2`. Older `settings_v1` data inherits control defaults. Current settings are immutable for the boot; committed settings are reported separately until restart. Missing keys retain compile-time USER selection and display defaults. Invalid stored formats block camera startup and leave profiles intact.
 - Link Pause skips adapter/BLE initialization, invalidates USER input and blanks owned OSD lines. BOOT only queues resume; the UART task owns the NVS commit and restart. Camera profiles are retained.
+
+### Configuration tools
+
+- The Python CLI and Tk interface validate settings and packages before opening the serial port. A dialog retains the selected device while its action is pending.
+- The web configurator shares one protocol implementation across USB and Wi-Fi. Saving a section preserves unrelated drafts. Disconnect clears device telemetry and credentials. Wi-Fi entry shows the credentials needed to reconnect.
+- Betaflight OSD placement uses the same coordinates for preview and overlap checks. Placement on the FC is independent of the four text templates stored on RotorREC.
 
 ### `components/dji_camera_sdk`
 
-A local copy of the DJI Osmo controller demo subset. `ble.c/.h` and `data.c` include Action 2 diagnostics, address type handling, and targeted reconnection. Third-party notices remain in the component directory.
+The [local DJI component](../components/dji_camera_sdk/README.md) owns BLE discovery and subscription. It waits for the FFF4 descriptor write before the handshake. Nano also requires FFF5 and its FFF4 enable write. The R SDK path validates frame size and both CRCs, then routes status updates directly. One queue receives the matching command reply and another holds pairing approval, in either arrival order. Disconnect wakes both waiters.
 
 ### `components/waveshare_c6_lcd`
 
@@ -100,4 +119,4 @@ The board's ST7789 and LVGL port, including the rotated 34-pixel offset, 320x20 
 
 ## Adding a camera
 
-Keep new protocol implementations behind the existing connect, explicit recording request and state-query interface. All three adapters are included in each board image; the passthrough manager saves the selected protocol in NVS and restarts the ESP. Automatic cross-brand discovery and simultaneous camera control are not implemented. See [camera settings](camera-settings.md) for the first-batch implementation and [CamLink evaluation](camlink-evaluation.md) for later proposals.
+Keep new protocol implementations behind the existing connect, explicit recording request and state-query interface. Each board image includes all four adapters. The manager saves the selected protocol in NVS and restarts the ESP. Automatic cross-brand discovery and simultaneous camera control are not implemented. See [camera settings](camera-settings.md) for the first-batch implementation and [CamLink evaluation](camlink-evaluation.md) for later proposals.

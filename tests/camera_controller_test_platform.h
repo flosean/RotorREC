@@ -31,9 +31,15 @@ typedef int portMUX_TYPE;
 typedef unsigned nvs_handle_t;
 #define NVS_READONLY 0
 #define NVS_READWRITE 1
-typedef struct { uint8_t address_type; } ble_diagnostics_t;
+typedef struct {
+    uint8_t address_type;
+    int8_t rssi;
+    uint16_t mtu;
+    bool target_service_found;
+} ble_diagnostics_t;
 typedef struct {
     struct { bool is_connected; } connection_status;
+    uint16_t conn_id, notify_char_handle, write_char_handle;
     uint8_t remote_bda[6];
 } controller_ble_profile_t;
 extern controller_ble_profile_t s_ble_profile;
