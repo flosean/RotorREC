@@ -1,8 +1,30 @@
 # Building and flashing
 
+## Release packages
+
+Download the firmware for your board from [RotorREC v1.2.0 on GitHub](https://github.com/flosean/RotorREC/releases/tag/v1.2.0). Both boards support the same camera protocols. Each needs its own firmware image.
+
+| Board | Blank board, migration from 1.0 or USB recovery | Existing dual-slot installation (1.1 or later) |
+| --- | --- | --- |
+| Waveshare ESP32-C3-Zero (4 MB) | `RotorREC-1.2.0-c3-usb.zip` | `RotorREC-1.2.0-c3-update.zip` |
+| Waveshare ESP32-C6-LCD-1.47 (8 MB) | `RotorREC-1.2.0-c6-usb.zip` | `RotorREC-1.2.0-c6-update.zip` |
+
+Compare the ZIP's SHA-256 hash with its entry in `SHA256SUMS.txt` before installing. In PowerShell, for example, run `Get-FileHash -Algorithm SHA256 .\RotorREC-1.2.0-c3-usb.zip` for the C3 USB package. If the hashes differ, stop and download the file again. Keep `RotorREC-1.2.0-notices.zip` with any firmware you redistribute. See the [third-party notices](../THIRD_PARTY_NOTICES.md#before-distributing-firmware).
+
+### Install over ESP32 USB
+
+1. Extract the matching **USB ZIP**, preserving its directory structure. Open the included `INSTALL.md` and follow its setup instructions.
+2. Connect the ESP32 directly to the computer. Close any serial monitor and identify the ESP32 port.
+3. From the extracted directory containing `flash_args`, run the flash command in `INSTALL.md` with that port. The ESP-IDF argument file supplies flash settings and offsets for `bootloader/bootloader.bin`, `partition_table/partition-table.bin`, `ota_data_initial.bin` and the board's `rotorrec_esp32c3.bin` or `rotorrec_esp32c6.bin`. Keep these files together. The app alone cannot install or migrate the partition layout.
+4. Wait for flash verification to finish. Restart the board and check the USB log for `RotorREC 1.2.0`. Continue with [Betaflight setup](user-journey.md#3-configure-betaflight).
+
+### Update a dual-slot installation
+
+Keep the matching **update ZIP** intact. Connect the [wired manager](passthrough.md#update-packages) or [web configurator](../tools/web-configurator/README.md) through the flight controller's USB port. The web configurator also supports Wi-Fi maintenance on the ground. Select the update ZIP, let the module restart and wait for verification of the version and ELF fingerprint. This updates the inactive application slot and preserves the existing partition layout.
+
 ## Toolchain
 
-The verified toolchain is ESP-IDF v5.5.5. Use the terminal supplied by the ESP-IDF installer or run your SDK's export script so that `idf.py`, Python, CMake, Ninja, and the RISC-V compiler are available. No developer-specific installation path is required.
+To build from source, use ESP-IDF v5.5.5. Open the ESP-IDF terminal or run your SDK's export script so that `idf.py`, Python, CMake, Ninja and the RISC-V compiler are available.
 
 ## Board builds and first USB installation
 
@@ -14,7 +36,7 @@ Use a fresh build directory for each board. Old configurations may still target 
 .\tools\passthrough.ps1 -Board c3 -IdfArguments @('-p','COMxx','flash','monitor')
 ```
 
-Select `c3` for C3-Zero or `c6` for the LCD board. The existing `c3-zero.ps1` wrapper also uses the C3-Zero build directory. In an ESP-IDF shell:
+Select `c3` for C3-Zero or `c6` for the LCD board. The existing `c3-zero.ps1` wrapper also uses the C3-Zero build directory. You can also run `idf.py` directly in an ESP-IDF shell.
 
 ```sh
 idf.py -B build-passthrough-c3 -DIDF_TARGET=esp32c3 -DSDKCONFIG=build-passthrough-c3/sdkconfig -DSDKCONFIG_DEFAULTS=config/sdkconfig.c3-zero.defaults build
@@ -25,11 +47,11 @@ Component Manager downloads LVGL on the first C6 build. C3 excludes LCD dependen
 
 ## Output and version
 
-`version.txt` supplies the current version, **1.2.0-dev**. Application files are `rotorrec_esp32c3.bin` and `rotorrec_esp32c6.bin`. The update receiver checks the app descriptor against the board identity. Each contains all camera adapters. The selection is stored in NVS.
+`version.txt` supplies the firmware version, `1.2.0` for release **v1.2.0**. Application files are `rotorrec_esp32c3.bin` and `rotorrec_esp32c6.bin`. The update receiver checks the app descriptor against the board identity. Each image contains all camera adapters. The selection is stored in NVS.
 
-Use `idf.py flash` (or the wrapper above) for the first USB install: it writes the bootloader, partition table, initial OTA metadata and app. An app-only update cannot migrate a 1.0 installation. Avoid `erase-flash` if retaining existing pairing profiles. Existing NVS remains at 0x9000 with size 0x6000.
+For a first installation from source, `idf.py flash` or the wrapper above writes the bootloader, partition table, initial OTA metadata and app. Avoid `erase-flash` to retain existing pairing profiles. NVS remains at 0x9000 with size 0x6000.
 
-For subsequent updates, generate a validated package:
+To package a local build for later updates, run the command for your board.
 
 ```sh
 python tools/rotorrec_manager.py pack build-passthrough-c3/rotorrec_esp32c3.bin build-passthrough-c3/rotorrec-c3-update.zip

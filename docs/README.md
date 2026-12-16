@@ -1,6 +1,6 @@
 # RotorREC documentation
 
-Follow the [quick start](../README.md#first-installation) to install RotorREC or use the [step-by-step guide](user-journey.md) for pairing, recording and troubleshooting. Check the [verification log](verification-status.md) to see which features have been tested on hardware.
+Choose the [firmware package for your board](build-and-flash.md#release-packages). Follow the [quick start](../README.md#first-installation) to install RotorREC or use the [step-by-step guide](user-journey.md) for pairing, recording and troubleshooting. Check the [verification log](verification-status.md) to see which features have been tested on hardware.
 
 ## Setup and operation
 

@@ -2,12 +2,12 @@
 
 Start and stop a DJI or GoPro camera from your Betaflight radio. See the camera's recording status in your goggles. **`CAM REC` means the camera confirmed recording.** If a command is still pending, RotorREC shows that separately.
 
-An ESP32 connects to a spare flight controller (FC) UART and pairs with one camera over Bluetooth Low Energy (BLE). It writes camera status to the Betaflight on-screen display (OSD). The [1.2.0-dev build](version.txt) defaults to DJI Action 2, a USER1 switch and two OSD lines. Both board images include all camera adapters.
+An ESP32 connects to a spare flight controller (FC) UART and pairs with one camera over Bluetooth Low Energy (BLE). It writes camera status to the Betaflight on-screen display (OSD). [RotorREC 1.2.0](https://github.com/flosean/RotorREC/releases/tag/v1.2.0) defaults to DJI Action 2, a USER1 switch and two OSD lines. Both board images include all camera adapters.
 
 | Where to start | Guide |
 | --- | --- |
-| New board or version 1.0 | [Wire the board](#boards-and-wiring) and [install the firmware](#first-installation) |
-| RotorREC already installed | [Connect and pair](#connect-and-pair) or [update a dual-slot installation](docs/passthrough.md#update-packages) |
+| New board or version 1.0 | [Wire the board](#boards-and-wiring) and use the [USB installation package](#first-installation) |
+| Dual-slot firmware already installed | [Update the module](tools/web-configurator/README.md#update-the-module) or [connect and pair](#connect-and-pair) |
 | Setting up a radio or goggles | [Step-by-step guide](docs/user-journey.md) · [Recording modes and OSD templates](docs/camera-settings.md) |
 | Checking a specific camera | [Camera support](#camera-support) · [Hardware and software test results](docs/verification-status.md) |
 
@@ -37,17 +37,28 @@ The C3-Zero uses GPIO18 and GPIO19 for USB. Use GPIO0 and GPIO1 for its FC conne
 
 **Use the ESP32 USB port for the first flash and boot logs. Use the FC USB port for setup and subsequent wired updates.** A blank ESP32 or a version 1.0 single-slot board needs a full USB installation. Version 1.1 already has the dual-slot layout.
 
-### Flash the ESP32
+### Download firmware
+
+Select the file for your board and installation type. The [release page](https://github.com/flosean/RotorREC/releases/tag/v1.2.0) includes checksums and [third-party notices](https://github.com/flosean/RotorREC/releases/download/v1.2.0/RotorREC-1.2.0-notices.zip).
+
+| Board | New board or 1.0 | Existing dual-slot firmware |
+| --- | --- | --- |
+| C3-Zero | [C3 USB installer](https://github.com/flosean/RotorREC/releases/download/v1.2.0/RotorREC-1.2.0-c3-usb.zip) | [C3 update](https://github.com/flosean/RotorREC/releases/download/v1.2.0/RotorREC-1.2.0-c3-update.zip) |
+| C6-LCD-1.47 | [C6 USB installer](https://github.com/flosean/RotorREC/releases/download/v1.2.0/RotorREC-1.2.0-c6-usb.zip) | [C6 update](https://github.com/flosean/RotorREC/releases/download/v1.2.0/RotorREC-1.2.0-c6-update.zip) |
+
+Extract a USB package and follow `INSTALL.md`. Leave an update ZIP intact for the configurator. See [release packages](docs/build-and-flash.md#release-packages) for details. For the desktop configurator, extract the [1.2.0 source archive](https://github.com/flosean/RotorREC/archive/refs/tags/v1.2.0.zip) and open a terminal in its top-level folder.
+
+### Build from source (optional)
 
 Open an ESP-IDF v5.5.5 PowerShell terminal. Replace `COMxx` with the ESP32 port. For the C3-Zero, replace `c6` with `c3`.
 
 ```powershell
-git clone https://github.com/flosean/RotorREC.git
+git clone --branch v1.2.0 https://github.com/flosean/RotorREC.git
 cd RotorREC
 .\tools\passthrough.ps1 -Board c6 -IdfArguments @('-p','COMxx','flash','monitor')
 ```
 
-Check the boot log for `RotorREC 1.2.0-dev`. Press **Ctrl+]** to close the monitor. The [build guide](docs/build-and-flash.md) includes commands for other shells.
+Check the boot log for `RotorREC 1.2.0`. Press **Ctrl+]** to close the monitor. The [build guide](docs/build-and-flash.md) includes commands for other shells.
 
 ### Set up Betaflight
 

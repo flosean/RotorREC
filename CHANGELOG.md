@@ -1,6 +1,13 @@
 # Changelog
 
-## 1.2.0-dev - Unreleased
+## [1.2.0](https://github.com/flosean/RotorREC/releases/tag/v1.2.0) - 2026-12-16
+
+**Upgrading from 1.0.0 requires a full USB installation on the ESP32.** Use the [USB package for your board](docs/build-and-flash.md#release-packages). Existing dual-slot installations can use the matching update ZIP.
+
+- Provide separate USB and update packages for C3-Zero and C6-LCD-1.47, SHA-256 checksums and a companion notice archive.
+- Add USER switch, ARM, Button, Combi and Off recording modes, delayed stops, camera confirmation and recording warnings.
+- Add on-device Wi-Fi maintenance, OSD templates, a Betaflight Custom Message placement tool and pairing and factory resets.
+- License the original firmware, tools, tests and documentation under [MIT](LICENSE).
 
 - Publish the [setup guide](docs/user-journey.md), camera guides and development notes in English. Use English throughout the [web configurator](tools/web-configurator/README.md) and Betaflight OSD setup tool.
 - Add [Action 2 standby telemetry](docs/action2.md), video format, battery readings and an opt-in switch from photo standby to video. Require video and idle confirmation after switching.
@@ -26,7 +33,7 @@
 - Extend the UART manager GUI/CLI with verified settings save/reboot; lock connection fields during operations. Fix stale offline recording flags blocking recovery.
 - Add native telemetry, settings/NVS fault-injection and hidden Tk GUI regressions. Both board builds pass; physical BLE, OSD, power-cycle and update acceptance remain pending.
 
-## 1.1.0 - Unreleased
+### Changes from the 1.1 development cycle included in 1.2.0
 
 - Add a runtime-selectable official Open GoPro BLE adapter: bonding, session setup, saved-target reconnection, keepalive, video start/stop and actual encoding/battery status. Connect it to BOOT, Betaflight and both board interfaces; hardware validation is pending.
 - Add GoPro protocol/bridge host tests, unified board builds and pairing instructions.

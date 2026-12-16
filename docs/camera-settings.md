@@ -1,6 +1,6 @@
 # Camera settings, OSD and Link Pause
 
-This guide covers RotorREC `1.2.0-dev`. The settings and recording controls have passed software tests. The [verification log](verification-status.md) and [recording test plan](recording-completion-plan.md) identify the checks that still require hardware.
+This guide covers RotorREC v1.2.0. The settings and recording controls have passed software tests. The [verification log](verification-status.md) and [recording test plan](recording-completion-plan.md) identify the checks that still require hardware.
 
 ## Save settings
 
@@ -119,7 +119,7 @@ Choose **Resume camera link** or, outside maintenance, hold BOOT for at least 1.
 
 ## Update and hardware checks
 
-Single-slot 1.0 installations require a full USB installation on the ESP32. With the 1.1 dual-slot layout, use the [update ZIP for your board](passthrough.md). Record each camera model and firmware version, FC model and Betaflight version. Repeat these checks independently on C3 and C6.
+Single-slot 1.0 installations require a full USB installation on the ESP32. With the dual-slot layout from 1.1 or later, use the [update ZIP for your board](build-and-flash.md#release-packages). Record each camera model and firmware version, FC model and Betaflight version. Repeat these checks independently on C3 and C6.
 
 1. Verify passthrough, updates and rollback on the 1.1 layout before checking 1.2. Keep separate results for each camera.
 2. Check the original USER and two-line defaults during migration. Save all settings and read them back after a restart and a full power cycle. Compare C3 LED brightness at 5%, 25% and 100%.

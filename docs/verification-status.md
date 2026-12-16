@@ -1,6 +1,21 @@
 # RotorREC verification status
 
-Updated 2026-12-16. Firmware 1.2.0-dev remains under hardware validation.
+Updated 2026-12-16. [RotorREC 1.2.0](https://github.com/flosean/RotorREC/releases/tag/v1.2.0) is the current release. Hardware testing is incomplete.
+
+## 2026-12-16 RotorREC 1.2.0 release
+
+The release images were built from fresh build directories with ESP-IDF v5.5.5 and the published board defaults. Use the [package guide](build-and-flash.md#release-packages) to select the correct installation method. The hashes below identify the application binaries inside the packages. For downloaded ZIP files, use [SHA256SUMS.txt](https://github.com/flosean/RotorREC/releases/download/v1.2.0/SHA256SUMS.txt).
+
+| Board | Application size in bytes | Application SHA-256 |
+| --- | --- | --- |
+| C3-Zero | 1,556,624 | `8d7daa73cbf5c87fb336b6fbf222e6e3d7381366b23dc608f194e9d168c71d76` |
+| C6-LCD-1.47 | 2,025,808 | `094cc1b23bb8277a09b0420cb78041e343c3609328d2416df7ddc6bb2024d9c4` |
+
+- All 18 native test programs, 36 Python tests, one Tk test and 28 Node tests passed. The browser checks below used the same web assets embedded in the release.
+- Both package readers verified the board, version, image length, SHA-256 and ELF fingerprint. The USB application matched the update image byte for byte on each board.
+- Offline checks covered the bootloader, partition table, initial OTA data, flash ranges and the NVS gap. esptool 4.12.0 read both USB argument files without connecting to hardware.
+
+The release binaries have not been flashed or flight-tested. Earlier Action 2 results describe the specific development build below. Camera recording and playback, physical passthrough, OSD behavior, interrupted updates and rollback still need bench verification on the release builds.
 
 ## 2026-12-16 English documentation and configurator
 

@@ -1,6 +1,6 @@
 # DJI Osmo Nano
 
-**Experimental in RotorREC 1.2.0-dev.** The adapter has passed simulated BLE tests and firmware builds. Recording with a physical Nano still needs verification. Before flying, record a short clip on the bench, stop, let the camera finish saving and play the file back.
+**Nano support remains experimental in RotorREC v1.2.0.** The adapter has passed simulated BLE tests and firmware builds. Recording with a physical Nano still needs verification. Before flying, record a short clip on the bench, stop, let the camera finish saving and play the file back.
 
 ## Set up and pair
 

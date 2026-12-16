@@ -1,16 +1,16 @@
 # Betaflight passthrough: camera selection and firmware updates
 
-RotorREC 1.1 includes a local GUI and CLI. Connect the computer to the **flight controller USB**, select its port, and use the existing RotorREC UART wiring. The manager opens Betaflight serial passthrough; RotorREC receives settings and firmware directly on UART1. It does not enter the ESP ROM downloader or require BOOT/EN wiring.
+Connect the computer to the **flight controller (FC) USB port** and select that port in the manager. Betaflight serial passthrough sends settings and firmware to RotorREC over its existing UART1 wiring. The manager works without BOOT or EN wiring and leaves the ESP ROM downloader unused.
 
-The 1.2 development firmware adds saved USER/OSD/LED/battery settings and Link Pause through the same manager. See [camera settings](camera-settings.md) for commands, restart verification and acceptance. No additional USB migration is needed when the 1.1 dual-slot layout is already installed.
+RotorREC v1.2.0 supports saved USER assignments, recording modes, delayed stops, OSD templates, C3 LED brightness, battery and telemetry warnings, Link Pause and reset operations. See [camera settings](camera-settings.md) for commands and restart checks. If you already have the dual-slot layout from 1.1 or later, go straight to [update packages](#update-packages).
 
-The current development work also adds recording modes/delay, telemetry warnings, OSD templates and reset operations. Phone Wi-Fi maintenance uses the same receiver and update package but does not run the camera or FC tasks; its entry/exit and reset verification limits are documented in the [configurator guide](../tools/web-configurator/README.md). The Python tool remains a wired manager.
+The Python manager offers a wired GUI and CLI. [Wi-Fi maintenance](../tools/web-configurator/README.md#use-wi-fi-on-a-phone) uses the same update package. Camera and FC control are suspended in Wi-Fi mode.
 
 The board builds and automated tests pass. The [verification log](verification-status.md) tracks the remaining physical tests for FC passthrough, camera switching, power loss and rollback.
 
 ## First installation / migration from 1.0
 
-Every existing single-app installation needs **one USB-C installation on the ESP board**. Build and flash the complete 1.1 layout:
+For a blank board or a single-slot installation, use the [USB release package](build-and-flash.md#release-packages) for your board and follow its `INSTALL.md` with the ESP32 connected directly over USB. To build from source instead, run the following commands in an ESP-IDF PowerShell terminal.
 
 ```powershell
 .\tools\passthrough.ps1 -Board c3
@@ -80,7 +80,9 @@ python tools/rotorrec_manager.py --port COM7 --direct pair
 
 ## Update packages
 
-Build the matching board image and create its package:
+For an existing dual-slot installation, download the [v1.2.0 update ZIP for your board](build-and-flash.md#release-packages). Keep the ZIP intact and select it in the manager. The full USB installation package cannot be used for this step.
+
+If you built the firmware locally, use `pack` to create an update ZIP. The second command sends it through the FC on COM7, UART2. Substitute your port and UART or use `--direct` if the FC is already in passthrough.
 
 ```sh
 python tools/rotorrec_manager.py pack build-passthrough-c3/rotorrec_esp32c3.bin build-passthrough-c3/rotorrec-c3-update.zip
@@ -103,7 +105,14 @@ Wire layout, little endian: `RREC` magic (4), version `1` (1), command (1), nonz
 
 BEGIN is `<size:u32, layout:u32, board:char[32], version:char[32], sha256:byte[32]>`. DATA is `<offset:u32, bytes>`, maximum 1024 data bytes. Strings are NUL-padded. Camera IDs are 1=R SDK, 2=Action 2, 3=GoPro and 4=Osmo Nano. The first DATA chunk must contain the full image/app descriptor (at least 288 bytes). Bootloader and partition-table changes require USB installation and a new layout version.
 
-Development extensions: command 12 returns bounded telemetry JSON with null for unavailable values; 13 reads current/saved OSD templates (257 bytes each); 14 saves one template block; 15 reads Wi-Fi credentials; 16 enters Wi-Fi on restart; 17 exits Wi-Fi; 18 schedules a reset (one-byte scope: 1 all pairings, 2 factory). RESET persists a job before replying; INFO reports `reset_pending`. The job is applied before loading settings/starting BLE on the next boot, and is cleared only after all storage commits succeed. RESET itself does not reboot; clients read the pending job then issue REBOOT and verify completion. Factory reset over Wi-Fi removes the credentials, so that connection cannot verify the resulting boot.
+| Command | Operation in v1.2.0 |
+| --- | --- |
+| 12 | Read telemetry JSON. Unavailable values are `null`. |
+| 13, 14 | Read active and saved OSD templates (257 bytes each), or save one template block. |
+| 15, 16, 17 | Read Wi-Fi credentials, enter Wi-Fi on restart or exit Wi-Fi, respectively. |
+| 18 | Schedule a reset. The one-byte scope is 1 for all pairings or 2 for factory reset. |
+
+RESET saves the job before replying. Clients read `reset_pending` in INFO, issue REBOOT and verify completion. On startup, the module applies the reset before loading settings or starting BLE. It clears the job only after all storage commits succeed. A factory reset removes Wi-Fi credentials, so reconnect over USB to verify the result.
 
 ```powershell
 .\tools\test-management.ps1
@@ -113,4 +122,4 @@ Development extensions: command 12 returns bounded telemetry JSON with null for 
 
 Management tests compile the **actual receiver/state machine** against Windows NVS/OTA fault-injection stubs; native SHA-256 checks use Windows BCrypt. They cover corrupted/random framing, exact replays, settings persistence/failure, concurrent-client rejection, incorrect offset/board/size, hash/write/image-validation/boot-selection failures, cancellation and session expiry. Python tests exercise actual host framing, packages, lost-ACK retransmission, update/reboot verification, cancellation and UART selection. The stubs do not simulate physical Flash/bootloader behavior or BLE.
 
-Before release, record FC model/BF version and camera model/firmware, then complete on **both boards**: initial USB migration preserving profiles; passthrough identification; all camera switches and pairing; USER/OSD regression after FC power-cycle; update twice (both slots); unplug during transfer; cut power during boot selection/first boot; deliberately crashing pending image rollback; GUI reconnect/cancel; actual free heap and 20 recording cycles. No hardware has been flashed by this implementation task.
+**Hardware checks remain open on both boards.** Record the FC model, Betaflight version, camera model and firmware. Verify USB migration with saved profiles, passthrough detection, camera selection and pairing, and USER and OSD operation after restarting the FC. Test both update slots, GUI reconnection and cancellation. On a recovery bench, check interrupted transfers, power loss during boot selection and first boot, and rollback from a crashing pending image. Measure free heap and complete 20 recording cycles. See the [hardware checklist](user-journey.md#7-hardware-acceptance-checklist).
