@@ -118,6 +118,36 @@ int main(void)
     camera_telemetry_apply(&m, 1080, &settings, &s);
     bf_camera_osd_configured(&s, &settings, &osd, lines);
     assert(!s.warnings && !strcmp(lines[3], "INT 4096MB"));
+    s.protocol = CAMERA_PROTOCOL_DJI_ACTION2;
+    s.snapshot = (camera_snapshot_t){.valid = true, .parameters_valid = true, .parameters = "4K60 4:3",
+        .remain_capacity_valid = true, .remain_capacity = 12000, .total_capacity_valid = true, .total_capacity = 64000,
+        .battery_mv_valid = true, .battery_mv = 4123, .battery_temp_valid = true, .battery_temp_c10 = -5,
+        .battery_ma_valid = true, .battery_ma = -615};
+    bf_camera_osd_configured(&s, &settings, &osd, lines);
+    assert(!strcmp(lines[2], "4K60 4:3") && !strcmp(lines[3], "MEM 12000MB"));
+    layout = (rr_osd_layout_t){.version = 1, .rows = {"{format}", "{voltage} {bat_temp}", "{current} {total}", "{space}"}};
+    assert(rr_osd_layout_valid(&layout));
+    bf_camera_osd_layout(&s, &settings, &osd, &layout, lines);
+    assert(!strcmp(lines[0], "4K60 4:3") && !strcmp(lines[1], "4.12V -0.5C"));
+    assert(!strcmp(lines[2], "-615mA 64000MB") && !strcmp(lines[3], "MEM 12000MB"));
+    s.snapshot.starting = true;
+    bf_camera_osd_layout(&s, &settings, &osd, &layout, lines);
+    assert(!strcmp(lines[0], "REC STARTING")); /* Cannot be hidden by a custom first row. */
+    s.phase = CAMERA_PHASE_RECONNECTING;
+    bf_camera_osd_layout(&s, &settings, &osd, &layout, lines);
+    assert(!strcmp(lines[0], "FORMAT --") && !strcmp(lines[1], "-- --"));
+    assert(!strcmp(lines[2], "-- --") && !strcmp(lines[3], "MEM --"));
+    s.phase = CAMERA_PHASE_READY; s.recording_valid = true;
+    s.snapshot = (camera_snapshot_t){.mode_valid = true, .photo_mode = true, .mode = "PHOTO"};
+    camera_telemetry_apply(&m, 1090, &settings, &s);
+    assert(s.warnings == CAMERA_WARN_MODE && !camera_can_request_recording(&s));
+    settings.action2_auto_video = true;
+    camera_telemetry_apply(&m, 1100, &settings, &s);
+    assert(!s.warnings && camera_can_request_recording(&s));
+    s.snapshot.storage_valid = true; s.snapshot.storage = 1;
+    camera_telemetry_apply(&m, 1110, &settings, &s);
+    bf_camera_osd_layout(&s, &settings, &osd, &layout, lines);
+    assert(!camera_can_request_recording(&s) && !strcmp(lines[0], "!STORAGE FULL"));
     puts("Telemetry and OSD: timer, freshness, rollover, warning priority, templates, truncation and invalid input passed.");
     return 0;
 }

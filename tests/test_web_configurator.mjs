@@ -53,7 +53,7 @@ test('Python wire golden fixtures, fragmented/corrupt frames and noise', () => {
   assert.throws(() => encode(1, 2, 3, new Uint8Array(1041)));
 });
 test('settings roundtrip, old ownership retained, corrupt values rejected', () => {
-  const defaults = { gopro_auto_wake: true, hilight_user: 0, user_mode_id: 40, osd_lines: 2, led_percent: 5, low_battery_percent: 0, link_paused: false, owns_extra_lines: false };
+  const defaults = { action2_auto_video: false, gopro_auto_wake: true, hilight_user: 0, user_mode_id: 40, osd_lines: 2, led_percent: 5, low_battery_percent: 0, link_paused: false, owns_extra_lines: false };
   assert.equal(encodeSettings({ ...defaults, hilight_user: 2 }), 0x01200050);
   assert.equal(decodeSettings(0x01200050).hilight_user, 2);
   assert.equal(decodeSettings(0x01a00050).gopro_auto_wake, false);
@@ -64,7 +64,27 @@ test('settings roundtrip, old ownership retained, corrupt values rejected', () =
     const s = { ...defaults, user_mode_id: user, osd_lines: lines, led_percent: percent, low_battery_percent: 100, link_paused: true, owns_extra_lines: true };
     assert.deepEqual(decodeSettings(encodeSettings(s)), s);
   }
-  for (const raw of [0, -1, 2 ** 32, 0x01000000, 0x01000054, 0x01080050, true]) assert.throws(() => decodeSettings(raw));
+  for (const raw of [0, -1, 2 ** 32, 0x01000000, 0x01000054, 0x02080050, true]) assert.throws(() => decodeSettings(raw));
+});
+
+test('Action 2 auto video defaults off, requires capability, and retains adjacent settings', async () => {
+  const client = new Client({}), writes = [];
+  const info = { settings_raw: 0x01000050, saved_settings_raw: 0x01a40050, gopro_controls: 1 };
+  client.info = async () => info;
+  client.request = async (cmd, payload) => { assert.equal(cmd, CMD.SETTINGS); writes.push(dataView(payload).getUint32(0, true)); };
+  client.reboot = async expected => Object.assign(info, expected, {saved_settings_raw: expected.settings_raw});
+  assert.equal(decodeSettings(0x01000050).action2_auto_video, false);
+  assert.equal(encodeSettings({ ...decodeSettings(0x01000050), action2_auto_video: true }), 0x01080050);
+  for (const action2_auto_video of [true, false]) await assert.rejects(client.setSettings({ action2_auto_video }), /Action 2/);
+  info.action2_controls = 1;
+  info.camera = 4;
+  await assert.rejects(client.setSettings({ action2_auto_video: true }), /Action 2/);
+  info.camera = 2;
+  await assert.rejects(client.setSettings({ action2_auto_video: 1 }), /Action 2/);
+  await client.setSettings({ action2_auto_video: true });
+  await client.setSettings({ led_percent: 6 });
+  await client.setSettings({ action2_auto_video: false });
+  assert.deepEqual(writes, [0x01ac0050, 0x01ac0060, 0x01a40060]);
 });
 
 test('OSD templates validate known tokens and require saved plus reboot readback', async () => {
@@ -77,6 +97,11 @@ test('OSD templates validate known tokens and require saved plus reboot readback
   client.request = async (command, payload) => { assert.equal(command, CMD.SET_OSD_LAYOUT); saved = decodeLayout(payload); };
   client.reboot = async () => ({osd_layout: saved});
   assert.deepEqual((await client.setLayout(rows)).osd_layout, rows);
+  const extended = ['{voltage} {bat_temp}', '{current}', '{space} {total}', '{mode}'];
+  await assert.rejects(client.setLayout(extended), /更新韌體/);
+  assert.deepEqual(saved, rows);
+  client.info = async () => ({osd_layout_version: 1, action2_controls: 1, saved_osd_layout: saved});
+  assert.deepEqual((await client.setLayout(extended)).osd_layout, extended);
   client.reboot = async () => ({osd_layout: ['', '', '', '']});
   await assert.rejects(client.setLayout(rows), /重啟讀回不符/);
 });

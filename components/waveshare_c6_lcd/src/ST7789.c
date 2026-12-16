@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Waveshare
+ * SPDX-License-Identifier: Apache-2.0
+ * Modified by RotorREC. Initialize SPI2 before attaching the LCD panel.
+ */
 #include "ST7789.h"
 
 static const char *TAG_LCD = "WS_LCD";

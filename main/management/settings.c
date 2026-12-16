@@ -26,14 +26,14 @@ uint32_t rr_settings_encode(const rr_settings_t *s)
     return 0x01000000U | (uint32_t)(s->user_mode_id - 40) |
         (s->osd_lines == 4 ? 4U : 0U) | (s->link_paused ? 8U : 0U) |
         ((uint32_t)s->led_percent << 4) | ((uint32_t)s->low_battery_percent << 11) |
-        (s->owns_extra_lines ? (1U << 18) : 0U) | ((uint32_t)s->hilight_user << 20) |
+        (s->owns_extra_lines ? (1U << 18) : 0U) | (s->action2_auto_video ? (1U << 19) : 0U) |
+        ((uint32_t)s->hilight_user << 20) |
         (s->gopro_auto_wake ? 0 : 1U << 23);
 }
 
 bool rr_settings_decode(uint32_t raw, rr_settings_t *s)
 {
-    /* Version 1; reserved bits must be zero. Never reinterpret corrupt/future data. */
-    if (!s || (raw & 0xff080000U) != 0x01000000U) return false;
+    if (!s || (raw & 0xff000000U) != 0x01000000U) return false;
     rr_settings_t candidate = rr_settings_defaults((uint8_t)(40 + (raw & 3)));
     candidate.osd_lines = (raw & 4) ? 4 : 2;
     candidate.link_paused = (raw & 8) != 0;
@@ -42,6 +42,7 @@ bool rr_settings_decode(uint32_t raw, rr_settings_t *s)
     candidate.gopro_auto_wake = (raw & (1U << 23)) == 0;
     candidate.hilight_user = (uint8_t)((raw >> 20) & 7);
     candidate.owns_extra_lines = (raw & (1U << 18)) != 0;
+    candidate.action2_auto_video = (raw & (1U << 19)) != 0;
     if (!rr_settings_valid(&candidate)) return false;
     *s = candidate;
     return true;
@@ -72,7 +73,7 @@ bool rr_control_decode(uint32_t raw, rr_settings_t *s)
 
 static const char *const rr_osd_tokens[] = {
     "{state}", "{battery}", "{elapsed}", "{remaining}", "{format}", "{space}", "{mode}",
-    "{preset}", "{tags}", "{eis}"
+    "{preset}", "{tags}", "{eis}", "{voltage}", "{bat_temp}", "{current}", "{total}"
 };
 
 _Static_assert(sizeof(rr_osd_tokens) / sizeof(rr_osd_tokens[0]) == RR_OSD_TOKEN_COUNT, "OSD token count");

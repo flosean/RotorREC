@@ -6,7 +6,7 @@ The 1.2 development firmware adds saved USER/OSD/LED/battery settings and Link P
 
 The current development work also adds recording modes/delay, telemetry warnings, OSD templates and reset operations. Phone Wi-Fi maintenance uses the same receiver and update package but does not run the camera or FC tasks; its entry/exit and reset verification limits are documented in the [configurator guide](../tools/web-configurator/README.md). The Python tool remains a wired manager.
 
-**Status: both board builds and automated tests pass. Real FC passthrough, radio/camera switching, GUI interaction and physical power-cut/rollback tests are still pending. Previous UART/OSD hardware results do not validate this new update path.**
+The board builds and automated tests pass. The [verification log](verification-status.md) tracks the remaining physical tests for FC passthrough, camera switching, power loss and rollback.
 
 ## First installation / migration from 1.0
 

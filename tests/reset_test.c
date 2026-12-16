@@ -44,6 +44,7 @@ static void seed(void) {
     disk[7][key_index("target")] = 0x01020304050607ULL;
     disk[7][key_index("id")] = 4321;
     rr_settings_t settings = rr_settings_defaults(42);
+    settings.action2_auto_video = true;
     settings.record_mode = RR_RECORD_COMBI; settings.stop_delay_seconds = 30;
     original_settings = rr_settings_encode(&settings) | ((uint64_t)rr_control_encode(&settings) << 32);
     disk[5][1] = original_settings; disk[5][3] = 999;
@@ -84,7 +85,7 @@ int main(void) {
     seed(); disk[5][2] = (uint32_t)original_settings; disk[5][1] = 0;
     assert(rr_reset_request(1) == ESP_OK && rr_reset_apply(40) == ESP_OK);
     rr_settings_t migrated; assert(rr_settings_decode((uint32_t)disk[5][1], &migrated));
-    assert(migrated.user_mode_id == 42 && migrated.link_paused);
+    assert(migrated.user_mode_id == 42 && migrated.link_paused && migrated.action2_auto_video);
     seed(); disk[5][1] = 42;
     assert(rr_reset_request(1) == ESP_OK && rr_reset_apply(40) == ESP_ERR_INVALID_STATE && disk[0][0] == 1);
     assert(rr_reset_request(2) == ESP_OK && rr_reset_apply(40) == ESP_OK); check_result(2);

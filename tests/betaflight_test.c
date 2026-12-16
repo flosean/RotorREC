@@ -244,10 +244,13 @@ static bool settings_tests(void)
     CHECK(rr_settings_encode(&original) == 0x01000050U);
     CHECK(!rr_settings_decode(0, &decoded));
     CHECK(!rr_settings_decode(0x02000050U, &decoded));
-    CHECK(!rr_settings_decode(0x01000050U | (1U << 19), &decoded));
+    CHECK(!rr_settings_decode(0x01000050U | (7U << 20), &decoded)); // Invalid HiLight USER.
     CHECK(!rr_settings_decode(0x01000000U, &decoded)); // Cannot turn LED off.
     CHECK(!rr_settings_decode(0x01000054U, &decoded)); // Four lines require ownership.
     CHECK(rr_settings_encode(&decoded) == rr_settings_encode(&original));
+    CHECK(!original.action2_auto_video);
+    CHECK(rr_settings_decode(0x01080050U, &decoded) && decoded.action2_auto_video);
+    CHECK(rr_settings_encode(&decoded) == 0x01080050U);
     const uint8_t brightness[] = {1, 5, 25, 100};
     const uint8_t thresholds[] = {0, 1, 20, 99, 100};
     for (unsigned user = 40; user <= 43; ++user)

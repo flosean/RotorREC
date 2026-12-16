@@ -2,6 +2,17 @@
 
 Updated 2026-12-12. Firmware 1.2.0-dev remains under hardware validation.
 
+## 2026-12-12 Action 2 telemetry and recording guards
+
+The C6-LCD-1.47 received the [Action 2 update](action2.md) over USB. Only the active application at `0x20000` was written. Flash verification passed. The final C6 image SHA-256 is `7d8aad1cdf93fe08e7504c037ba3e65c942fab0eb760eb18a4dc397b2b37be3a`.
+
+- The saved pairing was accepted on both restarts. On the final boot the controller reported a restored session after 5.05 s and all new standby fields by 6.96 s.
+- The camera reported idle (`02/70 = 01`), video, 4K60 4:3 (format bytes `41 06`), 18,445 MB free of 22,817 MB and 1,222 seconds remaining. The same values were visible just before and after the final flash.
+- A sample 23 s after the final boot showed 82%, 4,093 mV and 45.5 °C at the battery. Current stayed at zero despite a falling percentage. Treat the current field as experimental. These are camera reports without independent calibration.
+- No shutter or mode change was requested on the connected camera. The latest recording cycle, saved clip playback, photo-to-video switch, deliberate link loss, LCD appearance and in-goggle OSD still need physical tests. UART1 had no MSP session during this run.
+
+All 18 native test programs passed, including simulated DUML replies, readback timeouts, failed writes, start confirmation and STOP. The 36 Python tests, one hidden Tk test, 28 Node tests and Chrome simulations (38 Web Serial, 36 Wi-Fi, nine Betaflight) passed. ESP-IDF 5.5.5 built C3-Zero and C6 images of 1,554,448 and 2,023,632 bytes respectively. Python and web readers verified both OTA packages. The C3-Zero was not flashed.
+
 ## 2026-12-12 Software cleanup
 
 The [architecture overview](architecture.md) describes the four camera adapters and shared recording, OSD and management paths. The source count fell from 15,074 to 10,981 lines across C, headers, Python, PowerShell, MJS, HTML and CSS in `main`, `components` and `tools`, including comments. The baseline is the working tree with Nano and two-byte GoPro support immediately before cleanup. Tests and documentation are excluded.
@@ -14,27 +25,26 @@ ESP-IDF 5.5.5 application image sizes in bytes, measured before ZIP compression
 
 | Board | Before cleanup | After cleanup | Reduction |
 | --- | ---: | ---: | ---: |
-| C3 Mini R4 | 1,581,056 | 1,543,456 | 37,600 |
 | C3-Zero | 1,584,992 | 1,547,360 | 37,632 |
 | C6-LCD-1.47 | 2,053,824 | 2,016,464 | 37,360 |
 
-Python and web package readers verified all three OTA packages. No board was flashed. The bench checks still include pairing and reconnect after subscription failures, playable recordings on each adapter, physical LED/LCD and FC OSD behavior, and OTA rollback after power loss.
+Python and web package readers verified both OTA packages. No board was flashed. The bench checks still include pairing and reconnect after subscription failures, playable recordings on each adapter, physical LED/LCD and FC OSD behavior, and OTA rollback after power loss.
 
 ## 2026-12-12 Open GoPro two-byte ID support
 
 The [GoPro adapter](gopro.md#automatic-id-width-selection) passed the protocol suite for capability parsing, both query widths, flatmode guards, high IDs, format decoding and keepalive acknowledgements. A local test harness exercised the session functions with 37 simulated GATT scenarios and checked 245 writes. It covered reconnects, missing and malformed replies, failed writes, compact status fallback and explicit keepalive rejection. The four native test scripts and 30 Python manager tests passed.
 
-ESP-IDF 5.5.5 built Mini R4, C3-Zero and C6. Python and Web Configurator package readers verified each OTA archive. No device was flashed. Mission hardware still needs pairing, flatmode and preset-group captures, keepalive acknowledgement checks, reconnects and recorded-file verification. The [GoPro bench checklist](gopro.md#verification) also covers regression on a one-byte camera.
+ESP-IDF 5.5.5 built C3-Zero and C6. Python and Web Configurator package readers verified each OTA archive. No device was flashed. Mission hardware still needs pairing, flatmode and preset-group captures, keepalive acknowledgement checks, reconnects and recorded-file verification. The [GoPro bench checklist](gopro.md#verification) also covers regression on a one-byte camera.
 
 ## 2026-12-12 Osmo Nano experimental adapter
 
-The [Nano bench checklist](osmo-nano.md) remains open. Host tests use simulated BLE, storage and time. They cover advertisement layouts, approval and rejection, profile reuse, reconnection during REC, fragment assembly, metadata, delayed confirmation, storage-full and mode guards. The four native suites passed, along with 30 manager tests, the Tk regression, 26 Node tests and simulated Serial and Wi-Fi setup. Python and browser package readers verified the three ESP-IDF 5.5.5 OTA archives. No physical device was flashed or tested.
+The [Nano bench checklist](osmo-nano.md) remains open. Host tests use simulated BLE, storage and time. They cover advertisement layouts, approval and rejection, profile reuse, reconnection during REC, fragment assembly, metadata, delayed confirmation, storage-full and mode guards. The four native suites passed, along with 30 manager tests, the Tk regression, 26 Node tests and simulated Serial and Wi-Fi setup. Python and browser package readers verified the ESP-IDF 5.5.5 OTA archives. No physical device was flashed or tested.
 
 ## 2026-12-12 GoPro and DJI software checks
 
-The [camera comparison and bench checklist](camlink-comparison-2026-12-12.md) covers the new controls and telemetry. The four native test scripts passed, including 12,686 Betaflight checks. The Python manager passed 27 tests plus its separate Tk regression. Node passed 25 tests. Headless Chrome passed the simulated Web Serial and Wi-Fi configurator flows.
+The four native test scripts passed, including 12,686 Betaflight checks. The Python manager passed 27 tests plus its separate Tk regression. Node passed 25 tests. Headless Chrome passed the simulated Web Serial and Wi-Fi configurator flows.
 
-ESP-IDF builds for Mini R4, C3-Zero and C6 passed. Both the Python and browser package readers verified the board-specific OTA archives. These checks do not exercise BLE hardware, confirm markers in a saved video, or test physical wake and reconnect. No device was flashed.
+ESP-IDF builds for C3-Zero and C6 passed. Both the Python and browser package readers verified the board-specific OTA archives. These checks do not exercise BLE hardware, confirm markers in a saved video, or test physical wake and reconnect. No device was flashed.
 
 ## 2026-10-25 recording and setup software completion
 
@@ -106,13 +116,13 @@ The earlier Action 2 hardware results below remain valid historical evidence, re
 - GoPro protocol/API-version/status/advertisement/Betaflight tests pass. Optional identification-timeout handling and the full application reconnect worker are code/build checked, not simulated end-to-end; BLE compatibility still requires hardware.
 - Betaflight passes 11,956 checks; management fault injection and 15 Python manager tests pass.
 - ESP-IDF v5.5.5 final builds pass: C3 application 903,312 bytes; C6 application 1,290,240 bytes. No hardware was flashed and no new update ZIP was generated; older local ZIPs do not contain these changes.
-- Nano source/command research is complete for this iteration, but no Nano runtime adapter is enabled. Neither the official support table nor the release notes checked provide current public confirmation of Nano R SDK support. Source dates, community alternatives and uncertainty are recorded in [protocol research](camera-protocol-research.md).
+- Nano source/command research is complete for this iteration, but no Nano runtime adapter is enabled. Neither the official support table nor the release notes checked provide current public confirmation of Nano R SDK support. For the later DUML implementation, see [Osmo Nano](osmo-nano.md).
 
 ## 1.2 development software verification
 
 On 2026-10-02:
 
-- Implemented first-batch CamLink-inspired settings, two/four-line OSD, per-field DJI telemetry validity, optional low-battery warning and persistent Link Pause. Usage and physical acceptance are in [camera settings](camera-settings.md).
+- Implemented saved camera settings, two/four-line OSD, per-field DJI telemetry validity, optional low-battery warning and persistent Link Pause. Usage and physical acceptance are in [camera settings](camera-settings.md).
 - ESP-IDF v5.5.5 builds pass for both unified board images. C3 app: 903,616 / 2,031,616-byte slot (56% free); C6 app: 1,290,528 / 4,128,768-byte slot (69% free). These are image/partition figures, not runtime heap measurements.
 - Betaflight host suite passes 11,956 checks, including wire formatting, four-line boundaries, unknown/zero/stale fields, warning hysteresis and maximum thresholds, settings validation, paused OSD and LED brightness. This count includes loops and is not a count of independent scenarios.
 - Actual DJI R SDK adapter callbacks pass native tests for video/photo/unknown modes, seconds/MB conversion, parameter validity, malformed/maximum-length extension fields, stale/disconnected data, command invalidation, UINT32_MAX sentinels and tick wrap. Transport, clock and locks are substituted; no BLE radio is exercised.
@@ -127,7 +137,7 @@ Review covered the uncommitted implementation against baseline `83c3bf1`, reposi
 
 ### Spec
 
-Review used the first-batch scope in [CamLink evaluation](camlink-evaluation.md). One confirmed issue: stale recording/saving flags after a complete disconnect could block Link Pause/reboot. The busy gate now requires a live connection for those flags, still rejects pending commands and live unknown/recording/saving states, and passes offline-recovery regression. No remaining confirmed spec defects were found. Optional Wi-Fi/ARM/new-model features remain deferred.
+Stale recording/saving flags after a complete disconnect could block Link Pause/reboot. The busy gate now requires a live connection for those flags, still rejects pending commands and live unknown/recording/saving states, and passes offline-recovery regression. No remaining confirmed spec defects were found. Optional Wi-Fi/ARM/new-model features remain deferred.
 
 Review totals: Standards 1 finding resolved, worst was the GUI connection race; Spec 1 finding resolved, worst was blocked offline recovery. New features still require both-board BLE/OSD/power-cycle/update acceptance; the earlier owner's UART/OSD confirmation does not establish 1.2 validation.
 

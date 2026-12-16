@@ -1,6 +1,8 @@
 # DJI camera SDK component
 
-Source: DJI Osmo GPS Controller Demo, imported on 2026-08-24. Original license notices are preserved in `LICENSE`.
+RotorREC imported a subset of the DJI Osmo GPS Controller Demo on 2026-08-24. The [original notice](LICENSE) retains the MIT text and DJI EULA references. See [third-party notices](../../THIRD_PARTY_NOTICES.md#dji-osmo-gps-controller-demo) for scope.
+
+Compared with [DJI revision 92fe23e5](https://github.com/dji-sdk/Osmo-GPS-Controller-Demo/tree/92fe23e5a749f189593f980a26a105c3bb66aa1c), the four CRC files under `utils/crc` and the license text match. The other twelve imported C and header files have local changes. RotorREC added `ble/nano_scan.h` for Nano discovery.
 
 RotorREC builds the parts used by its three DJI adapters.
 

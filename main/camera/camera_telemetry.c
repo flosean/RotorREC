@@ -19,7 +19,8 @@ void camera_telemetry_apply(camera_telemetry_t *m, uint32_t now,
             }
             m->observed = true; m->was_recording = s->recording; m->last_fresh_ms = now;
         }
-        s->snapshot.valid = fresh || (ready && s->battery_valid);
+        s->snapshot.valid = ready && (fresh || s->battery_valid || s->snapshot.mode_valid ||
+            s->snapshot.starting || s->snapshot.remain_capacity_valid);
         s->snapshot.recording = s->recording;
         s->snapshot.recording_valid = fresh;
         s->snapshot.record_time_valid = fresh && m->timing;
@@ -32,14 +33,17 @@ void camera_telemetry_apply(camera_telemetry_t *m, uint32_t now,
     if (telemetry) {
         if (v->storage_valid) {
             if (v->storage == 1) s->warnings |= s->protocol == CAMERA_PROTOCOL_DJI_NANO
-                ? CAMERA_WARN_INT_FULL : CAMERA_WARN_SD_FULL;
+                ? CAMERA_WARN_INT_FULL : s->protocol == CAMERA_PROTOCOL_DJI_ACTION2
+                ? CAMERA_WARN_STORAGE_FULL : CAMERA_WARN_SD_FULL;
             if (v->storage == 2) s->warnings |= CAMERA_WARN_SD_MISSING;
             if (v->storage == 3) s->warnings |= CAMERA_WARN_SD_ERROR;
         }
         if (v->write_speed_valid && v->write_speed_error) s->warnings |= CAMERA_WARN_SD_SLOW;
         if (v->sleeping) s->warnings |= CAMERA_WARN_SLEEP;
         if (v->pre_recording) s->warnings |= CAMERA_WARN_PRE_RECORD;
-        if (v->mode_valid && !v->video_mode) s->warnings |= CAMERA_WARN_MODE;
+        bool can_switch = s->protocol == CAMERA_PROTOCOL_DJI_ACTION2 && settings->action2_auto_video &&
+            v->photo_mode && !s->recording && !s->saving;
+        if (v->mode_valid && !v->video_mode && !can_switch) s->warnings |= CAMERA_WARN_MODE;
         /* Blocking heat must remain visible even with heads-up warnings disabled. */
         if (v->temperature_valid && (v->temperature >= 2 || (settings->heads_up_warnings && v->temperature)))
             s->warnings |= CAMERA_WARN_HOT;

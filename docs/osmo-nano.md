@@ -34,6 +34,6 @@ RotorREC 1.2.0-dev 新增 **DJI Osmo Nano（實驗性）**。目前的驗證範�
 
 本版透過 BLE 使用獨立的 [Nano 控制流程](../main/camera/dji/dji_nano.c)，沿用 [DUML 封包與 CRC](../main/camera/dji/dji_duml.c)。[DJI R SDK 公開表](https://github.com/dji-sdk/Osmo-GPS-Controller-Demo/blob/main/docs/protocol_data_segment.md)目前未列 Nano 為支援機型。
 
-- [Nano 廣播辨識](https://github.com/Gnzlt/GarminOsmoNano/blob/main/source/duml/Nano.mc#L186-L209)涵蓋傳統型號 0x0019 的清醒狀態，以及產品碼 222。後者沒有已確認的電源狀態，仍須通過配對並取得有效影片狀態。
-- [Osmosis 協定表](https://github.com/KonradIT/osmosis/blob/main/MEDIA_PROTOCOL.md)記錄 FFF4／FFF5 雙訂閱、FFF4 啟用寫入、配對、心跳、狀態及電池。另參考 [Garmin 的 BLE 實作](https://github.com/Gnzlt/GarminOsmoNano/blob/main/source/ble/BleLink.mc#L602-L608)分離 FFF4 收包與 FFF5 寫入。
+- [Nano 廣播辨識](https://github.com/Gnzlt/GarminOsmoNano/blob/8369691f558020d236f7d6cd0ffa7a91612362bc/source/duml/Nano.mc#L186-L209)涵蓋傳統型號 0x0019 的清醒狀態，以及產品碼 222。後者沒有已確認的電源狀態，仍須通過配對並取得有效影片狀態。
+- [Osmosis 協定表](https://github.com/KonradIT/osmosis/blob/main/MEDIA_PROTOCOL.md)記錄 FFF4／FFF5 雙訂閱、FFF4 啟用寫入、配對、心跳、狀態及電池。另參考 [Garmin 的 BLE 實作](https://github.com/Gnzlt/GarminOsmoNano/blob/8369691f558020d236f7d6cd0ffa7a91612362bc/source/ble/BleLink.mc#L602-L608)分離 FFF4 收包與 FFF5 寫入。
 - [Nano 錄影實測](https://github.com/KonradIT/DJI-ESP32-Remote/blob/side-by-side/logic/command_logic.c#L182-L208)使用 `02/02` 明確起停。[即時模式資料](https://github.com/dstrat28/action-multicam-remote/blob/main/ActionCamRemote/Bluetooth/DJINanoProtocol.swift)和 [Osmosis 狀態表](https://github.com/KonradIT/osmosis/blob/main/MEDIA_PROTOCOL.md#18-camera-status)支持用 `02/80` 的工作類別及拍攝模式交叉確認。此版採低 16 位秒數，對未確認的短格式不推測錄影狀態。

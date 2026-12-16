@@ -2,6 +2,10 @@
 
 ## 1.2.0-dev - Unreleased
 
+- Add [Action 2 standby telemetry](docs/action2.md), video format, battery readings and an opt-in switch from photo standby to video. Require video and idle confirmation after switching.
+- Add an experimental [Osmo Nano adapter](docs/osmo-nano.md) and [GoPro capability-based ID width selection](docs/gopro.md#automatic-id-width-selection), HiLight tags and auto-wake settings.
+- Document [third-party code, test data and firmware notices](THIRD_PARTY_NOTICES.md).
+
 - Add a Chrome/Edge Web Serial configurator for Betaflight passthrough, camera selection/pairing, saved settings and validated local firmware ZIP updates.
 - Handle fragmented Betaflight CLI prompts and recover a lost final update acknowledgement by verifying the booted image; retain explicit failure when the result cannot be confirmed.
 
@@ -14,7 +18,6 @@
 - Preserve the verified Action 2 payloads while extracting DUML framing and adding bounded split/concatenated notification handling with captured-byte regression checks.
 - Correct R SDK remembered pairing and approval handling, gate recording by video mode/status, wait for actual-state confirmation and restore full sessions outside BLE callbacks after link loss.
 - Align GoPro API 2.0 validation and optional client-identification timeout behavior with the official SDK; retain strict shutter acknowledgement/status confirmation.
-- Add dated official/community protocol research, including Nano source conflicts and the lack of confirmed public R SDK support. No Nano adapter is enabled by this change.
 
 - Add saved USER1-USER4 selection, two/four-line OSD, C3 LED brightness (1-100%) and optional low-battery warning with hysteresis. Defaults retain the existing two-line behavior.
 - Expose individually validated DJI R SDK recording duration, remaining video time, resolution/FPS and storage capacity. Photo/unknown modes, sentinel values and stale/disconnected data do not masquerade as valid video telemetry.
@@ -42,6 +45,6 @@ Initial source release under the RotorREC name.
 - LCD, BOOT button, C3 RGB indicator, and USB status logs.
 - Host tests, board defaults, and setup and architecture documentation.
 - Firmware version 1.0.0 from `version.txt`; application output named `rotorrec.bin`.
-- Exclude build caches, captures, historical snapshots, downloaded references, and unfinished PCB drafts.
+- Exclude build caches, captures, historical snapshots, and downloaded references.
 
 Remaining checks include Action 4 regression, repeated reconnection stress tests, and visual confirmation of the revised C3 LED colors. GoPro is not implemented. The project owner subsequently confirmed successful Betaflight UART and OSD hardware testing; see [verification status](docs/verification-status.md).

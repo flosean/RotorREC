@@ -1,6 +1,8 @@
 # Waveshare ESP32-C6-LCD-1.47 component
 
-Source: the minimal LCD/LVGL subset of the Waveshare `ESP32-C6-LCD-1.47-Test` demo, imported on 2026-08-24.
+RotorREC imported the LCD and LVGL files from the Waveshare `ESP32-C6-LCD-1.47-Test` demo archive on 2026-08-24. The [official example](https://github.com/waveshareteam/ESP32-C6-LCD-1.47/tree/a1240f1d5e93fe0fc04feba335bb1addbdf25efb/examples/esp-idf/ESP32-C6-LCD-1.47-Test/main) provides a later reference for checking the six driver files. `Vernon_ST7789T.h` matches that reference. The other five files carry local modification notices.
+
+See the [Waveshare notice](WAVESHARE-LICENSE.txt), the [Apache-2.0 text](LICENSE.Apache-2.0) and the [LVGL and font notices](../../THIRD_PARTY_NOTICES.md#dependencies-supplied-at-build-time).
 
 Local board fixes verified on hardware:
 

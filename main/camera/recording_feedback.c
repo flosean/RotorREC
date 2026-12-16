@@ -51,5 +51,7 @@ void recording_feedback_apply(recording_feedback_t *f, uint32_t now_ms,
     state->record_result = f->result;
     if (!fresh && (f->target_valid || (f->observed && f->was_recording)))
         state->record_result = CAMERA_RECORD_UNKNOWN;
+    if (state->phase == CAMERA_PHASE_READY && state->snapshot.starting)
+        state->record_result = CAMERA_RECORD_STARTING;
     if (state->phase == CAMERA_PHASE_LINK_PAUSED) state->record_result = CAMERA_RECORD_OK;
 }

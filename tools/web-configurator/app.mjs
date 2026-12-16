@@ -3,7 +3,7 @@ import { SerialTransport } from './serial.mjs';
 import { HttpTransport } from './http.mjs';
 
 const $ = id => document.getElementById(id);
-const NANO = 4;
+const ACTION2 = 2, NANO = 4;
 const phases = ['啟動中', '待機', '搜尋相機', '等待確認', '連接 Action 2', '請在相機確認配對', '等待相機狀態', '已連線', '重新連線中', '找不到相機', '不支援的服務', '配對遭拒', '狀態訂閱失敗', 'Link Pause'];
 let transport = null, client = null, current = null, pkg = null, busy = false, flashing = false, cancelRequested = false, poll = null;
 let lastPort = null, automaticDirect = false;
@@ -31,6 +31,11 @@ function renderControls() {
   $('save-camera').disabled = !selected || (selected === NANO && $('nano-option').disabled);
   $('settings-controls').disabled = readOnly || current?.settings_raw === undefined;
   $('record-controls').disabled = readOnly || current?.control_raw === undefined;
+  const action2 = current?.camera === ACTION2 && selected === ACTION2;
+  $('action2-option').hidden = !action2;
+  $('action2-auto-video').disabled = !action2 || current.action2_controls !== 1;
+  $('action2-update').hidden = !action2 || current.action2_controls === 1;
+  $('action2-tokens').hidden = current?.action2_controls !== 1;
   $('hilight-user').disabled = current?.gopro_controls !== 1;
   $('gopro-auto-wake').disabled = $('hilight-user').disabled || current?.camera === NANO;
   $('layout-controls').disabled = readOnly || current?.osd_layout_version !== 1;
@@ -41,7 +46,7 @@ function renderControls() {
   $('reset-controls').disabled = unavailable || current?.reset_capable !== 1;
   $('reset-device').disabled = unavailable || !$('reset-confirm').checked;
   $('pair').disabled = unavailable || !!current?.wifi_active || !!current?.reset_pending || selected !== current?.camera;
-  $('pair-hint').textContent = current?.wifi_active ? '請先保存相機並退出 Wi-Fi，再按住 BOOT 約 2 秒放開配對。Mini R4 請改用 JP1。' :
+  $('pair-hint').textContent = current?.wifi_active ? '請先保存相機並退出 Wi-Fi，再按住 BOOT 約 2 秒放開配對。' :
     current && selected !== current.camera ? '先保存相機並重啟，才能配對新選擇的相機。' : '';
   $('package').disabled = busy;
   $('flash').disabled = unavailable || !pkg;
@@ -52,13 +57,15 @@ function renderControls() {
 function showInfo(value, populate) {
   current = value;
   $('board').textContent = value.board.replace('rotorrec_', '').toUpperCase(); $('version').textContent = value.version;
-  const nano = value.camera === NANO;
+  const nano = value.camera === NANO, action2 = value.camera === ACTION2;
+  const telemetry = value.telemetry;
   $('phase').textContent = nano && value.phase === 4 ? '連接 Osmo Nano' : phases[value.phase] ?? '未知狀態';
   $('battery').textContent = value.battery_valid ? `${value.battery}%` : '未知';
   $('device-status').textContent = value.command_pending ? '等待相機命令完成' : value.saving ? '相機忙碌 / 存檔中' : !value.recording_valid ? '錄影狀態尚未確認' : value.recording ? '錄影中' : '相機待機';
-  const recordResults = ['', '等待相機確認開始錄影', '等待相機確認停止錄影', '開始錄影失敗，請檢查相機', '相機尚未停止錄影，請勿切斷電源', '錄影狀態未知，請檢查相機', '錄影已意外停止，請檢查相機'];
+  const recordResults = ['', '正在啟動錄影，等待相機確認', '等待相機確認停止錄影', '開始錄影失敗，請檢查相機', '相機尚未停止錄影，請勿切斷電源', '錄影狀態未知，請檢查相機', '錄影已意外停止，請檢查相機'];
   if (recordResults[value.record_result]) $('device-status').textContent = recordResults[value.record_result];
   else if (value.stop_delay_remaining) $('device-status').textContent = `預計 ${value.stop_delay_remaining} 秒後要求停錄，請等待相機確認`;
+  else if (telemetry?.starting) $('device-status').textContent = recordResults[1];
   const pairing = [3, 5].includes(value.phase) && value.camera !== 3;
   $('pair-code').hidden = !pairing; $('pair-code').textContent = pairing ? `配對碼 ${String(value.pairing_code ?? 0).padStart(4, '0')} · 請在相機螢幕確認` : '';
   const messages = [];
@@ -71,19 +78,24 @@ function showInfo(value, populate) {
   if (value.control_raw === undefined) messages.push('更新韌體後可設定 ARM、按鍵模式與停錄延遲。');
   else if (value.saved_control_raw !== value.control_raw) messages.push('錄影設定已保存，等待重啟生效。');
   $('pending').textContent = messages.join(' ');
-  const telemetry = value.telemetry;
   $('preflight-status').textContent = value.wifi_active ? 'Wi-Fi 地面維護中：相機與飛控控制已停用。完成後按「退出 Wi-Fi，恢復運行」，再實際確認錄影與 OSD。' :
-    `模組已讀取；相機${value.phase === 7 ? '已連接' : '尚未就緒'}，錄影狀態${value.recording_valid ? '已確認' : '未知'}。目前為維護模式，無法在此判定飛控遙控與 OSD 已恢復；完成後須實際檢查。`;
+    `模組已讀取；相機${value.phase === 7 ? '已連接' : '尚未就緒'}，錄影狀態${value.recording_valid && !telemetry?.starting ? '已確認' : '尚未確認'}。目前為維護模式，無法在此判定飛控遙控與 OSD 已恢復；完成後須實際檢查。`;
   const duration = seconds => seconds == null ? '未知' : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  const storage = nano ? '內部空間' : action2 ? '可用空間' : 'SD';
   $('camera-telemetry').textContent = telemetry ?
-    `錄影 ${telemetry.record_time_estimated ? '約 ' : ''}${duration(telemetry.record_time)} · 剩餘 ${duration(telemetry.remain_time)} · ${nano ? '內部空間' : 'SD'} ${telemetry.remain_capacity == null ? '未知' : telemetry.remain_capacity + ' MB'} · ${telemetry.parameters || '格式未知'}` :
+    `錄影 ${telemetry.record_time_estimated ? '約 ' : ''}${duration(telemetry.record_time)} · 剩餘 ${duration(telemetry.remain_time)} · ${storage} ${telemetry.remain_capacity == null ? '未知' : telemetry.remain_capacity + ' MB'} · ${telemetry.parameters || '格式未知'}` :
     '目前韌體未提供詳細遙測。相機未支援或資料過期的欄位會顯示未知。';
   if (telemetry) {
-    const details = [telemetry.mode, telemetry.eis, telemetry.preset != null && '預設 ' + telemetry.preset,
+    const details = [telemetry.mode, telemetry.eis,
+      telemetry.total_capacity != null && `總容量 ${telemetry.total_capacity} MB`,
+      telemetry.battery_mv != null && `電池電壓 ${telemetry.battery_mv} mV`,
+      telemetry.battery_temp_c10 != null && `電池溫度 ${(telemetry.battery_temp_c10 / 10).toFixed(1)} °C`,
+      telemetry.battery_ma != null && `電池電流（實驗）${telemetry.battery_ma} mA`,
+      telemetry.preset != null && '預設 ' + telemetry.preset,
       telemetry.hilights != null && 'HiLight ' + telemetry.hilights].filter(Boolean);
     if (details.length) $('camera-telemetry').textContent += ' · ' + details.join(' · ');
   }
-  const warnings = [[1, '沒有 SD 卡'], [2, 'SD 卡已滿'], [4, 'SD 卡格式錯誤'], [8, 'SD 卡寫入過慢'], [16, '請切換影片模式'], [32, '相機過熱'], [64, '相機過冷'], [128, '剩餘錄影時間偏低'], [256, '相機電量偏低'], [512, '請喚醒相機'], [1024, '僅預錄，尚未正式錄影'], [2048, '內部儲存空間已滿']];
+  const warnings = [[1, '沒有 SD 卡'], [2, 'SD 卡已滿'], [4, 'SD 卡格式錯誤'], [8, 'SD 卡寫入過慢'], [16, '請切換影片模式'], [32, '相機過熱'], [64, '相機過冷'], [128, '剩餘錄影時間偏低'], [256, '相機電量偏低'], [512, '請喚醒相機'], [1024, '僅預錄，尚未正式錄影'], [2048, '內部儲存空間已滿'], [4096, '儲存空間已滿']];
   $('camera-warnings').textContent = warnings.filter(([bit]) => telemetry?.warnings & bit).map(([, text]) => text).join('；');
   // A restart after saving one section must not discard drafts in the others.
   if (populate === 'all' || populate === 'layout')
@@ -92,6 +104,7 @@ function showInfo(value, populate) {
   if (populate === 'all' || populate === 'settings') {
     if (value.settings_raw !== undefined) {
       const settings = decodeSettings(value.saved_settings_raw ?? value.settings_raw);
+      $('action2-auto-video').checked = settings.action2_auto_video;
       $('gopro-auto-wake').checked = settings.gopro_auto_wake;
       $('hilight-user').value = settings.hilight_user;
       $('user').value = settings.user_mode_id; $('osd').value = settings.osd_lines;
@@ -146,9 +159,8 @@ $('connect').addEventListener('click', () => run(async () => {
 $('uart').addEventListener('input', () => { $('direct').checked = false; automaticDirect = false; });
 $('direct').addEventListener('change', () => { automaticDirect = false; });
 $('disconnect').addEventListener('click', () => run(async () => {
-  const exitAction = current?.board === 'rotorrec_c3_mini_r4' ? '短接 JP1 1.2 秒再放開' : '長按 BOOT 再放開';
   await closeConnection();
-  result(wifiPage ? `已中斷網頁連線。模組仍在 Wi-Fi 模式，可${exitAction}退出。` : '已斷線。請將飛控重新上電以結束 Passthrough。');
+  result(wifiPage ? '已中斷網頁連線。模組仍在 Wi-Fi 模式，可按住 BOOT 1.2 秒再放開退出。' : '已斷線。請將飛控重新上電以結束 Passthrough。');
 }));
 $('refresh').addEventListener('click', () => run(async () => { showInfo(await client.info(), 'all'); result('已讀取目前裝置狀態與設定。', 'success'); }));
 $('camera').addEventListener('change', renderControls);
@@ -166,6 +178,7 @@ $('save-settings').addEventListener('click', () => {
       auto_record: $('auto-record').checked, auto_stop: $('auto-stop').checked,
       low_remaining_seconds: $('low-remaining').valueAsNumber, heads_up_warnings: $('heads-up').checked });
   }
+  if (!$('action2-auto-video').disabled) changes.action2_auto_video = $('action2-auto-video').checked;
   if (current.gopro_controls === 1) {
     if (current.camera !== NANO) changes.gopro_auto_wake = $('gopro-auto-wake').checked;
     changes.hilight_user = Number($('hilight-user').value);
@@ -178,7 +191,7 @@ $('save-settings').addEventListener('click', () => {
   });
 });
 $('pair').addEventListener('click', () => run(async () => {
-  if (current?.wifi_active) throw new Error('請保存相機選擇後退出 Wi-Fi，再長按 BOOT 配對（Mini R4 短接 JP1 約 2 秒後放開）。');
+  if (current?.wifi_active) throw new Error('請保存相機選擇後退出 Wi-Fi，再按住 BOOT 約 2 秒放開配對。');
   await client.request(CMD.PAIR); result('配對中，請留意相機的配對確認畫面（最多等待 120 秒）。');
   const deadline = performance.now() + 120000;
   while (performance.now() < deadline) {

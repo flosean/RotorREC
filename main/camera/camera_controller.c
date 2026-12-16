@@ -61,7 +61,7 @@ static void set_recording_task(void *argument)
     if (state.phase != CAMERA_PHASE_READY || !state.recording_valid || state.saving) {
         s_last_command_result = -1;
     } else if (state.protocol == CAMERA_PROTOCOL_DJI_ACTION2) {
-        s_last_command_result = dji_action2_set_recording(recording);
+        s_last_command_result = dji_action2_set_recording(recording, management_settings()->action2_auto_video);
     } else if (state.protocol == CAMERA_PROTOCOL_DJI_RSDK) {
         s_last_command_result = dji_rs_sdk_set_recording(recording);
         if (s_last_command_result == -2 || s_last_command_result == -3)
@@ -462,7 +462,7 @@ static void get_raw_state(camera_controller_state_t *state)
         state->recording_valid = action2.recording_valid;
         state->saving = action2.saving;
         state->battery_valid = action2.battery_valid;
-        state->snapshot = (camera_snapshot_t) { .battery = action2.battery };
+        state->snapshot = action2.snapshot;
         state->command_pending |= action2.command_pending;
         state->rssi = action2.rssi;
         if (state->phase != CAMERA_PHASE_RECONNECTING) {

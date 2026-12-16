@@ -42,6 +42,16 @@ typedef struct {
     bool hilights_valid;
     bool sleeping;
     bool pre_recording;
+    bool starting; /* Action 2 02/70 transitional 0x41, before actual REC. */
+    bool photo_mode;
+    bool total_capacity_valid;
+    bool battery_mv_valid;
+    bool battery_temp_valid;
+    bool battery_ma_valid;
+    uint32_t total_capacity; /* MB on the active storage medium. */
+    uint16_t battery_mv;
+    int16_t battery_temp_c10; /* Battery sensor, independent of thermal warnings. */
+    int32_t battery_ma;
     uint32_t preset; /* GoPro preset ID or DJI custom mode (0 = general). */
     uint8_t hilights;
     char eis[5];
@@ -67,12 +77,13 @@ enum {
     CAMERA_WARN_SD_SLOW = 8, CAMERA_WARN_MODE = 16, CAMERA_WARN_HOT = 32,
     CAMERA_WARN_COLD = 64, CAMERA_WARN_LOW_TIME = 128, CAMERA_WARN_LOW_BATTERY = 256,
     CAMERA_WARN_SLEEP = 512, CAMERA_WARN_PRE_RECORD = 1024,
-    CAMERA_WARN_INT_FULL = 2048,
+    CAMERA_WARN_INT_FULL = 2048, CAMERA_WARN_STORAGE_FULL = 4096,
 };
 static inline const char *camera_warning_message(uint16_t warnings)
 {
     if (warnings & CAMERA_WARN_SD_MISSING) return "!NO SD CARD";
     if (warnings & CAMERA_WARN_SD_FULL) return "!SD FULL";
+    if (warnings & CAMERA_WARN_STORAGE_FULL) return "!STORAGE FULL";
     if (warnings & CAMERA_WARN_INT_FULL) return "!INT FULL";
     if (warnings & CAMERA_WARN_SD_ERROR) return "!SD ERROR";
     if (warnings & CAMERA_WARN_SD_SLOW) return "!SD TOO SLOW";
@@ -133,7 +144,9 @@ typedef struct {
 static inline bool camera_can_request_recording(const camera_controller_state_t *state)
 {
     return state->phase == CAMERA_PHASE_READY && state->recording_valid &&
-        !state->saving && !state->command_pending;
+        !state->saving && !state->command_pending &&
+        (state->protocol != CAMERA_PROTOCOL_DJI_ACTION2 || state->recording ||
+         !(state->warnings & (CAMERA_WARN_MODE | CAMERA_WARN_STORAGE_FULL)));
 }
 
 static inline const char *camera_alert(const camera_controller_state_t *state)

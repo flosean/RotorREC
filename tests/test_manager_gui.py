@@ -33,10 +33,12 @@ class ManagerGuiTests(unittest.TestCase):
             value = {"camera": 3, "settings_raw": m.encode_settings(dict(user_mode_id=42, osd_lines=4,
                 led_percent=25, low_battery_percent=20, link_paused=False, owns_extra_lines=True))}
             if len(calls) >= 3:
-                value.update(gopro_controls=1, nano_capable=1, control_raw=0x01400328, reset_capable=1, reset_pending=0,
+                value.update(gopro_controls=1, action2_controls=1, nano_capable=1, control_raw=0x01400328, reset_capable=1, reset_pending=0,
                     osd_layout_version=1, saved_osd_layout=['{state}', '', '', ''])
-            if args.action == "camera":
+            if args.action in ("camera", "settings"):
                 value["camera"] = m.CAMERAS[args.camera]
+            if getattr(args, "action2_auto_video", False):
+                value["settings_raw"] |= 1 << 19
             log(json.dumps(value))
 
         def widgets(parent):
@@ -55,6 +57,7 @@ class ManagerGuiTests(unittest.TestCase):
             all_widgets = list(widgets(root))
             combos = [w for w in all_widgets if isinstance(w, ttk.Combobox)]
             port, camera, user, osd, led, battery = combos[:6]
+            auto_wake, auto_video = combos[-2:]
             uart = next(w for w in all_widgets if isinstance(w, ttk.Entry) and not isinstance(w, ttk.Combobox))
             direct = next(w for w in all_widgets if isinstance(w, ttk.Checkbutton))
             buttons = {w.cget("text"): w for w in all_widgets if isinstance(w, ttk.Button)}
@@ -103,7 +106,8 @@ class ManagerGuiTests(unittest.TestCase):
             buttons["Read status"].invoke()
             pump_until(lambda: str(port.cget("state")) == "normal")
             self.assertEqual(len(calls), 3)
-            for control in combos[6:]: self.assertNotEqual(str(control.cget("state")), "disabled")
+            for control in combos[6:-1]: self.assertNotEqual(str(control.cget("state")), "disabled")
+            self.assertTrue(auto_video.instate(["disabled"]))
             combos[9].set("3601")
             buttons["Save settings & restart"].invoke()
             self.assertEqual(len(calls), 3)
@@ -116,6 +120,7 @@ class ManagerGuiTests(unittest.TestCase):
             buttons["Edit OSD"].invoke()
             popup = root.grab_current()
             self.assertIsInstance(popup, tk.Toplevel)
+            self.assertTrue(any("{bat_temp}" in w.cget("text") for w in widgets(popup) if isinstance(w, ttk.Label)))
             first = next(w for w in widgets(popup) if isinstance(w, ttk.Entry))
             first.insert("end", "{unsupported}")
             with patch("tkinter.messagebox.showerror") as error:
@@ -136,7 +141,23 @@ class ManagerGuiTests(unittest.TestCase):
             pump_until(lambda: str(port.cget("state")) == "normal")
             self.assertEqual((calls[-1].action, calls[-1].camera, camera.get()), ("camera", "nano", "nano"))
             self.assertIn("DJI Osmo Nano (experimental)", output.get("1.0", "end"))
-            self.assertEqual(str(combos[-1].cget("state")), "disabled")
+            self.assertTrue(auto_wake.instate(["disabled"]))
+            self.assertTrue(auto_video.instate(["disabled"]))
+            buttons["Save settings & restart"].invoke()
+            pump_until(lambda: str(port.cget("state")) == "normal")
+            self.assertFalse(hasattr(calls[-1], "action2_auto_video"))
+            camera.set("action2")
+            self.assertTrue(auto_video.instate(["disabled"]))
+            buttons["Save camera & restart"].invoke()
+            pump_until(lambda: str(port.cget("state")) == "normal")
+            self.assertTrue(auto_video.instate(["readonly", "!disabled"]))
+            self.assertEqual(auto_video.get(), "Off")
+            auto_video.set("On")
+            buttons["Save settings & restart"].invoke()
+            pump_until(lambda: str(port.cget("state")) == "normal")
+            self.assertTrue(calls[-1].action2_auto_video)
+            self.assertEqual(auto_video.get(), "On")
+            self.assertIn("Action 2 auto video on", output.get("1.0", "end"))
             entered.clear()
             release.clear()
             with patch("tkinter.filedialog.askopenfilename", return_value="fake.zip"):

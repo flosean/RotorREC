@@ -19,6 +19,12 @@ int main(void)
     c.command_pending = false;
     recording_feedback_apply(&f, 100, &c);
     assert(c.record_result == CAMERA_RECORD_STARTING);
+    c.recording_valid = false;
+    c.snapshot.starting = true;
+    recording_feedback_apply(&f, 200, &c);
+    assert(f.pending && !c.recording && c.record_result == CAMERA_RECORD_STARTING);
+    c.snapshot.starting = false;
+    c.recording_valid = true;
     recording_feedback_apply(&f, 12010, &c);
     assert(c.record_result == CAMERA_RECORD_START_FAILED);
     char lines[4][17];

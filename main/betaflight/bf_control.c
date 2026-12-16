@@ -253,7 +253,8 @@ static bool battery_available(const camera_controller_state_t *camera)
 
 static void osd_storage(const camera_controller_state_t *camera, bool valid, char text[17])
 {
-    const char *store = camera->protocol == CAMERA_PROTOCOL_DJI_NANO ? "INT" : "SD";
+    const char *store = camera->protocol == CAMERA_PROTOCOL_DJI_NANO ? "INT" :
+                        camera->protocol == CAMERA_PROTOCOL_DJI_ACTION2 ? "MEM" : "SD";
     if (valid && camera->snapshot.remain_capacity_valid)
         snprintf(text, 17, "%s %luMB", store, (unsigned long)camera->snapshot.remain_capacity);
     else
@@ -268,7 +269,9 @@ void bf_camera_osd(const camera_controller_state_t *camera, char lines[2][17])
         return;
     }
     bool connected = camera->phase == CAMERA_PHASE_READY;
-    const char *state = !connected ? "CAM NO LINK" : !camera->recording_valid ? "CAM STATUS ?" :
+    const char *state = !connected ? "CAM NO LINK" :
+        camera->snapshot.valid && camera->snapshot.starting ? "REC STARTING" :
+        !camera->recording_valid ? "CAM STATUS ?" :
         camera->saving ? "CAM BUSY" : camera->recording ? "CAM REC" : "CAM STANDBY";
     const char *alert = camera_alert(camera);
     if (!*alert && camera->stop_delay_remaining)
@@ -350,32 +353,48 @@ void bf_camera_osd_layout(const camera_controller_state_t *camera,
     if (settings->link_paused || camera->phase == CAMERA_PHASE_LINK_PAUSED || !rr_osd_layout_valid(layout)) return;
     if (!layout->rows[0][0] && !layout->rows[1][0] &&
         (settings->osd_lines == 2 || (!layout->rows[2][0] && !layout->rows[3][0]))) return;
-    char values[RR_OSD_TOKEN_COUNT][32] = {{0}};
+    char values[RR_OSD_TOKEN_COUNT][21] = {{0}};
     snprintf(values[0], sizeof(values[0]), "%s", lines[0]);
-    bool valid = camera->phase == CAMERA_PHASE_READY && camera->snapshot.valid;
+    const camera_snapshot_t *v = &camera->snapshot;
+    bool valid = camera->phase == CAMERA_PHASE_READY && v->valid;
     if (battery_available(camera))
-        snprintf(values[1], sizeof(values[1]), "%s%u%%", state->low_battery ? "LOW BAT " : "B", camera->snapshot.battery);
+        snprintf(values[1], sizeof(values[1]), "%s%u%%", state->low_battery ? "LOW BAT " : "B", v->battery);
     else strcpy(values[1], "B--");
     char duration[10];
-    if (valid && camera->snapshot.record_time_valid) {
-        osd_duration(camera->snapshot.record_time, duration);
-        snprintf(values[2], sizeof(values[2]), "%s%s", camera->snapshot.record_time_estimated ? "~" : "", duration);
+    if (valid && !v->starting && v->record_time_valid) {
+        osd_duration(v->record_time, duration);
+        snprintf(values[2], sizeof(values[2]), "%s%s", v->record_time_estimated ? "~" : "", duration);
     } else strcpy(values[2], "--");
-    if (valid && camera->snapshot.remain_time_valid) {
-        osd_duration(camera->snapshot.remain_time, duration);
+    if (valid && v->remain_time_valid) {
+        osd_duration(v->remain_time, duration);
         snprintf(values[3], sizeof(values[3]), "R%s", duration);
     } else strcpy(values[3], "R--");
-    snprintf(values[4], sizeof(values[4]), "%.20s", valid && camera->snapshot.parameters_valid ? camera->snapshot.parameters : "FORMAT --");
+    snprintf(values[4], sizeof(values[4]), "%.20s", valid && v->parameters_valid ? v->parameters : "FORMAT --");
     osd_storage(camera, valid, values[5]);
-    snprintf(values[6], sizeof(values[6]), "%.20s", valid && camera->snapshot.mode_valid ? camera->snapshot.mode : "MODE --");
-    if (valid && camera->snapshot.preset_valid)
+    snprintf(values[6], sizeof(values[6]), "%.20s", valid && v->mode_valid ? v->mode : "MODE --");
+    if (valid && v->preset_valid)
         snprintf(values[7], sizeof(values[7]), "%s%lu", camera->protocol == CAMERA_PROTOCOL_DJI_RSDK ? "C" : "P",
-                 (unsigned long)camera->snapshot.preset);
+                 (unsigned long)v->preset);
     else strcpy(values[7], "--");
-    if (valid && camera->snapshot.hilights_valid)
-        snprintf(values[8], sizeof(values[8]), "H%u", camera->snapshot.hilights);
+    if (valid && v->hilights_valid)
+        snprintf(values[8], sizeof(values[8]), "H%u", v->hilights);
     else strcpy(values[8], "H--");
-    snprintf(values[9], sizeof(values[9]), "%.4s", valid && camera->snapshot.eis[0] ? camera->snapshot.eis : "--");
+    snprintf(values[9], sizeof(values[9]), "%.4s", valid && v->eis[0] ? v->eis : "--");
+    if (valid && v->battery_mv_valid) {
+        unsigned cv = (v->battery_mv + 5U) / 10U;
+        snprintf(values[10], sizeof(values[10]), "%u.%02uV", cv / 100, cv % 100);
+    } else strcpy(values[10], "--");
+    if (valid && v->battery_temp_valid) {
+        int temp = v->battery_temp_c10;
+        int magnitude = temp < 0 ? -temp : temp;
+        snprintf(values[11], sizeof(values[11]), "%s%d.%dC", temp < 0 ? "-" : "", magnitude / 10, magnitude % 10);
+    } else strcpy(values[11], "--");
+    if (valid && v->battery_ma_valid)
+        snprintf(values[12], sizeof(values[12]), "%ldmA", (long)v->battery_ma);
+    else strcpy(values[12], "--");
+    if (valid && v->total_capacity_valid)
+        snprintf(values[13], sizeof(values[13]), "%luMB", (unsigned long)v->total_capacity);
+    else strcpy(values[13], "--");
     for (unsigned row = 0; row < settings->osd_lines; ++row) {
         if (!layout->rows[row][0]) continue;
         unsigned used = 0;
@@ -391,5 +410,6 @@ void bf_camera_osd_layout(const camera_controller_state_t *camera,
         lines[row][used] = 0;
     }
     /* Safety messages always own row 1, even if the user moved or removed {state}. */
-    if (*camera_alert(camera) || camera->stop_delay_remaining) snprintf(lines[0], 17, "%.16s", values[0]);
+    if (*camera_alert(camera) || camera->stop_delay_remaining || (valid && v->starting))
+        snprintf(lines[0], 17, "%.16s", values[0]);
 }

@@ -53,18 +53,20 @@
       <label class="check"><input id="auto-stop" type="checkbox" checked>ARM／Combi：上鎖後自動停止錄影</label>
       <label class="check"><input id="gopro-auto-wake" type="checkbox" checked>GoPro 自動喚醒（需仍有藍牙廣播）。關閉後，僅連接能確認已喚醒的 GoPro。</label>
       <label class="check"><input id="heads-up" type="checkbox" checked>顯示相機提醒；錄影失敗等重要錯誤仍會顯示</label>
-      <p class="hint">Button／Combi 請在 Betaflight 將瞬時按鍵指定至所選 USER。Off 仍可使用相機本身或 BOOT。Mini R4 開機後短接 JP1 的 B、G 兩孔再放開，等同按下 BOOT 再放開。停錄後請確認相機已存檔再斷電。</p></fieldset>
+      <p class="hint">Button／Combi 請在 Betaflight 將瞬時按鍵指定至所選 USER。Off 仍可使用相機本身或 BOOT。停錄後請確認相機已存檔再斷電。</p></fieldset>
+      <label id="action2-option" class="check" hidden><input id="action2-auto-video" type="checkbox" disabled>Action 2 自動切回影片（預設關閉）。只有收到開始錄影要求，且已確認相機在拍照模式待機時才切換。讀回確認影片模式後才開始錄影。</label>
+      <p id="action2-update" class="hint" hidden>請先更新模組韌體，才能啟用 Action 2 自動切回影片。</p>
       <label class="check"><input id="link-pause" type="checkbox">Link Pause：暫停相機 BLE 連線與錄影控制，保留配對</label><div class="actions"><button id="save-settings" class="primary">保存設定並重啟</button><span class="hint">4 行模式需要在 Betaflight 放置 Custom Messages 1–4。</span></div></fieldset>
     </section>
     <section class="card"><h2>編輯 OSD 顯示內容</h2><fieldset id="layout-controls" disabled>
-      <p class="hint">可用欄位：{state} 狀態、{battery} 電量、{elapsed} 計時、{remaining} 剩餘時間、{format} 格式、{space} 容量、{mode} 模式、{preset} 預設編號、{tags} GoPro 標記數、{eis} DJI 防震。可加英數文字，每行最多顯示 16 格；留空使用內建行。錯誤與停錄倒數固定優先顯示於第一行。</p>
+      <p class="hint">{state} 狀態、{battery} 電量、{elapsed} 計時、{remaining} 剩餘時間、{format} 格式、{space} 可用空間、{mode} 模式、{preset} 預設編號、{tags} GoPro 標記數、{eis} DJI 防震。<span id="action2-tokens" hidden>另可使用 {voltage} 電池電壓、{bat_temp} 電池溫度、{current} 電池電流（實驗）、{total} 總容量。</span>可加英數文字，每行最多顯示 16 格，留空使用內建行。錯誤與停錄倒數固定優先顯示於第一行。</p>
       <div class="settings-grid"><label>第 1 行<input id="layout-0" maxlength="63" placeholder="{state}"></label><label>第 2 行<input id="layout-1" maxlength="63" placeholder="{battery} {remaining}"></label>
       <label>第 3 行<input id="layout-2" maxlength="63" placeholder="{format}"></label><label>第 4 行<input id="layout-3" maxlength="63" placeholder="{space}"></label></div>
       <div class="actions"><button id="save-layout">保存版面並重啟</button><button id="reset-layout">恢復內建版面草稿</button></div><p class="hint">第 3、4 行需選擇四行模式，並在 Betaflight OSD 放置 Custom Messages 3、4。畫面位置由飛控設定。</p>
     </fieldset></section>
     <section class="card"><h2>手機 Wi-Fi 地面維護</h2><fieldset id="wifi-controls" disabled><p class="hint">先讀取並保存這台模組的連線資訊，再進入 Wi-Fi。連上模組熱點後，以手機瀏覽器開啟 http://192.168.4.1；若手機顯示無網際網路，選擇保持連線。Wi-Fi 模式停用相機與飛控控制，僅供地面使用。</p>
       <div class="actions"><button id="wifi-info">顯示 Wi-Fi 連線資訊</button><button id="wifi-enter" disabled>重啟進入 Wi-Fi 維護</button><button id="wifi-exit" hidden>退出 Wi-Fi，恢復運行</button></div>
-      <pre id="wifi-credentials"></pre><p class="hint">已保存密碼後，正常開機再按住 BOOT 8 秒放開進入 Wi-Fi。Mini R4 用短接 JP1 代替按鍵，紅綠燈交替閃爍。C3-Zero 藍燈閃爍，C6 顯示連線資訊。長按 BOOT 1.2 秒放開即可退出。十分鐘無操作且沒有進行中工作會自動返回正常模式。一般斷電重開也會離開 Wi-Fi。</p></fieldset></section>
+      <pre id="wifi-credentials"></pre><p class="hint">已保存密碼後，正常開機再按住 BOOT 8 秒放開進入 Wi-Fi。C3-Zero 藍燈閃爍，C6 顯示連線資訊。長按 BOOT 1.2 秒放開即可退出。十分鐘無操作且沒有進行中工作會自動返回正常模式。一般斷電重開也會離開 Wi-Fi。</p></fieldset></section>
     <section id="firmware-section" class="card">
       <div class="section-heading"><div><p class="eyebrow">03 / FIRMWARE</p><h2>更新 RotorREC 韌體</h2></div><span class="label">雙槽 OTA</span></div>
       <label class="file-picker">選取本機更新包 <input id="package" type="file" accept=".zip,application/zip"><span>RotorREC update.zip · 自動檢查板型與 SHA-256</span></label>

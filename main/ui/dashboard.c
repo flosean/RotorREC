@@ -192,8 +192,10 @@ void dashboard_refresh(const camera_controller_state_t *state, bool maintenance)
     else snprintf(elapsed, sizeof(elapsed), "--");
     if (state->snapshot.remain_time_valid) format_duration(state->snapshot.remain_time, remaining, sizeof(remaining));
     else snprintf(remaining, sizeof(remaining), "--");
-    if (state->command_pending || state->saving || !state->recording_valid) {
-        lv_label_set_text(s_record_label, state->command_pending ? "WAITING CAMERA..." :
+    bool uncertain = state->snapshot.starting || state->command_pending || state->saving || !state->recording_valid;
+    if (uncertain) {
+        lv_label_set_text(s_record_label, state->snapshot.starting ? "REC STARTING" :
+                          state->command_pending ? "WAITING CAMERA..." :
                           state->saving ? "CAMERA BUSY" : "STATUS UNKNOWN");
     } else if (state->recording) {
         lv_label_set_text_fmt(s_record_label, "REC  %s%s", state->snapshot.record_time_estimated ? "~" : "", elapsed);
@@ -201,8 +203,7 @@ void dashboard_refresh(const camera_controller_state_t *state, bool maintenance)
         lv_label_set_text_fmt(s_record_label, "%s  STANDBY", state->snapshot.mode);
     }
     lv_obj_set_style_text_color(s_record_label,
-                                lv_color_hex(state->command_pending || state->saving || !state->recording_valid
-                                    ? 0xFFCC66 : state->recording ? 0xFF4D5A : 0xF2F5F7), 0);
+                                lv_color_hex(uncertain ? 0xFFCC66 : state->recording ? 0xFF4D5A : 0xF2F5F7), 0);
     lv_label_set_text_fmt(s_spec_label, "%s  %s",
                           state->snapshot.mode, state->snapshot.parameters_valid ? state->snapshot.parameters : "--");
     char capacity[16], battery[8];
@@ -211,6 +212,13 @@ void dashboard_refresh(const camera_controller_state_t *state, bool maintenance)
     else snprintf(capacity, sizeof(capacity), "--");
     if (state->battery_valid) snprintf(battery, sizeof(battery), "%u%%", state->snapshot.battery);
     else snprintf(battery, sizeof(battery), "--");
+    if (state->protocol == CAMERA_PROTOCOL_DJI_ACTION2) {
+        char total[16] = "--";
+        if (state->snapshot.total_capacity_valid)
+            snprintf(total, sizeof(total), "%luMB", (unsigned long)state->snapshot.total_capacity);
+        lv_label_set_text_fmt(s_detail_label, "BAT %s   REM %s\nFREE %s / %s", battery, remaining, capacity, total);
+        return;
+    }
     lv_label_set_text_fmt(s_detail_label, "BAT %s   %s %s   REM %s", battery,
                           state->protocol == CAMERA_PROTOCOL_DJI_NANO ? "INT" : "SD", capacity, remaining);
 }

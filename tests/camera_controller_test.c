@@ -104,7 +104,7 @@ void dji_action2_reset(void) {}
 void dji_action2_detach(void) {}
 esp_err_t dji_action2_begin_session(void) { return ESP_OK; }
 esp_err_t dji_action2_trigger_pairing(void) { return ESP_OK; }
-esp_err_t dji_action2_set_recording(bool recording) { (void)recording; return ESP_OK; }
+esp_err_t dji_action2_set_recording(bool recording, bool auto_video) { (void)recording; (void)auto_video; return ESP_OK; }
 bool dji_action2_is_ready(void) { return false; }
 void dji_action2_get_state(dji_action2_state_t *state) { *state = (dji_action2_state_t){0}; }
 esp_err_t gopro_init(bool auto_wake) { (void)auto_wake; return ESP_OK; }

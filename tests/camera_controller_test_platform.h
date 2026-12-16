@@ -39,7 +39,7 @@ typedef struct {
 } ble_diagnostics_t;
 typedef struct {
     struct { bool is_connected; } connection_status;
-    uint16_t conn_id, notify_char_handle, write_char_handle;
+    uint16_t conn_id, notify_char_handle, write_char_handle, read_char_handle;
     uint8_t remote_bda[6];
 } controller_ble_profile_t;
 extern controller_ble_profile_t s_ble_profile;

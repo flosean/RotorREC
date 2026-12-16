@@ -31,14 +31,14 @@ python -m http.server 8000 --bind 127.0.0.1 --directory tools/web-configurator
 
 - 錄影模式：USER 持續開關、ARM、Button 瞬時按鍵、Combi 或 Off。Button／Combi 使用選定 USER 的 LOW→HIGH 邊緣；先在 Betaflight Modes 指派瞬時按鍵並回 LOW。ARM／Combi 可分別開關自動開始與停止、設定 0–30 秒停錄延遲。重新 ARM 取消倒數，直接手動停止不等待倒數。
 - 計時與警告依相機能力：Action 2 的 `~` 計時從確認 OFF→ON 起算，未知超過 5 秒清除；相機原本已在錄影時不猜起點。GoPro 額外查詢不支援時退回基本狀態。未知值不是零，也不能推論無卡／溫度正常。
-- GoPro 可指定另一個 USER 瞬時按鍵來標記 HiLight，也可關閉自動喚醒。詳見[操作範例與降版注意事項](../../docs/camlink-comparison-2026-12-12.md)。
-- 四行模板可用 `{state}`、`{battery}`、`{elapsed}`、`{remaining}`、`{format}`、`{space}`、`{mode}`、`{preset}`、`{tags}`、`{eis}`，每行最多顯示 16 格；留空保留內建行。重要警告與倒數優先佔第一行。
+- GoPro 可指定另一個 USER 瞬時按鍵來標記 HiLight，也可關閉自動喚醒。詳見[HiLight 操作](../../docs/gopro.md#hilight)與[降版注意事項](../../docs/camera-settings.md#降版前的設定)。
+- DJI Action 2 的「自動切回影片」預設關閉。選擇相機並重啟後，可在支援的韌體上啟用。只有收到開始錄影要求，且相機已確認在拍照模式待機時才會切換。模組讀回影片模式後才要求開始錄影，啟動中仍須等相機回報。
+- 四行模板可用 `{state}`、`{battery}`、`{elapsed}`、`{remaining}`、`{format}`、`{space}`、`{mode}`、`{preset}`、`{tags}`、`{eis}`，每行最多顯示 16 格，留空保留內建行。重要警告與倒數優先佔第一行。
+- 支援新版 Action 2 控制的韌體另提供 `{voltage}` 電池電壓、`{bat_temp}` 電池溫度、`{current}` 電池電流（實驗）和 `{total}` 總容量。電池溫度不代表機身溫度。Action 2 的可用空間可能來自內部儲存或記憶卡，網頁僅顯示相機有回報的電池與總容量數據。
 - DJI Osmo Nano（實驗性）需明確選擇並保存，再等模組重啟讀回。選項呈灰色時請先更新模組韌體。請手動喚醒 Nano，首次配對可能需要裝上 Vision Dock 並核對四位數配對碼。容量指相機內部空間。GoPro 自動喚醒設定不適用於 Nano。
 - 清除配對會刪除全部相機協定的保存資料與 BLE bonds，保留設定並開啟 Link Pause。恢復出廠另清除設定、OSD、待停錄工作與 Wi-Fi 密碼。介面需勾選確認；有線操作必須重啟讀回 `reset_pending=0`、無儲存錯誤才報完成。Wi-Fi 出廠重設後失去連線，只報要求已保存，需重新連接驗證。
 
 ## 手機 Wi-Fi 流程
-
-Mini R4 的 BOOT 操作用 JP1 兩個裸孔完成。正常開機後短接 B 與 G，再移開鑷子，即相當於按下再放開。Wi-Fi 維護中紅綠燈交替，Link Pause 時兩燈恆亮。請使用板型 `rotorrec_c3_mini_r4` 的更新 ZIP。J2 是燒錄與日誌介面，透傳管理走 J1 的 UART。
 
 1. 首次先由有線工具顯示並保存模組的熱點名稱與隨機密碼。C6 也可於 Wi-Fi 模式從 LCD 讀取；C3 USB console 會輸出連線資訊。
 2. 讓相機停錄、飛控上鎖；按網頁「重啟進入 Wi-Fi 維護」，或在正常開機後按住 BOOT **8 秒並放開**。不要按著 BOOT 上電，該操作可能進入 ESP 下載模式。一般長按 1.2–8 秒後放開仍是重新配對／恢復 Link Pause。

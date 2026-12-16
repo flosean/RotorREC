@@ -210,6 +210,7 @@ static void settings_tests(void)
     reset();
     assert(rr_settings_encode(management_settings()) == 0x01000050U);
     assert(strstr((char *)s_reply.payload + 4, "\"settings_raw\":16777296"));
+    assert(strstr((char *)s_reply.payload + 4, "\"action2_controls\":1"));
     rr_settings_t settings = rr_settings_defaults(43);
     settings.osd_lines = 4; settings.owns_extra_lines = true;
     settings.led_percent = 25; settings.low_battery_percent = 20; settings.link_paused = true;
@@ -242,7 +243,7 @@ static void settings_tests(void)
     uint32_t previous = saved_settings;
     command(RR_SET_SETTINGS); request.length = 3;
     assert(transact() == ESP_ERR_INVALID_SIZE && saved_settings == previous);
-    command(RR_SET_SETTINGS); request.length = 4; rr_put32(request.payload, previous | (1U << 19));
+    command(RR_SET_SETTINGS); request.length = 4; rr_put32(request.payload, previous | (7U << 20));
     assert(transact() == ESP_ERR_INVALID_ARG && saved_settings == previous);
     const camera_controller_state_t blocked[] = {
         {.recording = true, .link_connected = true}, {.saving = true, .link_connected = true},
@@ -310,6 +311,7 @@ static void control_settings_tests(void)
     assert(s_settings.record_mode == RR_RECORD_USER && s_settings.stop_delay_seconds == 5);
     rr_settings_t next = s_settings;
     next.gopro_auto_wake = false;
+    next.action2_auto_video = true;
     next.hilight_user = 2;
     next.record_mode = RR_RECORD_COMBI; next.stop_delay_seconds = 30;
     next.auto_record = false; next.low_remaining_seconds = 90;
@@ -323,11 +325,13 @@ static void control_settings_tests(void)
     assert(transact() == ESP_OK && commits == count);
     assert(management_init() == ESP_OK && s_settings.stop_delay_seconds == 30 && !s_settings.auto_record);
     /* A legacy four-byte save preserves all extended options. */
-    assert(s_settings.hilight_user == 2 && !s_settings.gopro_auto_wake);
+    assert(s_settings.hilight_user == 2 && !s_settings.gopro_auto_wake && s_settings.action2_auto_video);
     next.hilight_user = 0;
+    next.action2_auto_video = false;
     next.led_percent = 50;
     command(RR_SET_SETTINGS); request.length = 4; rr_put32(request.payload, rr_settings_encode(&next));
     assert(transact() == ESP_OK && (uint32_t)(saved_v2 >> 32) == control && s_saved_settings.hilight_user == 2);
+    assert(s_saved_settings.action2_auto_video);
     uint64_t previous = saved_v2;
     command(RR_SET_SETTINGS); request.length = 8; rr_put32(request.payload + 4, 0x010000f8);
     assert(transact() == ESP_ERR_INVALID_ARG && saved_v2 == previous);
@@ -496,12 +500,25 @@ int main(void)
     assert(strstr((char *)s_reply.payload + 4, "\"preset\":123,\"hilights\":3"));
     assert(strstr((char *)s_reply.payload + 4, "\"remain_time\":null"));
     assert(strstr((char *)s_reply.payload + 4, "4K\\\"60\\\\TEST"));
+    assert(strstr((char *)s_reply.payload + 4, "\"total_capacity\":null,\"battery_mv\":null"));
+    assert(strstr((char *)s_reply.payload + 4, "\"battery_temp_c10\":null,\"battery_ma\":null,\"starting\":0"));
+    camera.snapshot.total_capacity_valid = camera.snapshot.battery_mv_valid = true;
+    camera.snapshot.battery_temp_valid = camera.snapshot.battery_ma_valid = true;
+    camera.snapshot.total_capacity = UINT32_MAX; camera.snapshot.battery_mv = 4123;
+    camera.snapshot.battery_temp_c10 = -5; camera.snapshot.battery_ma = -615;
+    camera.snapshot.starting = true;
+    command(RR_TELEMETRY); assert(transact() == ESP_OK);
+    assert(strstr((char *)s_reply.payload + 4, "\"total_capacity\":4294967295,\"battery_mv\":4123"));
+    assert(strstr((char *)s_reply.payload + 4, "\"battery_temp_c10\":-5,\"battery_ma\":-615,\"starting\":1"));
     camera.phase = CAMERA_PHASE_RECONNECTING;
     command(RR_TELEMETRY); assert(transact() == ESP_OK);
     assert(strstr((char *)s_reply.payload + 4, "\"record_time\":null"));
     assert(strstr((char *)s_reply.payload + 4, "\"preset\":null,\"hilights\":null"));
+    assert(strstr((char *)s_reply.payload + 4, "\"total_capacity\":null,\"battery_mv\":null"));
+    assert(strstr((char *)s_reply.payload + 4, "\"battery_temp_c10\":null,\"battery_ma\":null,\"starting\":0"));
     command(RR_INFO); assert(transact() == ESP_OK && s_reply.length < RR_PAYLOAD_MAX);
     assert(strstr((char *)s_reply.payload + 4, "\"telemetry_version\":1"));
+    assert(strstr((char *)s_reply.payload + 4, "\"action2_controls\":1"));
     nano_management_tests();
     settings_tests();
     control_settings_tests();

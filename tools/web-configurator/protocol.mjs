@@ -40,8 +40,9 @@ export class Parser {
   }
 }
 export function encodeSettings(s) {
-  const { hilight_user: tag = 0, gopro_auto_wake: wake = true } = s;
+  const { hilight_user: tag = 0, gopro_auto_wake: wake = true, action2_auto_video: autoVideo = false } = s;
   if (typeof wake !== 'boolean') throw new Error('GoPro 自動喚醒設定無效');
+  if (typeof autoVideo !== 'boolean') throw new Error('Action 2 自動切回影片設定無效');
   if (!Number.isInteger(tag) || tag < 0 || tag > 4 || tag + 39 === s.user_mode_id)
     throw new Error('GoPro HiLight 請選擇與錄影開關不同的 USER，或選擇關閉');
   if (!['user_mode_id', 'osd_lines', 'led_percent', 'low_battery_percent'].every(k => Number.isInteger(s[k])) ||
@@ -49,12 +50,14 @@ export function encodeSettings(s) {
       s.user_mode_id < 40 || s.user_mode_id > 43 || ![2, 4].includes(s.osd_lines) ||
       s.led_percent < 1 || s.led_percent > 100 || s.low_battery_percent < 0 || s.low_battery_percent > 100 ||
       (s.osd_lines === 4 && !s.owns_extra_lines)) throw new Error('設定值無效');
-  return (0x01000000 | (wake ? 0 : 1 << 23) | (tag << 20) | (s.user_mode_id - 40) | (s.osd_lines === 4 ? 4 : 0) | (s.link_paused ? 8 : 0) |
+  return (0x01000000 | (wake ? 0 : 1 << 23) | (tag << 20) | (autoVideo ? 1 << 19 : 0) |
+    (s.user_mode_id - 40) | (s.osd_lines === 4 ? 4 : 0) | (s.link_paused ? 8 : 0) |
     (s.led_percent << 4) | (s.low_battery_percent << 11) | (s.owns_extra_lines ? 1 << 18 : 0)) >>> 0;
 }
 export function decodeSettings(raw) {
-  if (!Number.isInteger(raw) || raw < 0 || raw > 0xffffffff || (raw & 0xff080000) !== 0x01000000) throw new Error('不支援的設定格式');
-  const s = { gopro_auto_wake: !(raw & (1 << 23)), hilight_user: (raw >>> 20) & 7, user_mode_id: 40 + (raw & 3), osd_lines: raw & 4 ? 4 : 2, link_paused: !!(raw & 8),
+  if (!Number.isInteger(raw) || raw < 0 || raw > 0xffffffff || (raw >>> 24) !== 1) throw new Error('不支援的設定格式');
+  const s = { gopro_auto_wake: !(raw & (1 << 23)), hilight_user: (raw >>> 20) & 7, action2_auto_video: !!(raw & (1 << 19)),
+    user_mode_id: 40 + (raw & 3), osd_lines: raw & 4 ? 4 : 2, link_paused: !!(raw & 8),
     led_percent: (raw >>> 4) & 127, low_battery_percent: (raw >>> 11) & 127, owns_extra_lines: !!(raw & (1 << 18)) };
   encodeSettings(s); return s;
 }
@@ -75,13 +78,20 @@ export function decodeControl(raw) {
   encodeControl(s); return s;
 }
 const hex = bytes => [...bytes].map(v => v.toString(16).padStart(2, '0')).join('');
-export function encodeLayout(rows) {
+const layoutTokens = new Set(['state', 'battery', 'elapsed', 'remaining', 'format', 'space', 'mode', 'preset', 'tags', 'eis']);
+const action2Tokens = new Set(['voltage', 'bat_temp', 'current', 'total']);
+export function encodeLayout(rows, action2 = true) {
   if (!Array.isArray(rows) || rows.length !== 4) throw new Error('OSD 必須有四行');
   const result = new Uint8Array(257); result[0] = 1;
   rows.forEach((row, index) => {
     if (typeof row !== 'string' || row.length > 63 || /[^\x20-\x7e]/.test(row)) throw new Error('每行最多 63 個英數符號，展開後顯示前 16 格');
     let tokens = 0;
-    const literal = row.replace(/\{(?:state|battery|elapsed|remaining|format|space|mode|preset|tags|eis)\}/g, () => { tokens++; return ''; });
+    const literal = row.replace(/\{([a-z_]+)\}/g, (token, name) => {
+      if (action2Tokens.has(name)) {
+        if (!action2) throw new Error(`請先更新韌體再使用 OSD 欄位 ${token}`);
+      } else if (!layoutTokens.has(name)) return token;
+      tokens++; return '';
+    });
     if (/[{}]/.test(literal) || tokens > 8) throw new Error('OSD 欄位名稱無效或超過每行 8 個欄位');
     result.set(encoder.encode(row), 1 + index * 64);
   });
@@ -226,6 +236,10 @@ export class Client {
     if (Object.keys(changes).some(key => !keys.includes(key))) throw new Error('此韌體不支援選取的設定，請先更新');
     const value = { ...decodeSettings(current.saved_settings_raw ?? current.settings_raw), ...extra, ...changes };
     if ((value.hilight_user || !value.gopro_auto_wake) && current.gopro_controls !== 1) throw new Error('請先更新支援 GoPro 控制的韌體');
+    if (current.action2_controls !== 1 && (Object.hasOwn(changes, 'action2_auto_video') || value.action2_auto_video))
+      throw new Error('請先更新支援 Action 2 自動切回影片的韌體');
+    if (Object.hasOwn(changes, 'action2_auto_video') && current.camera !== 2)
+      throw new Error('請先選擇 Action 2 相機');
     value.owns_extra_lines ||= value.osd_lines === 4;
     const raw = encodeSettings(value), expected = { settings_raw: raw };
     let payload = u32(raw);
@@ -233,9 +247,9 @@ export class Client {
     await this.request(CMD.SETTINGS, payload); return this.reboot(expected);
   }
   async setLayout(rows) {
-    const payload = encodeLayout(rows), current = await this.info();
+    const current = await this.info();
     if (current.osd_layout_version !== 1) throw new Error('請先更新支援 OSD 編輯的韌體');
-    await this.request(CMD.SET_OSD_LAYOUT, payload);
+    await this.request(CMD.SET_OSD_LAYOUT, encodeLayout(rows, current.action2_controls === 1));
     const saved = await this.info();
     if (JSON.stringify(saved.saved_osd_layout) !== JSON.stringify(rows)) throw new Error('OSD 保存讀回不符');
     const value = await this.reboot();

@@ -1,9 +1,12 @@
 #include "dji_action2.h"
-#include "dji_duml.h"
+#include "dji_action2_status.h"
+#include <stdatomic.h>
 
 #include <stdlib.h>
 #include <string.h>
 
+#ifndef RR_ACTION2_HOST_TEST
+#include "esp_timer.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -11,6 +14,7 @@
 
 #include "ble.h"
 #include "connect_logic.h"
+#endif
 
 #define NVS_NAMESPACE "camlink"
 #define MAC_KEY "a2_mac"
@@ -23,43 +27,30 @@ static const uint8_t s_pair_request[] = {
     0x04, '5', '1', '6', '0',
 };
 
-static volatile dji_action2_stage_t s_stage;
-static volatile bool s_recording;
-static volatile bool s_record_pending;
-static volatile bool s_record_target;
-static volatile int s_last_result;
-static volatile bool s_status_valid;
-static volatile uint16_t s_record_time;
-static volatile uint32_t s_remain_capacity;
-static volatile uint8_t s_shooting_mode;
+static _Atomic(dji_action2_stage_t) s_stage;
+static atomic_bool s_recording, s_record_pending, s_record_target, s_preparing;
+static atomic_int s_last_result;
+static portMUX_TYPE s_status_mux = portMUX_INITIALIZER_UNLOCKED;
+static action2_status_t s_info;
 static bool s_remembered;
-static uint16_t s_sequence = 0x0100;
+static atomic_uint s_sequence = 0x0100;
 static uint8_t s_mac[ESP_BD_ADDR_LEN];
 static uint8_t s_address_type;
 static TaskHandle_t s_keepalive_task;
 static uint32_t s_official_heartbeat_replies;
-static uint32_t s_polled_status_replies;
-static uint8_t s_polled_status_raw;
+static atomic_uint s_polled_status_replies;
+static atomic_uchar s_polled_status_raw;
 static volatile uint8_t s_sender = 0x02;
 static volatile bool s_identity_probe_received;
 static volatile bool s_identity_probe_waiting;
-static uint8_t s_battery;
-static bool s_battery_received;
-static TickType_t s_battery_tick;
-static bool s_record_state_received;
-static bool s_saving;
-static TickType_t s_record_state_tick;
+static atomic_bool s_record_state_received, s_saving;
+static _Atomic(TickType_t) s_record_state_tick;
 static TickType_t s_record_command_tick;
 static uint16_t s_record_command_sequence;
 
 static bool record_status_known(uint8_t raw)
 {
     return raw == 0x01 || raw == 0x81 || raw == 0xc1;
-}
-
-static bool battery_reply_valid(const uint8_t *payload, size_t length)
-{
-    return length >= 22 && payload[0] == 0 && payload[21] <= 100;
 }
 
 static bool recording_fresh(void)
@@ -97,7 +88,7 @@ static esp_err_t send_duml_with_sequence(uint8_t receiver, uint16_t sequence,
 static esp_err_t send_duml(uint8_t receiver, uint8_t flags, uint8_t command_set,
                            uint8_t command_id, const uint8_t *payload, size_t payload_length)
 {
-    return send_duml_with_sequence(receiver, s_sequence++, flags, command_set, command_id,
+    return send_duml_with_sequence(receiver, (uint16_t)s_sequence++, flags, command_set, command_id,
                                    payload, payload_length);
 }
 
@@ -122,14 +113,15 @@ static bool duml_self_test(void)
         0x20, 0x02, 0x70, 0x01, 0x02, 0xb1,
     };
     static const uint8_t query[] = {0x01};
+    action2_status_t test = {0};
     uint8_t battery_fixture[22] = {0};
     battery_fixture[21] = 40;
     bool status_ok = record_status_known(0x01) && record_status_known(0x81) &&
         record_status_known(0xc1) && !record_status_known(0xff) &&
-        battery_reply_valid(battery_fixture, sizeof(battery_fixture)) &&
-        !battery_reply_valid(battery_fixture, 21);
+        action2_read_battery(&test, battery_fixture, sizeof(battery_fixture), 0) &&
+        !action2_read_battery(&test, battery_fixture, 21, 0);
     battery_fixture[21] = 101;
-    status_ok = status_ok && !battery_reply_valid(battery_fixture, sizeof(battery_fixture));
+    status_ok = status_ok && !action2_read_battery(&test, battery_fixture, sizeof(battery_fixture), 0);
     return pairing_ok && status_ok &&
         duml_build(frame, sizeof(frame), 0x53, 0x01, 0x0400,
                    0x20, 0x02, 0x70, query, sizeof(query)) == sizeof(captured_query) &&
@@ -172,40 +164,141 @@ static void remember_profile(void)
     }
 }
 
+static uint32_t now_ms(void)
+{
+    return (uint32_t)(esp_timer_get_time() / 1000);
+}
+
+static action2_status_t read_status(void)
+{
+    portENTER_CRITICAL(&s_status_mux);
+    action2_status_t copy = s_info;
+    portEXIT_CRITICAL(&s_status_mux);
+    return copy;
+}
+
+static void clear_status(void)
+{
+    portENTER_CRITICAL(&s_status_mux);
+    s_info = (action2_status_t){0};
+    portEXIT_CRITICAL(&s_status_mux);
+    s_record_state_received = false;
+    s_polled_status_raw = 0;
+    s_saving = false;
+    s_recording = false;
+}
+
+static bool standby(void)
+{
+    return recording_fresh() && !s_recording && !s_saving && !s_record_pending;
+}
+
+/* During a mode transition only the recording worker owns 02/EB. The
+ * heartbeat and the independent 02/70 truth source continue throughout. */
+static bool poll_info(uint8_t id, bool before_start)
+{
+    static const uint8_t mode[] = {6, 0xff, 1, 1, 0, 0, 0, 0, 0, 1, 0, 7, 0};
+    static const uint8_t format[] = {1};
+    const uint8_t *payload = id == A2_MODE ? mode : id == A2_FORMAT ? format : NULL;
+    size_t n = id == A2_MODE ? sizeof(mode) : id == A2_FORMAT ? sizeof(format) : 0;
+    uint16_t seq = (uint16_t)s_sequence++;
+    uint32_t now = now_ms();
+    portENTER_CRITICAL(&s_status_mux);
+    a2_query_t *q = action2_query(&s_info, id);
+    bool send = q && (before_start || !s_preparing) && s_stage == DJI_ACTION2_READY;
+    if (send) *q = (a2_query_t){.sequence = seq, .pending = true, .sent_ms = now};
+    portEXIT_CRITICAL(&s_status_mux);
+    if (!send) return false;
+    if (send_duml_with_sequence(1, seq, 0x20, 2, id, payload, n) == ESP_OK) return true;
+    /* A failed write is not a silent camera. Never use legacy fallback on it. */
+    portENTER_CRITICAL(&s_status_mux);
+    if (q->sequence == seq) q->pending = false;
+    portEXIT_CRITICAL(&s_status_mux);
+    return false;
+}
+
+static void read_info(const duml_frame_t *f)
+{
+    uint32_t now = now_ms();
+    portENTER_CRITICAL(&s_status_mux);
+    bool accepted = action2_read_reply(&s_info, f, now);
+    portEXIT_CRITICAL(&s_status_mux);
+    if (!accepted && s_polled_status_replies < 10) {
+        ESP_LOGI(TAG, "Ignored 02/%02x seq=%04x len=%u result=%d",
+                 f->command_id, f->sequence, (unsigned)f->payload_length,
+                 f->payload_length ? f->payload[0] : -1);
+    }
+}
+
+/* Emit a compact sample on change or every 30 s so USB diagnosis doesn't
+ * depend on seeing the first notifications after connection. */
+static void log_status(unsigned cycle)
+{
+    static uint8_t last_mode, last_res, last_fps, last_battery;
+    static uint32_t last_space;
+    action2_status_t info = read_status();
+    if (cycle % 60 != 0 && last_mode == info.mode && last_res == info.resolution &&
+        last_fps == info.fps && last_battery == info.battery && last_space == info.free_mb) return;
+    last_mode = info.mode;
+    last_res = info.resolution;
+    last_fps = info.fps;
+    last_battery = info.battery;
+    last_space = info.free_mb;
+    camera_snapshot_t v;
+    bool bat = action2_snapshot(&info, now_ms(), standby(), &v);
+    ESP_LOGI(TAG, "A2 status=%02x mode=%s(%02x) format=%s(%02x/%02x) free=%ld/%ldMB remain=%lds",
+             (unsigned)s_polled_status_raw, v.mode_valid ? v.mode : "--", info.mode,
+             v.parameters_valid ? v.parameters : "--", info.resolution, info.fps,
+             v.remain_capacity_valid ? (long)v.remain_capacity : -1L,
+             v.total_capacity_valid ? (long)v.total_capacity : -1L,
+             v.remain_time_valid ? (long)v.remain_time : -1L);
+    if (bat) ESP_LOGI(TAG, "A2 battery=%u%% mv=%u temp_c10=%d raw_ma=%ld", v.battery,
+                      v.battery_mv, v.battery_temp_c10, (long)v.battery_ma);
+}
+
 static void keepalive_task(void *argument)
 {
-    static const uint8_t keepalive[] = {0x01, 0x01};
-    static const uint8_t status_query[] = {0x01};
+    static const uint8_t keepalive[] = {1, 1};
+    static const uint8_t status_query[] = {1};
+    static const uint8_t battery_query[4] = {0};
     unsigned cycle = 0;
+    uint32_t last_status = now_ms(), replies = s_polled_status_replies;
+    bool recovering = false;
     (void)argument;
 
     while (s_stage == DJI_ACTION2_READY && connect_logic_get_state() == BLE_CONNECTED) {
         if (s_record_pending && (TickType_t)(xTaskGetTickCount() - s_record_command_tick) >= pdMS_TO_TICKS(3000)) {
             s_record_pending = false;
             s_last_result = -3;
-            ESP_LOGW(TAG, "Record ACK timeout; no automatic retry");
+            ESP_LOGW(TAG, "Record ACK timeout, no automatic retry");
         }
-        if ((cycle++ % 2) == 0) {
-            send_duml(0xf0, 0x40, 0x00, 0x2b, keepalive, sizeof(keepalive));
-            // Captured BTC01 uses 53 -> 28, 00/00 once per second.
-            // Uses the sender selected during the experimental 07/19 handshake.
-            esp_err_t result = send_duml(0x28, 0x00, 0x00, 0x00, NULL, 0);
-            if (result != ESP_OK) {
-                ESP_LOGW(TAG, "Official heartbeat probe send failed: %s", esp_err_to_name(result));
+        if (replies != s_polled_status_replies) {
+            replies = s_polled_status_replies;
+            last_status = now_ms();
+            recovering = false;
+        }
+        /* A live BLE connection can outlast the DUML session. Re-authenticate
+         * once, then fall back to the existing saved-target reconnect worker. */
+        if (!s_record_pending && !s_preparing && now_ms() - last_status >= 15000) {
+            if (!recovering) {
+                recovering = true;
+                ESP_LOGW(TAG, "No 02/70 response, restoring Action 2 session");
+                send_duml(7, 0x40, 7, 0x45, s_pair_request, sizeof(s_pair_request));
+            } else if (now_ms() - last_status >= 20000) {
+                if (connect_logic_ble_disconnect() == 0) break;
+                last_status = now_ms();
             }
         }
-        esp_err_t result = send_duml(0x01, 0x20, 0x02, 0x70,
-                                     status_query, sizeof(status_query));
-        if (result != ESP_OK) {
-            ESP_LOGW(TAG, "02/70 status query send failed: %s", esp_err_to_name(result));
+        if (cycle % 2 == 0) {
+            send_duml(0xf0, 0x40, 0, 0x2b, keepalive, sizeof(keepalive));
+            send_duml(0x28, 0, 0, 0, NULL, 0);
         }
-        if ((cycle % 4) == 0) {
-            static const uint8_t battery_query[] = {0x00, 0x00, 0x00, 0x00};
-            result = send_duml(0x05, 0x20, 0x0d, 0x02, battery_query, sizeof(battery_query));
-            if (result != ESP_OK) {
-                ESP_LOGW(TAG, "0D/02 battery query send failed: %s", esp_err_to_name(result));
-            }
-        }
+        send_duml(1, 0x20, 2, 0x70, status_query, sizeof(status_query));
+        if (cycle % 4 == 3) send_duml(5, 0x20, 0x0d, 2, battery_query, sizeof(battery_query));
+        if (cycle % 4 == 0) poll_info(A2_MODE, false);
+        if (cycle % 4 == 2 && read_status().mode == A2_VIDEO) poll_info(A2_FORMAT, false);
+        if (cycle % 6 == 1 && standby()) poll_info(A2_SPACE, false);
+        log_status(cycle++);
         vTaskDelay(pdMS_TO_TICKS(500));
     }
     s_keepalive_task = NULL;
@@ -214,10 +307,12 @@ static void keepalive_task(void *argument)
 
 static void pair_complete(void)
 {
+    if (s_stage == DJI_ACTION2_READY) return;
     s_stage = DJI_ACTION2_READY;
     remember_profile();
     if (s_keepalive_task == NULL) {
-        xTaskCreate(keepalive_task, "action2_keepalive", 3072, NULL, 4, &s_keepalive_task);
+        if (xTaskCreate(keepalive_task, "action2_keepalive", 4096, NULL, 4, &s_keepalive_task) != pdPASS)
+            connect_logic_ble_disconnect();
     }
 }
 
@@ -257,20 +352,13 @@ static void handle_frame(const uint8_t *data, size_t length)
         s_identity_probe_received = true;
     } else if (frame.flags == 0xc0 && frame.command_set == 0x0d && frame.command_id == 0x02 &&
                data[4] == 0x05 && data[5] == s_sender) {
-        // Query reply has one result byte before the battery status structure.
-        if (battery_reply_valid(frame.payload, frame.payload_length)) {
-            if (!s_battery_received || s_battery != frame.payload[21]) {
-                ESP_LOGI(TAG, "Camera battery=%u%%", frame.payload[21]);
-            }
-            s_battery = frame.payload[21];
-            s_battery_tick = xTaskGetTickCount();
-            s_battery_received = true;
-        }
-    } else if (frame.flags == 0xc0 && frame.command_set == 0x02 && frame.command_id == 0x19 &&
-               data[4] == 0x01 && data[5] == s_sender) {
-        ESP_LOGI(TAG, "02/19 candidate battery reply len=%u (unverified layout)",
-                 (unsigned)frame.payload_length);
-        ESP_LOG_BUFFER_HEX_LEVEL(TAG, frame.payload, frame.payload_length, ESP_LOG_INFO);
+        uint32_t now = now_ms();
+        portENTER_CRITICAL(&s_status_mux);
+        action2_read_battery(&s_info, frame.payload, frame.payload_length, now);
+        portEXIT_CRITICAL(&s_status_mux);
+    } else if (frame.flags == 0xc0 && frame.command_set == 2 && data[4] == 1 && data[5] == s_sender &&
+               (frame.command_id == A2_MODE || frame.command_id == A2_FORMAT || frame.command_id == A2_SPACE)) {
+        read_info(&frame);
     } else if (frame.flags == 0xc0 && frame.command_set == 0x00 && frame.command_id == 0x00 &&
         frame.payload_length >= 1 && data[4] == 0x28 && data[5] == s_sender) {
         ++s_official_heartbeat_replies;
@@ -280,15 +368,22 @@ static void handle_frame(const uint8_t *data, size_t length)
     } else if (frame.flags == 0xc0 && frame.command_set == 0x02 && frame.command_id == 0x70 &&
                frame.payload_length >= 6 && frame.payload[0] == 0 &&
                data[4] == 0x01 && data[5] == s_sender) {
-        ++s_polled_status_replies;
-        s_record_state_received = record_status_known(frame.payload[1]);
-        s_record_state_tick = xTaskGetTickCount();
-        if (s_record_state_received) {
+        bool known = record_status_known(frame.payload[1]);
+        if (known) {
             s_saving = frame.payload[1] == 0xc1;
             s_recording = frame.payload[1] == 0x81;
         }
-        if (s_polled_status_replies == 1 || s_polled_status_raw != frame.payload[1]) {
-            s_polled_status_raw = frame.payload[1];
+        uint8_t previous = s_polled_status_raw;
+        s_polled_status_raw = frame.payload[1];
+        s_record_state_tick = xTaskGetTickCount();
+        s_record_state_received = known;
+        ++s_polled_status_replies;
+        if (previous != frame.payload[1]) {
+            if (frame.payload[1] != 1) {
+                portENTER_CRITICAL(&s_status_mux);
+                s_info.has_space = s_info.space_query.pending = false;
+                portEXIT_CRITICAL(&s_status_mux);
+            }
             ESP_LOGI(TAG, "02/70 raw status=%02x %02x %02x %02x %02x",
                      frame.payload[1], frame.payload[2], frame.payload[3],
                      frame.payload[4], frame.payload[5]);
@@ -313,29 +408,6 @@ static void handle_frame(const uint8_t *data, size_t length)
         s_record_pending = false;
         ESP_LOGI(TAG, "Record command ACK: target=%s result=0x%02x; awaiting camera status",
                  s_record_target ? "ON" : "OFF", frame.payload[0]);
-    } else if (frame.flags == 0x00 && frame.command_set == 0x02 && frame.command_id == 0x80 &&
-               frame.payload_length >= 31) {
-        bool recording = (frame.payload[0] & 0x80) != 0;
-        uint32_t remain_capacity = (uint32_t)frame.payload[9] |
-            ((uint32_t)frame.payload[10] << 8) | ((uint32_t)frame.payload[11] << 16) |
-            ((uint32_t)frame.payload[12] << 24);
-        uint32_t remain_time = frame.payload[17] | ((uint32_t)frame.payload[18] << 8);
-        uint16_t record_time = frame.payload[29] | ((uint16_t)frame.payload[30] << 8);
-        uint8_t shooting_mode = frame.payload_length > 57 ? frame.payload[57] : 0xff;
-        bool changed = !s_status_valid || recording != s_recording || record_time != s_record_time ||
-            remain_capacity != s_remain_capacity || shooting_mode != s_shooting_mode;
-
-        s_status_valid = true;
-        /* Unverified 02/80 layout is diagnostic only; control/OSD use confirmed 02/70. */
-        s_record_time = record_time;
-        s_remain_capacity = remain_capacity;
-        s_shooting_mode = shooting_mode;
-        if (changed) {
-            ESP_LOGI(TAG, "Unverified 02/80 candidate rec=%u elapsed=%us remain=%lus sd=%luMB mode=0x%02x len=%u",
-                     recording, record_time, (unsigned long)remain_time,
-                     (unsigned long)remain_capacity, shooting_mode,
-                     (unsigned)frame.payload_length);
-        }
     }
 }
 
@@ -395,17 +467,10 @@ void dji_action2_reset(void)
     s_record_pending = false;
     s_record_target = false;
     s_last_result = 0;
-    s_status_valid = false;
-    s_record_time = 0;
-    s_remain_capacity = 0;
-    s_shooting_mode = 0xff;
-    s_sequence = 0x0100;
+    clear_status();
     s_sender = 0x02;
     s_identity_probe_waiting = false;
     s_identity_probe_received = false;
-    s_battery_received = false;
-    s_record_state_received = false;
-    s_saving = false;
 }
 
 void dji_action2_detach(void)
@@ -454,18 +519,17 @@ esp_err_t dji_action2_trigger_pairing(void)
     }
     vTaskDelay(pdMS_TO_TICKS(120));
     if (result == ESP_OK) {
+        s_stage = DJI_ACTION2_WAITING_APPROVAL;
         result = send_duml(0x07, 0x40, 0x07, 0x45, s_pair_request, sizeof(s_pair_request));
     }
-    s_stage = result == ESP_OK ? DJI_ACTION2_WAITING_APPROVAL : DJI_ACTION2_REJECTED;
+    if (result != ESP_OK) s_stage = DJI_ACTION2_REJECTED;
     ESP_LOGI(TAG, "Session pairing request: %s", esp_err_to_name(result));
     return result;
 }
 
 esp_err_t dji_action2_begin_session(void)
 {
-    s_battery_received = false;
-    s_record_state_received = false;
-    s_saving = false;
+    clear_status();
     s_official_heartbeat_replies = 0;
     s_polled_status_replies = 0;
     s_polled_status_raw = 0;
@@ -484,17 +548,63 @@ esp_err_t dji_action2_begin_session(void)
     return dji_action2_trigger_pairing();
 }
 
-esp_err_t dji_action2_set_recording(bool start)
+static bool refresh_mode(uint8_t *mode)
 {
-    if (s_record_pending || !recording_fresh() || s_saving) {
+    if (!poll_info(A2_MODE, true)) return false;
+    for (unsigned i = 0; i < 20 && s_stage == DJI_ACTION2_READY; ++i) {
+        vTaskDelay(pdMS_TO_TICKS(25));
+        action2_status_t info = read_status();
+        if (!info.mode_query.pending) {
+            if (!info.mode_query.answered) return false;
+            *mode = info.mode;
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool prepare_video(bool auto_video)
+{
+    uint8_t mode;
+    if (!refresh_mode(&mode)) {
+        /* Older firmware may only implement 02/70. Never override a previously
+         * observed mode or attempt a mode write on an unconfirmed reply. */
+        action2_status_t info = read_status();
+        return !info.has_mode && info.mode_query.pending && !auto_video && standby();
+    }
+    if (mode == A2_VIDEO) return standby();
+    if (mode != A2_PHOTO || !auto_video || !standby()) return false;
+    const uint8_t video = A2_VIDEO;
+    unsigned before = s_polled_status_replies;
+    if (send_duml(1, 0x40, 2, 0xe1, &video, 1) != ESP_OK) return false;
+    /* Write once. Only proceed after BOTH new video mode and idle status. */
+    for (unsigned i = 0; i < 4 && s_stage == DJI_ACTION2_READY; ++i) {
+        vTaskDelay(pdMS_TO_TICKS(250));
+        if (refresh_mode(&mode) && mode == A2_VIDEO && before != s_polled_status_replies)
+            return standby();
+    }
+    return false;
+}
+
+esp_err_t dji_action2_set_recording(bool start, bool auto_video)
+{
+    if (s_record_pending || !recording_fresh() || s_saving || s_preparing) {
         s_last_result = -1;
         return ESP_ERR_INVALID_STATE;
     }
-
     if (s_recording == start) return ESP_OK;
+    if (start) {
+        s_preparing = true;
+        bool ready = prepare_video(auto_video);
+        s_preparing = false;
+        if (!ready || !standby()) {
+            s_last_result = -1;
+            return ESP_ERR_INVALID_STATE;
+        }
+    }
     uint8_t payload = start ? 0x01 : 0x00;
     s_record_target = start;
-    s_record_command_sequence = s_sequence++;
+    s_record_command_sequence = (uint16_t)s_sequence++;
     s_record_command_tick = xTaskGetTickCount();
     s_record_pending = true;
     s_record_state_received = false;
@@ -526,11 +636,14 @@ void dji_action2_get_state(dji_action2_state_t *state)
         .recording = s_recording,
         .recording_valid = recording_fresh(),
         .saving = s_saving,
-        .battery = s_battery,
-        .battery_valid = s_stage == DJI_ACTION2_READY && s_battery_received &&
-            (TickType_t)(xTaskGetTickCount() - s_battery_tick) < pdMS_TO_TICKS(10000),
-        .command_pending = s_record_pending,
+        .command_pending = s_record_pending || s_preparing,
         .last_command_result = s_last_result,
         .rssi = diagnostics.rssi,
     };
+    if (state->stage == DJI_ACTION2_READY) {
+        action2_status_t info = read_status();
+        state->battery_valid = action2_snapshot(&info, now_ms(), standby(), &state->snapshot);
+        state->snapshot.starting = s_polled_status_raw == 0x41 &&
+            (TickType_t)(xTaskGetTickCount() - s_record_state_tick) < pdMS_TO_TICKS(5000);
+    }
 }

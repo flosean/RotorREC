@@ -2,6 +2,8 @@
  * SPDX-FileCopyrightText: 2021-2022 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Apache-2.0
+ *
+ * Modified by RotorREC. Use the local header path and translate panel comments.
  */
 
 #include <stdlib.h>

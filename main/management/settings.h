@@ -21,6 +21,7 @@ typedef struct {
     bool auto_stop;
     uint16_t low_remaining_seconds; /* 0 disables; only confirmed telemetry is used. */
     bool heads_up_warnings;
+    bool action2_auto_video;
 } rr_settings_t;
 
 rr_settings_t rr_settings_defaults(uint8_t user_mode_id);
@@ -32,7 +33,7 @@ bool rr_control_decode(uint32_t raw, rr_settings_t *settings);
 
 /* Empty rows retain the built-in layout. Templates expand to at most 16 OSD cells. */
 typedef struct { uint8_t version; char rows[4][64]; } rr_osd_layout_t;
-#define RR_OSD_TOKEN_COUNT 10
+#define RR_OSD_TOKEN_COUNT 14
 /* Match a token and advance offset, or return -1 without consuming text. */
 int rr_osd_token(const char *text, unsigned *offset);
 bool rr_osd_layout_valid(const rr_osd_layout_t *layout);

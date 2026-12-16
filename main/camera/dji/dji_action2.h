@@ -2,6 +2,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "../camera_types.h"
 
 #ifndef RR_CONTROLLER_HOST_TEST
 #include "esp_err.h"
@@ -22,7 +23,7 @@ typedef struct {
     bool recording_valid;
     bool saving;
     bool battery_valid;
-    uint8_t battery;
+    camera_snapshot_t snapshot;
     bool command_pending;
     int last_command_result;
     int8_t rssi;
@@ -37,6 +38,6 @@ void dji_action2_reset(void);
 void dji_action2_detach(void);
 esp_err_t dji_action2_begin_session(void);
 esp_err_t dji_action2_trigger_pairing(void);
-esp_err_t dji_action2_set_recording(bool recording);
+esp_err_t dji_action2_set_recording(bool recording, bool auto_video);
 bool dji_action2_is_ready(void);
 void dji_action2_get_state(dji_action2_state_t *state);

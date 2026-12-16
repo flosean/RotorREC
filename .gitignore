@@ -8,6 +8,20 @@ sdkconfig.old
 archive/
 captures/
 hardware/
+# Local board notes and design files
+docs/c3-mini-*.md
+*.kicad_pcb
+*.kicad_sch
+*.epro
+*.eprj
+*.gbr
+*.drl
+*.step
+*.stp
+# Local research and product comparisons
+docs/*-comparison-*.md
+docs/*-evaluation.md
+docs/*-research.md
 docs/research/
 docs/reference/
 docs/vendor/

@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Waveshare
+ * SPDX-License-Identifier: Apache-2.0
+ * Modified by RotorREC. Size the draw buffer for 20 landscape rows.
+ */
 #pragma once
 #include <stdio.h>
 #include "freertos/FreeRTOS.h"

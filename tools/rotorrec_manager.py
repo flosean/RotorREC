@@ -18,8 +18,10 @@ TELEMETRY = 12
 OSD_LAYOUT, SET_OSD_LAYOUT = 13, 14
 RESET = 18
 OSD_TOKENS = "{state} {battery} {elapsed} {remaining} {format} {space} {mode} {preset} {tags} {eis}"
-OSD_TOKEN = re.compile("|".join(map(re.escape, OSD_TOKENS.split())))
+ACTION2_TOKENS = "{voltage} {bat_temp} {current} {total}"
+OSD_TOKEN = re.compile("|".join(map(re.escape, OSD_TOKENS.split() + ACTION2_TOKENS.split())))
 CAMERAS = {"action2": 2, "dji-rsdk": 1, "gopro": 3, "nano": 4}
+ACTION2_HINT = "On a recording request in photo standby, switch to video and verify before recording."
 NANO_LABEL = "DJI Osmo Nano (experimental)"
 NANO_HINT = "Wake Nano manually. First pairing may require approval on the Vision Dock."
 BOARDS = {"rotorrec_esp32c3": 5, "rotorrec_c3_mini_r1": 5, "rotorrec_c3_mini_r4": 5, "rotorrec_esp32c6": 13}
@@ -27,7 +29,7 @@ RECORD_MODES = {"USER": 0, "ARM": 1, "Button": 2, "Combi": 3, "Off": 4}
 MODE_NAMES = {number: name for name, number in RECORD_MODES.items()}
 CONTROL_KEYS = {"record_mode", "stop_delay_seconds", "auto_record", "auto_stop", "low_remaining_seconds", "heads_up_warnings"}
 GOPRO_KEYS = {"gopro_auto_wake", "hilight_user"}
-SETTINGS_KEYS = {"osd_lines", "led_percent", "low_battery_percent"} | CONTROL_KEYS | GOPRO_KEYS
+SETTINGS_KEYS = {"osd_lines", "led_percent", "low_battery_percent", "action2_auto_video"} | CONTROL_KEYS | GOPRO_KEYS
 NUMERIC_LIMITS = {"led_percent": (1, 100), "low_battery_percent": (0, 100),
                   "stop_delay_seconds": (0, 30), "low_remaining_seconds": (0, 3600)}
 MAX_PAYLOAD = 1040
@@ -37,7 +39,7 @@ PHASES = ("Starting", "Idle", "Searching", "Waiting for approval", "Connecting A
           "Pairing rejected", "Status subscription failed", "Link Pause — hold BOOT to resume")
 
 
-def encode_layout(rows):
+def encode_layout(rows, *, action2_tokens=True):
     if not isinstance(rows, list) or len(rows) != 4:
         raise ValueError("OSD needs four rows")
     wire = bytearray(257)
@@ -48,6 +50,8 @@ def encode_layout(rows):
         literal, count = OSD_TOKEN.subn("", row)
         if "{" in literal or "}" in literal or count > 8:
             raise ValueError("Unknown OSD token or more than eight tokens in one row")
+        if not action2_tokens and any(token in row for token in ACTION2_TOKENS.split()):
+            raise ValueError("Update firmware to use Action 2 telemetry tokens")
         wire[1 + i * 64:1 + i * 64 + len(row)] = row.encode("ascii")
     return bytes(wire)
 
@@ -66,9 +70,10 @@ def decode_layout(wire):
 
 
 def decode_settings(raw):
-    if type(raw) is not int or raw < 0 or raw > 0xFFFFFFFF or raw & 0xFF080000 != 0x01000000:
+    if type(raw) is not int or raw < 0 or raw > 0xFFFFFFFF or raw & 0xFF000000 != 0x01000000:
         raise ValueError("Unsupported or invalid settings format")
     value = dict(gopro_auto_wake=not (raw & (1 << 23)), hilight_user=(raw >> 20) & 7,
+                 action2_auto_video=bool(raw & (1 << 19)),
                  user_mode_id=40 + (raw & 3), osd_lines=4 if raw & 4 else 2,
                  link_paused=bool(raw & 8), led_percent=(raw >> 4) & 127,
                  low_battery_percent=(raw >> 11) & 127, owns_extra_lines=bool(raw & (1 << 18)))
@@ -85,6 +90,9 @@ def encode_settings(value):
     wake = value.get("gopro_auto_wake", True)
     if type(wake) is not bool:
         raise ValueError("Invalid GoPro auto wake value")
+    auto_video = value.get("action2_auto_video", False)
+    if type(auto_video) is not bool:
+        raise ValueError("Invalid Action 2 auto video value")
     tag = value.get("hilight_user", 0)
     if type(tag) is not int or not 0 <= tag <= 4 or tag + 39 == value.get("user_mode_id"):
         raise ValueError("HiLight needs a separate USER 1-4 or 0 to disable")
@@ -95,7 +103,8 @@ def encode_settings(value):
             not _valid_number("low_battery_percent", value.get("low_battery_percent")) or
             (value["osd_lines"] == 4 and not value["owns_extra_lines"])):
         raise ValueError("Invalid USER, OSD, LED, battery threshold or pause setting")
-    return (0x01000000 | (int(not wake) << 23) | (tag << 20) | (value["user_mode_id"] - 40) | (4 if value["osd_lines"] == 4 else 0) |
+    return (0x01000000 | (int(not wake) << 23) | (tag << 20) | (int(auto_video) << 19) |
+            (value["user_mode_id"] - 40) | (4 if value["osd_lines"] == 4 else 0) |
             (8 if value["link_paused"] else 0) | (value["led_percent"] << 4) |
             (value["low_battery_percent"] << 11) | (int(value["owns_extra_lines"]) << 18))
 
@@ -128,9 +137,15 @@ def _saved_settings(info):
     return saved
 
 
+def _can_set_action2_video(info):
+    return info.get("camera") == CAMERAS["action2"] and info.get("action2_controls") == 1
+
+
 def describe_status(value):
     phase = value.get("phase", 0)
+    telemetry = value.get("telemetry")
     nano = value.get("camera") == CAMERAS["nano"]
+    action2 = value.get("camera") == CAMERAS["action2"]
     camera = {1: "DJI R SDK", 2: "DJI Action 2", 3: "GoPro", 4: NANO_LABEL}.get(value.get("camera"), "Unknown")
     recording = "Recording" if value.get("recording") else "Standby"
     if value.get("command_pending"):
@@ -139,17 +154,18 @@ def describe_status(value):
         recording = "Camera busy / saving"
     elif not value.get("recording_valid"):
         recording = "Recording status unavailable"
-    feedback = {1: "Waiting for recording start", 2: "Waiting for recording stop",
+    feedback = {1: "Starting recording — awaiting camera confirmation", 2: "Waiting for recording stop",
                 3: "Recording start failed", 4: "Camera has not stopped recording",
                 5: "Recording state unknown — check camera",
                 6: "Recording stopped unexpectedly — check camera"}
-    recording = feedback.get(value.get("record_result"), recording)
-    if not value.get("record_result") and value.get("stop_delay_remaining"):
+    if value.get("record_result") in feedback:
+        recording = feedback[value["record_result"]]
+    elif value.get("stop_delay_remaining"):
         recording = f"Stop requested in {value['stop_delay_remaining']} seconds; wait for camera confirmation"
+    elif telemetry and telemetry.get("starting"):
+        recording = feedback[1]
     battery = f"{value['battery']}%" if value.get("battery_valid") else "Unavailable"
     phase_label = PHASES[phase] if 0 <= phase < len(PHASES) else "Unknown state"
-    if value.get("board") == "rotorrec_c3_mini_r4" and phase == 13:
-        phase_label = "Link Pause — short JP1 for 2 seconds and release to resume"
     if nano and phase == 4:
         phase_label = "Connecting Osmo Nano"
     result = (f"RotorREC {value.get('version', '?')} | {camera}\n"
@@ -164,21 +180,32 @@ def describe_status(value):
         result += "\nSettings storage needs recovery; camera changes are unavailable."
     if value.get("stop_storage_error"):
         result += "\nPending STOP could not be saved; check the camera before restart or power off."
-    if "telemetry" in value:
-        telemetry = value["telemetry"]
+    if telemetry is not None:
         def duration(seconds):
             return "Unknown" if seconds is None else f"{seconds // 60}:{seconds % 60:02d}"
+        storage = "Storage" if action2 else "INT" if nano else "SD"
+        free = telemetry.get("remain_capacity")
+        capacity = f"{free} MB" if free is not None else "Unknown"
+        if telemetry.get("total_capacity") is not None:
+            capacity += f" free / {telemetry['total_capacity']} MB total"
         result += (f"\nREC {'~' if telemetry.get('record_time_estimated') else ''}{duration(telemetry.get('record_time'))}"
                    f" | Remaining {duration(telemetry.get('remain_time'))}"
-                   f" | {'INT' if nano else 'SD'} {str(telemetry['remain_capacity']) + ' MB' if telemetry.get('remain_capacity') is not None else 'Unknown'}"
+                   f" | {storage} {capacity}"
                    f" | {telemetry.get('parameters') or 'Format unknown'}")
         for key in ("mode", "eis", "preset", "hilights"):
             if telemetry.get(key) not in (None, ""):
                 result += f" | {key} {telemetry[key]}"
+        if telemetry.get("battery_mv") is not None:
+            result += f" | Battery voltage {telemetry['battery_mv']} mV"
+        if telemetry.get("battery_temp_c10") is not None:
+            result += f" | Battery temp {telemetry['battery_temp_c10'] / 10:.1f} °C"
+        if telemetry.get("battery_ma") is not None:
+            result += f" | Battery current {telemetry['battery_ma']} mA (experimental)"
         warnings = {1: "No SD card", 2: "SD full", 4: "SD format error", 8: "SD write speed error",
                     16: "Select video mode", 32: "Camera hot", 64: "Camera cold",
                     128: "Low remaining recording time", 256: "Low camera battery",
-                    512: "Wake camera", 1024: "Pre-record buffer only", 2048: "Internal storage full"}
+                    512: "Wake camera", 1024: "Pre-record buffer only", 2048: "Internal storage full",
+                    4096: "Storage full"}
         active = [message for bit, message in warnings.items() if telemetry.get("warnings", 0) & bit]
         if active:
             result += "\nWARNING: " + "; ".join(active)
@@ -189,6 +216,8 @@ def describe_status(value):
                    f"{str(settings['low_battery_percent']) + '%' if settings['low_battery_percent'] else 'Off'}")
         if not nano and not settings["gopro_auto_wake"]:
             result += " | GoPro auto wake off"
+        if _can_set_action2_video(value):
+            result += " | Action 2 auto video " + ("on" if settings["action2_auto_video"] else "off")
         if settings["hilight_user"]:
             result += f" | GoPro HiLight USER{settings['hilight_user']}"
         if value.get("saved_settings_raw", value["settings_raw"]) != value["settings_raw"]:
@@ -322,9 +351,10 @@ class Client:
         return value
 
     def set_layout(self, rows):
-        wire = encode_layout(rows)
-        if self.info().get("osd_layout_version") != 1:
+        current = self.info()
+        if current.get("osd_layout_version") != 1:
             raise ValueError("Update firmware to edit the OSD layout")
+        wire = encode_layout(rows, action2_tokens=current.get("action2_controls") == 1)
         self.request(SET_OSD_LAYOUT, wire)
         if self.info().get("saved_osd_layout") != rows:
             raise ValueError("Saved OSD layout did not match")
@@ -400,6 +430,10 @@ class Client:
             raise ValueError("Update firmware before changing recording controls")
         if changes.keys() & GOPRO_KEYS and current.get("gopro_controls") != 1:
             raise ValueError("Update firmware before changing GoPro controls")
+        if current.get("action2_controls") != 1 and ("action2_auto_video" in changes or value["action2_auto_video"]):
+            raise ValueError("Update firmware before changing Action 2 controls")
+        if "action2_auto_video" in changes and current.get("camera") != CAMERAS["action2"]:
+            raise ValueError("Select Action 2 before changing auto video")
         value.update(changes)
         value["owns_extra_lines"] |= value["osd_lines"] == 4
         raw = encode_settings(value)
@@ -648,6 +682,8 @@ def gui():
         ("Heads-up warnings", "heads_up_warnings", ("On", "Off"), "On"),
         ("GoPro auto wake", "gopro_auto_wake", ("On", "Off"), "On"),
     ])
+    add_fields(5, [("Action 2 auto video", "action2_auto_video", ("On", "Off"), "Off")])
+    ttk.Label(fields["action2_auto_video"].master, text=ACTION2_HINT, wraplength=600).pack(side="left", padx=3)
     last_info = {}
     ttk.Label(frame, text="Read status before saving. Settings / Link Pause restart the ESP; pairing is retained.").pack(anchor="w")
     buttons = ttk.Frame(frame); buttons.pack(fill="x", pady=8)
@@ -663,6 +699,7 @@ def gui():
     def unavailable(key):
         return ((key in CONTROL_KEYS and "control_raw" not in last_info) or
                 (key in GOPRO_KEYS and last_info.get("gopro_controls") != 1) or
+                (key == "action2_auto_video" and not _can_set_action2_video(last_info)) or
                 (key == "gopro_auto_wake" and last_info.get("camera") == CAMERAS["nano"]))
 
     def refresh_controls():
@@ -769,7 +806,9 @@ def gui():
         popup = tk.Toplevel(root); popup.title("OSD layout — 16 visible cells per row")
         popup.transient(root)
         popup.grab_set()
-        ttk.Label(popup, text=OSD_TOKENS + "\nASCII text. Blank keeps the default. Errors occupy row 1.").pack(padx=12, pady=8)
+        action2_tokens = last_info.get("action2_controls") == 1
+        tokens = OSD_TOKENS + ("\n" + ACTION2_TOKENS if action2_tokens else "")
+        ttk.Label(popup, text=tokens + "\nASCII text. Blank keeps the default. Errors occupy row 1.").pack(padx=12, pady=8)
         entries = []
         for i, value in enumerate(last_info["saved_osd_layout"]):
             row = ttk.Frame(popup); row.pack(fill="x", padx=12, pady=3)
@@ -778,7 +817,7 @@ def gui():
         def save():
             rows = [field.get() for field in entries]
             try:
-                encode_layout(rows)
+                encode_layout(rows, action2_tokens=action2_tokens)
             except ValueError as exc:
                 messagebox.showerror("Invalid OSD layout", str(exc), parent=popup)
                 return
@@ -876,6 +915,7 @@ def main():
                               type=lambda text, k=key: _setting_number(k, text))
     settings.add_argument("--hilight-user", type=int, choices=range(5), help="GoPro HiLight USER (0 disables)")
     settings.add_argument("--record-mode", choices=RECORD_MODES)
+    settings.add_argument("--action2-auto-video", action=argparse.BooleanOptionalAction, help=ACTION2_HINT)
     for option in ("auto-record", "auto-stop", "heads-up-warnings", "gopro-auto-wake"):
         settings.add_argument("--" + option, action=argparse.BooleanOptionalAction, default=None)
     pause = commands.add_parser("link-pause", help="Save Link Pause on/off and restart; retains pairing")

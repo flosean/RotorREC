@@ -13,6 +13,7 @@
 | USER | USER1–USER4 | 原 `menuconfig` 設定，通常 USER1 |
 | GoPro HiLight | 0 關閉，1–4 為獨立 USER 瞬時按鍵，不能與錄影開關相同 | 0 |
 | GoPro 自動喚醒 | 開／關，關閉時須能辨識相機已清醒的廣播 | 開 |
+| [Action 2 自動切回影片](action2.md) | 收到開始錄影要求且確認拍照待機時才切換。讀回影片模式與待機狀態後才要求錄影 | 關 |
 | OSD | 2 或 4 行 | 2 行 |
 | C3 LED 亮度 | 1–100% | 5%，保持原亮度；C6 保存同一設定但 LCD 不受影響 |
 | 相機低電量門檻 | 0–100% | 0＝關閉 |
@@ -23,7 +24,7 @@
 | 剩餘錄影時間警告 | 0–3600 秒；0＝關閉 | 0 |
 | Heads-up | 一般溫度提醒開／關；重要錯誤不受影響 | 開 |
 
-[GoPro 與 DJI 操作示例和降版注意事項](camlink-comparison-2026-12-12.md)。管理器以 INFO 的 gopro_controls=1 辨識新功能。settings_raw 的 bit 20–22 儲存 HiLight USER 編號，bit 23 為 1 時關閉自動喚醒。舊設定這四個 bit 皆為零。
+`settings_raw` 的 bit 19 啟用 Action 2 自動切回影片，舊設定預設為 0。管理器只在選用 Action 2 且 INFO 回報 `action2_controls=1` 時開放此設定。GoPro 的 `gopro_controls=1` 對應 bit 20–22 的 HiLight USER 編號及 bit 23 的停用自動喚醒選項。詳見[HiLight 操作](gopro.md#hilight)與[降版注意事項](#降版前的設定)。
 
 新錄影設定與舊基本設定合併保存於版本化 `settings_v2`；缺少此 key 時才從舊 `settings_v1` 遷移。四位元組舊管理請求保留新欄位，八位元組請求更新兩部分；損壞或未知版本不默默重設。INFO 同時提供目前及已保存的兩組值。
 
@@ -47,6 +48,10 @@ python tools/rotorrec_manager.py --port COM7 --direct reset factory --confirm
 
 設定採單一版本化 NVS key；缺少 key 的舊安裝使用上述預設。格式毀損或未支援版本會回報 storage error 並阻止 BLE 啟動，不會自動刪除配對。若保存完成但重啟未完成，INFO 會顯示等待重啟的設定；主機不會將讀回不一致當作成功。
 
+## 降版前的設定
+
+舊版可能拒讀新設定。若要退回不支援這些欄位的韌體，先關閉 Action 2 自動切回影片和 GoPro HiLight，開啟 GoPro 自動喚醒，再移除目標版本不支援的 OSD 欄位，例如 `{preset}`、`{tags}`、`{eis}`、`{voltage}`、`{bat_temp}`、`{current}` 與 `{total}`。儲存、重啟並讀回設定後再降版。
+
 ## 四行顯示
 
 在 Betaflight OSD 手動啟用並放置 Custom Messages 1–4；RotorREC 不自動更改 FC 版面。每行最多 16 bytes，僅輸出 ASCII。
@@ -56,7 +61,9 @@ python tools/rotorrec_manager.py --port COM7 --direct reset factory --confirm
 | 1 | `CAM REC 02:15` | 依相機確認的錄影狀態；有效時間或明示 `~` 的推算計時 |
 | 2 | `B53% R01:30` | 電量＋有效剩餘 video 時間；缺欄位時保留 `CAM BAT 53%` |
 | 3 | `4K16:9 60` | 有效的解析度／FPS；未知為 `CAM SETTINGS --` |
-| 4 | `SD 128000MB` | 相機回報剩餘容量，單位 MB；未知為 `SD --` |
+| 4 | `MEM 12800MB` | `{space}` 顯示可用空間。Action 2 用 `MEM` 表示目前使用的儲存媒體，Nano 用 `INT`，其餘用 `SD` |
+
+韌體回報 `action2_controls=1` 時可使用 `{voltage}` 電池電壓、`{bat_temp}` 電池溫度、`{current}` 電池電流（實驗性）和 `{total}` 總容量。電池溫度不代表機身溫度。這些欄位不需要開啟自動切回影片。
 
 R SDK 資料在斷線、命令後或超過五秒未更新時失效。拍照／未知模式的時間不當作 video 秒數；慢動作 FPS multiplier 不冒充真實 FPS。真正的 0 秒或 0 MB 可顯示；sentinel 與未確認值顯示未知。Action 2 僅在觀察到確認 OFF→ON 後推算並標記 `~`，未知逾五秒或重連會清除。GoPro 解析可用的實際時間、容量、解析度／FPS；選配查詢不可用時退回基本狀態，不能推定所有機種都有這些欄位。
 

@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Waveshare
+ * SPDX-License-Identifier: Apache-2.0
+ * Modified by RotorREC. Rotate the display and apply the panel offset on the rotated axis.
+ */
 #include "LVGL_Driver.h"
 
 static const char *TAG_LVGL = "WS_LVGL";

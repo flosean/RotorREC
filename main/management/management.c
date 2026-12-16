@@ -280,7 +280,7 @@ static esp_err_t info(void)
         "\"settings_raw\":%lu,\"saved_settings_raw\":%lu,\"user_mode_id\":%u,\"osd_lines\":%u,"
         "\"osd_owned_lines\":%u,\"led_percent\":%u,\"low_battery_percent\":%u,\"link_paused\":%u,"
         "\"control_raw\":%lu,\"saved_control_raw\":%lu,\"stop_delay_remaining\":%u,\"stop_storage_error\":%d,"
-        "\"telemetry_version\":1,\"gopro_controls\":1,\"nano_capable\":1,\"osd_layout_version\":1,"
+        "\"telemetry_version\":1,\"gopro_controls\":1,\"action2_controls\":1,\"nano_capable\":1,\"osd_layout_version\":1,"
         "\"wifi_capable\":1,\"wifi_active\":%u,\"reset_capable\":1,\"reset_pending\":%lu}",
         app->project_name, app->version, (unsigned long)(next ? next->size : 0),
         (unsigned)s_camera, (unsigned)state.phase, state.pairing_code,
@@ -295,10 +295,10 @@ static esp_err_t info(void)
         state.stop_delay_remaining, s_stop_storage, ground_wifi_active(), (unsigned long)rr_reset_pending());
     return json_reply(n);
 }
-static const char *json_number(char text[16], bool valid, uint32_t value)
+static const char *json_number(char text[21], bool valid, int64_t value)
 {
-    if (valid) snprintf(text, 16, "%lu", (unsigned long)value);
-    else strcpy(text, "null");
+    if (!valid) return "null";
+    snprintf(text, 21, "%lld", (long long)value);
     return text;
 }
 static void json_label(char out[41], const char input[21])
@@ -317,13 +317,14 @@ static esp_err_t telemetry(void)
     camera_controller_get_state(&state);
     const camera_snapshot_t *v = &state.snapshot;
     bool valid = state.phase == CAMERA_PHASE_READY && v->valid;
-    char numbers[9][16], parameters[41], mode[41];
+    char numbers[13][21], parameters[41], mode[41];
     json_label(parameters, v->parameters_valid && valid ? v->parameters : "");
     json_label(mode, v->mode_valid && valid ? v->mode : "");
     int n = snprintf((char *)s_reply.payload + 4, RR_PAYLOAD_MAX - 4,
         "{\"warnings\":%u,\"record_time\":%s,\"record_time_estimated\":%u,\"remain_time\":%s,"
         "\"remain_capacity\":%s,\"storage\":%s,\"temperature\":%s,\"cold\":%s,\"write_speed_error\":%s,"
-        "\"parameters\":\"%s\",\"mode\":\"%s\",\"preset\":%s,\"hilights\":%s,\"eis\":\"%.4s\"}", state.warnings,
+        "\"parameters\":\"%s\",\"mode\":\"%s\",\"preset\":%s,\"hilights\":%s,\"eis\":\"%.4s\","
+        "\"total_capacity\":%s,\"battery_mv\":%s,\"battery_temp_c10\":%s,\"battery_ma\":%s,\"starting\":%u}", state.warnings,
         json_number(numbers[0], valid && v->record_time_valid, v->record_time),
         valid && v->record_time_valid && v->record_time_estimated,
         json_number(numbers[1], valid && v->remain_time_valid, v->remain_time),
@@ -333,7 +334,11 @@ static esp_err_t telemetry(void)
         json_number(numbers[5], valid && v->cold_valid, v->cold),
         json_number(numbers[6], valid && v->write_speed_valid, v->write_speed_error), parameters, mode,
         json_number(numbers[7], valid && v->preset_valid, v->preset),
-        json_number(numbers[8], valid && v->hilights_valid, v->hilights), valid ? v->eis : "");
+        json_number(numbers[8], valid && v->hilights_valid, v->hilights), valid ? v->eis : "",
+        json_number(numbers[9], valid && v->total_capacity_valid, v->total_capacity),
+        json_number(numbers[10], valid && v->battery_mv_valid, v->battery_mv),
+        json_number(numbers[11], valid && v->battery_temp_valid, v->battery_temp_c10),
+        json_number(numbers[12], valid && v->battery_ma_valid, v->battery_ma), valid && v->starting);
     return json_reply(n);
 }
 static esp_err_t begin_update(const rr_packet_t *p)
@@ -479,6 +484,7 @@ static esp_err_t execute(const rr_packet_t *p)
         if (p->length == 4) {
             candidate.hilight_user = s_saved_settings.hilight_user;
             candidate.gopro_auto_wake = s_saved_settings.gopro_auto_wake;
+            candidate.action2_auto_video = s_saved_settings.action2_auto_video;
         }
         /* Legacy clients can edit old fields without resetting new control options. */
         uint32_t control = p->length == 8 ? rr_u32(p->payload + 4) : rr_control_encode(&s_saved_settings);

@@ -119,6 +119,10 @@ class Checks(unittest.TestCase):
             self.assertEqual(m._settings_changes(run.call_args.args[0]), {
                 "low_remaining_seconds": 3600, "led_percent": 1, "gopro_auto_wake": False,
                 "user_mode_id": 41, "record_mode": 3})
+            for option, enabled in (("--action2-auto-video", True), ("--no-action2-auto-video", False)):
+                with patch("sys.argv", args + [option]):
+                    m.main()
+                self.assertEqual(m._settings_changes(run.call_args.args[0]), {"action2_auto_video": enabled})
 
     def test_invalid_edits_do_not_open_the_fc_port(self):
         serial_port = Mock()
@@ -149,6 +153,42 @@ class Checks(unittest.TestCase):
              patch.object(client, "request") as request, patch.object(client, "reboot", return_value={"osd_layout": rows}):
             self.assertEqual(client.set_layout(rows)["osd_layout"], rows)
             self.assertEqual(request.call_args.args, (m.SET_OSD_LAYOUT, m.encode_layout(rows)))
+
+    def test_action2_tokens_require_new_firmware(self):
+        rows = ["{voltage}", "{bat_temp}", "{current}", "{space}/{total}"]
+        self.assertEqual(m.decode_layout(m.encode_layout(rows)), rows)
+        client = m.Client(FakePort())
+        info = dict(osd_layout_version=1, saved_osd_layout=rows)
+        client.info = lambda: info
+        client.reboot = lambda: {"osd_layout": rows}
+        with self.assertRaisesRegex(ValueError, "Action 2 telemetry"):
+            client.set_layout(rows)
+        self.assertEqual(client.port.requests, [])
+        info["action2_controls"] = 1
+        self.assertEqual(client.set_layout(rows)["osd_layout"], rows)
+
+    def test_action2_telemetry_distinguishes_starting_and_storage(self):
+        telemetry = dict(starting=1, remain_capacity=11176, total_capacity=22817, remain_time=740,
+                         mode="VIDEO", parameters="4K30 16:9", battery_mv=4372, battery_ma=-103, battery_temp_c10=-3)
+        value = dict(camera=2, recording_valid=1, recording=0, telemetry=telemetry)
+        status = m.describe_status(value)
+        for text in ("Starting recording — awaiting camera confirmation", "Remaining 12:20",
+                     "Storage 11176 MB free / 22817 MB total", "mode VIDEO", "4K30 16:9",
+                     "Battery voltage 4372 mV", "Battery temp -0.3 °C", "Battery current -103 mA (experimental)"):
+            self.assertIn(text, status)
+        self.assertNotIn("Standby", status)
+        self.assertNotIn("SD", status)
+        self.assertIn("Recording start failed", m.describe_status(value | dict(record_result=3)))
+        telemetry.update(starting=0, remain_capacity=0, total_capacity=None, warnings=4096,
+                         battery_mv=None, battery_ma=0, battery_temp_c10=0)
+        status = m.describe_status(value)
+        self.assertIn("Standby", status)
+        self.assertIn("Storage 0 MB", status)
+        self.assertIn("Storage full", status)
+        self.assertIn("0.0 °C", status)
+        self.assertIn("0 mA", status)
+        self.assertNotIn("None", status)
+        self.assertNotIn("mV", status)
 
     def test_telemetry_reply_and_warning_text(self):
         client = m.Client(types.SimpleNamespace())
@@ -273,21 +313,23 @@ class Checks(unittest.TestCase):
         self.assertEqual(commands, [m.PAIR, m.EXIT, "closed"])
 
     def test_settings_golden_and_validation(self):
-        defaults = dict(gopro_auto_wake=True, hilight_user=0, user_mode_id=40, osd_lines=2, led_percent=5,
+        defaults = dict(gopro_auto_wake=True, hilight_user=0, action2_auto_video=False, user_mode_id=40, osd_lines=2, led_percent=5,
                         low_battery_percent=0, link_paused=False, owns_extra_lines=False)
         self.assertEqual(m.encode_settings(defaults), 0x01000050)
+        self.assertEqual(m.encode_settings(defaults | dict(action2_auto_video=True)), 0x01080050)
+        self.assertTrue(m.decode_settings(0x01080050)["action2_auto_video"])
         self.assertEqual(m.encode_settings(defaults | dict(hilight_user=2)), 0x01200050)
         self.assertEqual(m.decode_settings(0x01200050)["hilight_user"], 2)
         for bad in (1, 5, True, -1):
             with self.assertRaises(ValueError):
                 m.encode_settings(defaults | dict(hilight_user=bad))
         self.assertEqual(m.decode_settings(0x01000050), defaults)
-        for raw in (0, -1, 0x100000000, 0x02000050, 0x01080050, 0x01000000, 0x01000054, True):
+        for raw in (0, -1, 0x100000000, 0x02000050, 0x01000000, 0x01000054, True):
             with self.subTest(raw=raw), self.assertRaises(ValueError):
                 m.decode_settings(raw)
         for change in (dict(user_mode_id=39), dict(osd_lines=3), dict(led_percent=0),
                        dict(led_percent=101), dict(low_battery_percent=101), dict(link_paused=1),
-                       dict(user_mode_id=True)):
+                       dict(user_mode_id=True), dict(action2_auto_video=1)):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 m.encode_settings(defaults | change)
         for user in range(40, 44):
@@ -325,6 +367,29 @@ class Checks(unittest.TestCase):
         info.update(client.set_settings(hilight_user=2, gopro_auto_wake=False))
         self.assertEqual(client.set_settings(link_paused=True)["settings_raw"], 0x01A00058)
         with self.assertRaises(ValueError): client.set_settings(user_mode_id=41)
+
+    def test_action2_auto_video_gated_and_preserved_across_cameras(self):
+        client = m.Client(FakePort())
+        info = dict(camera=2, settings_raw=0x01000050, control_raw=0x01400328)
+        client.info = lambda: info
+        client.reboot = lambda **kw: kw
+        with self.assertRaisesRegex(ValueError, "Action 2 controls"):
+            client.set_settings(action2_auto_video=True)
+        info.update(saved_settings_raw=0x01080050)
+        with self.assertRaisesRegex(ValueError, "Action 2 controls"):
+            client.set_settings(link_paused=True)
+        info.update(camera=4, action2_controls=1)
+        with self.assertRaisesRegex(ValueError, "Select Action 2"):
+            client.set_settings(action2_auto_video=False)
+        self.assertEqual(client.port.requests, [])
+        info.update(camera=2, saved_settings_raw=0x01A00050)
+        result = client.set_settings(action2_auto_video=True)
+        self.assertEqual(result, dict(settings_raw=0x01A80050, control_raw=0x01400328))
+        self.assertIn("Action 2 auto video on", m.describe_status(info | result))
+        info.update(camera=3, saved_settings_raw=result["settings_raw"])
+        self.assertEqual(client.set_settings(link_paused=True)["settings_raw"], 0x01A80058)
+        info.update(camera=2)
+        self.assertEqual(client.set_settings(action2_auto_video=False)["settings_raw"], 0x01A00050)
 
     def test_settings_rejection_never_reboots(self):
         client = m.Client(FakePort(error=0x103))

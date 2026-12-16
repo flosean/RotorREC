@@ -33,10 +33,9 @@ Use `tools/passthrough.ps1 -Board` with one of the following profiles. Each has 
 | Profile | Board | Output |
 | --- | --- | --- |
 | `c3` | C3-Zero | GPIO10 RGB via RMT |
-| `r4` | [C3 Mini R4](c3-mini-r4.md) | Green and red LEDs via LEDC |
 | `c6` | C6-LCD-1.47 | LVGL dashboard with context-sensitive BOOT hints |
 
-Both C3 builds exclude display dependencies. They share the status policy and brightness scaling. The C3-Zero wrapper delegates to the `c3` profile. UART1 runs at 115200 with board-specific pins.
+C3 builds exclude display dependencies. The C3-Zero wrapper delegates to the `c3` profile. UART1 runs at 115200 with board-specific pins.
 
 ### `main/camera/camera_controller.*`
 
@@ -70,7 +69,7 @@ Both C3 builds exclude display dependencies. They share the status policy and br
 - Owns legacy pairing, session wake, keepalive, recording control, and acknowledgement frames.
 - Saves and restores the NVS profile.
 - Handles notifications and recording command confirmation.
-- Uses verified 02/70 recording state and 0d/02 battery data. Unverified 02/80 fields remain diagnostic and cannot overwrite confirmed state.
+- Uses `02/70` to confirm recording. The [Action 2 status decoder](../main/camera/dji/dji_action2_status.c) checks reply sequence and freshness for mode, video format and storage. Battery readings come from `0D/02`.
 
 ### `main/camera/dji/dji_nano.*`
 
@@ -119,4 +118,4 @@ The board's ST7789 and LVGL port, including the rotated 34-pixel offset, 320x20 
 
 ## Adding a camera
 
-Keep new protocol implementations behind the existing connect, explicit recording request and state-query interface. Each board image includes all four adapters. The manager saves the selected protocol in NVS and restarts the ESP. Automatic cross-brand discovery and simultaneous camera control are not implemented. See [camera settings](camera-settings.md) for the first-batch implementation and [CamLink evaluation](camlink-evaluation.md) for later proposals.
+Keep new protocol implementations behind the existing connect, explicit recording request and state-query interface. Each board image includes all four adapters. The manager saves the selected protocol in NVS and restarts the ESP. Automatic cross-brand discovery and simultaneous camera control are not implemented. See [camera settings](camera-settings.md) for user-facing controls.

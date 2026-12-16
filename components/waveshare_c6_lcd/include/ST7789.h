@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Waveshare
+ * SPDX-License-Identifier: Apache-2.0
+ * Modified by RotorREC. Set the LCD pixel clock to 40 MHz.
+ */
 #pragma once
 #include <stdio.h>
 #include "freertos/FreeRTOS.h"

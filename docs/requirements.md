@@ -1,8 +1,12 @@
-# RotorREC 1.1 additions
+# Requirements history
+
+The requirements below describe the October 2026 baseline. For current behavior see [recording controls](camera-settings.md), [Action 2 telemetry](action2.md), [Osmo Nano](osmo-nano.md), [GoPro](gopro.md) and the [verification log](verification-status.md).
+
+## RotorREC 1.1 additions
 
 Passthrough settings and update requirements are specified in [passthrough setup](passthrough.md). Runtime selection supersedes any build-time camera choice below. All new hardware behavior remains pending validation.
 
-# RotorREC requirements
+## RotorREC requirements
 
 Updated: 2026-10-22 (1.2 user-flow software audit; hardware acceptance pending).
 
