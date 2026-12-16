@@ -1,6 +1,6 @@
 # Third-party notices
 
-RotorREC has no project-wide license for its original work. The notices below apply to the identified files, data or dependencies. A link to an external project identifies a source of information. Its license does not automatically cover RotorREC.
+The [MIT License](LICENSE) covers RotorREC's original software and accompanying documentation. Third-party code, data and dependencies retain their own licenses and notices. Links in the protocol references identify sources of information.
 
 ## Code included in the repository
 
@@ -44,6 +44,6 @@ These sources informed packet fields, identifiers and interoperability tests. Th
 ## Before distributing firmware
 
 1. Identify the exact target, SDK version, linked components and assets in the build. Review the linker map and the matching SDK component notices, including any prebuilt radio libraries.
-2. Provide the applicable copyright notices, license texts, modification notices and any required source or attribution materials with the distribution. Include the DJI notice for all targets. For C6 also include the Waveshare, Espressif, LVGL and font notices above.
+2. Include [RotorREC's MIT license and copyright notice](LICENSE) and the [DJI notice](components/dji_camera_sdk/LICENSE) for all targets. For C6 also include the Waveshare, Espressif, LVGL and font notices above.
 3. Keep the validated update ZIP unchanged. The updater expects only `manifest.json` and `app.bin`. Supply the notices alongside the ZIP or in the enclosing release package.
-4. Check that you have permission for the original RotorREC code as well as each included component. This inventory documents source provenance and known dependencies. A particular binary needs its own review.
+4. Check the components in the final binary for any additional license texts, modification notices, attribution or source distribution requirements.

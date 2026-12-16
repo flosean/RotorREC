@@ -108,7 +108,7 @@ node --test tests/test_web_configurator.mjs tests/test_bf_setup.mjs
 
 ## Licenses and credits
 
-RotorREC has **no project-wide license** for its original code. Public access on GitHub does not grant a general right to reuse or redistribute it. See [GitHub's licensing guide](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/licensing-a-repository).
+RotorREC's original firmware, configuration tools, tests and accompanying documentation are available under the [MIT License](LICENSE). You may use, modify and distribute them commercially. Include the copyright and permission notices in all copies or substantial portions of the software.
 
 The repository includes modified code from DJI's Osmo GPS Controller Demo and Waveshare's LCD example, plus an Action 2 test packet from FPVShutter. [Third-party notices](THIRD_PARTY_NOTICES.md) identify those files, their terms, the ESP-IDF and LVGL dependencies, and the protocol research behind the camera adapters. Review the [firmware distribution checklist](THIRD_PARTY_NOTICES.md#before-distributing-firmware) before publishing binaries.
 
