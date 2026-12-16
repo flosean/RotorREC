@@ -1,38 +1,45 @@
 # RotorREC
 
-Control a DJI or GoPro action camera from a Betaflight switch and see whether the camera is recording in your goggles. RotorREC runs on an ESP32. It reads the flight controller (FC) over a spare UART, sends commands to one camera over Bluetooth Low Energy (BLE), and writes the camera's reported state to Betaflight OSD Custom Messages.
+Start and stop a DJI or GoPro camera from your Betaflight radio. See the camera's recording status in your goggles. **`CAM REC` means the camera confirmed recording.** If a command is still pending, RotorREC shows that separately.
 
-[繁體中文操作指南](docs/user-journey.md) · [Wiring](#boards-and-wiring) · [First installation](#first-installation) · [Verification log](docs/verification-status.md) · [Licenses and credits](#licenses-and-credits)
+An ESP32 connects to a spare flight controller (FC) UART and pairs with one camera over Bluetooth Low Energy (BLE). It writes camera status to the Betaflight on-screen display (OSD). The [1.2.0-dev build](version.txt) defaults to DJI Action 2, a USER1 switch and two OSD lines. Both board images include all camera adapters.
 
-**[1.2.0-dev](version.txt) is a development build.** The default setup uses DJI Action 2, USER1 and two OSD lines. Both Waveshare images include every camera adapter. Change the camera in the configurator without rebuilding.
+| Where to start | Guide |
+| --- | --- |
+| New board or version 1.0 | [Wire the board](#boards-and-wiring) and [install the firmware](#first-installation) |
+| RotorREC already installed | [Connect and pair](#connect-and-pair) or [update a dual-slot installation](docs/passthrough.md#update-packages) |
+| Setting up a radio or goggles | [Step-by-step guide](docs/user-journey.md) · [Recording modes and OSD templates](docs/camera-settings.md) |
+| Checking a specific camera | [Camera support](#camera-support) · [Hardware and software test results](docs/verification-status.md) |
 
 ## Camera support
 
-| Camera | Select | What has been tested |
-| --- | --- | --- |
-| [DJI Action 2](docs/action2.md) | `action2` | On C6, the camera reconnected after reboot and reported video standby, 4K60 4:3, storage, time remaining and battery data. Earlier builds recorded clips. The new optional switch from photo to video still needs a camera test. |
-| DJI Osmo Action 4, 5 Pro, 6 and Osmo 360 | `dji-rsdk` | Earlier Action 4 tests covered connection, recording and settings. The current R SDK path needs a new bench test on each model. |
-| [DJI Osmo Nano](docs/osmo-nano.md) | `nano` | Experimental. Simulated pairing and normal video control. Wake the camera manually and have the Vision Dock ready for first pairing. |
-| [Open GoPro BLE 2.0](docs/gopro.md) | `gopro` | Simulated one-byte and two-byte ID queries, including the Mission path. No GoPro model has passed a RotorREC hardware test yet. |
+Choose the adapter in the configurator. You can change cameras without rebuilding the firmware.
 
-A command acknowledgement alone never produces `CAM REC`. Wait for the camera to confirm recording. On Action 2, automatic switching from photo standby to video is **off by default**. When enabled, it only runs on a start request and requires fresh video and idle confirmation.
+| Camera | Adapter | What has been verified |
+| --- | --- | --- |
+| [DJI Action 2](docs/action2.md) | `action2` | A C6 reconnected after restart and read standby status, video format, storage, time remaining and battery data. Earlier builds recorded clips. Recording and optional photo-to-video switching still need a new bench test. |
+| DJI Osmo Action 4, Action 5 Pro, Action 6 and Osmo 360 | `dji-rsdk` | Earlier Action 4 tests covered connection, recording and settings. The current adapter needs a bench test on each model. |
+| [DJI Osmo Nano](docs/osmo-nano.md) | `nano` | Experimental. Pairing and normal video control have passed simulations. Wake the camera manually and keep the Vision Dock nearby for first pairing. |
+| [Open GoPro BLE 2.0](docs/gopro.md) | `gopro` | Simulations cover one-byte and two-byte IDs, including the Mission path. GoPro hardware testing is pending. |
 
 ## Boards and wiring
 
-Remove the propellers for bench tests. Disconnect power before wiring. Use a free bidirectional UART with **3.3 V logic, 115200 baud, 8N1** and common ground. Connect TX to RX in both directions. Keep 5 V and battery voltage off the UART pins.
+Remove the propellers for bench work. Disconnect power before wiring. Use a spare bidirectional UART with **3.3 V logic, 115200 baud, 8N1** and a common ground. Cross TX and RX as shown. Keep 5 V and battery voltage off the UART pins.
 
-| Board | Build profile | ESP TX → FC RX | ESP RX ← FC TX | Display |
+| Waveshare board | Build profile | ESP TX → FC RX | ESP RX ← FC TX | Indicator |
 | --- | --- | --- | --- | --- |
-| [Waveshare ESP32-C3-Zero](docs/esp32-c3-zero.md), 4 MB | `c3` | GPIO0 | GPIO1 | RGB LED |
-| Waveshare ESP32-C6-LCD-1.47, 8 MB | `c6` | GPIO18 | GPIO19 | LCD |
+| [ESP32-C3-Zero](docs/esp32-c3-zero.md), 4 MB | `c3` | GPIO0 | GPIO1 | RGB LED |
+| ESP32-C6-LCD-1.47, 8 MB | `c6` | GPIO18 | GPIO19 | LCD |
 
-On the C3-Zero, GPIO18 and GPIO19 carry USB. Use GPIO0 and GPIO1 for the FC connection.
+The C3-Zero uses GPIO18 and GPIO19 for USB. Use GPIO0 and GPIO1 for its FC connection. See [wiring and port setup](docs/betaflight-setup.md) for details.
 
 ## First installation
 
-### 1. Flash the ESP32 over its own USB connection
+**Use the ESP32 USB port for the first flash and boot logs. Use the FC USB port for setup and subsequent wired updates.** A blank ESP32 or a version 1.0 single-slot board needs a full USB installation. Version 1.1 already has the dual-slot layout.
 
-Use ESP-IDF v5.5.5. In an ESP-IDF PowerShell terminal, replace `c6` and `COMxx` with the profile above and the ESP32 port. [Build instructions](docs/build-and-flash.md) include direct `idf.py` commands for other shells.
+### Flash the ESP32
+
+Open an ESP-IDF v5.5.5 PowerShell terminal. Replace `COMxx` with the ESP32 port. For the C3-Zero, replace `c6` with `c3`.
 
 ```powershell
 git clone https://github.com/flosean/RotorREC.git
@@ -40,33 +47,34 @@ cd RotorREC
 .\tools\passthrough.ps1 -Board c6 -IdfArguments @('-p','COMxx','flash','monitor')
 ```
 
-Confirm the board boots and prints `RotorREC 1.2.0-dev`. Exit the monitor with Ctrl+]. A blank board or a 1.0 single-app installation needs this full USB flash. Boards with the 1.1 dual-slot layout can use a [board-specific update ZIP](docs/passthrough.md).
+Check the boot log for `RotorREC 1.2.0-dev`. Press **Ctrl+]** to close the monitor. The [build guide](docs/build-and-flash.md) includes commands for other shells.
 
-### 2. Configure Betaflight
+### Set up Betaflight
 
-Use Betaflight 2025.12 or later with MSP API 1.47 or later in the 1.x series. Connect to the **FC USB port** and open Betaflight Configurator.
+Use Betaflight 2025.12 or later with MSP API 1.47 or later in the 1.x series. Connect the FC USB port and open Betaflight Configurator.
 
-1. In **Ports**, enable MSP at 115200 on the wired UART.
-2. In **Modes**, assign a two-position AUX switch to USER1. If USER1 is missing, check [PinioBox assignments](docs/betaflight-setup.md#flight-controller-setup) before changing existing resources.
-3. In **OSD**, place Custom Messages 1 and 2. Enable 3 and 4 if you select four lines in RotorREC. Save and close Betaflight Configurator.
+1. In **Ports**, enable MSP at 115200 on the UART wired to RotorREC.
+2. In **Modes**, assign a two-position AUX switch to USER1. If USER1 is missing, check [PinioBox assignments](docs/betaflight-setup.md#flight-controller-setup).
+3. In **OSD**, place Custom Messages 1 and 2. For the extended display, also place 3 and 4 and select four lines in RotorREC. Save and close Betaflight Configurator.
 
-### 3. Select and pair the camera
+## Connect and pair
 
-Keep the FC connected and make sure the ESP32 has power. Some FCs leave peripherals unpowered on USB. From the repository root, serve the [web configurator](tools/web-configurator/README.md) locally.
+Keep the FC disarmed and make sure the ESP32 has power. Some flight controllers leave peripherals unpowered on USB. From the repository root, start the [web configurator](tools/web-configurator/README.md) with Python 3.
 
 ```sh
 python -m http.server 8000 --bind 127.0.0.1 --directory tools/web-configurator
 ```
 
-Open [localhost:8000](http://127.0.0.1:8000/) in desktop Chrome or Edge. Connect to the FC serial port, select the wired UART and read the module status. The ESP32 USB port is for flashing and logs. A [Python GUI and CLI](docs/passthrough.md) are also available.
+1. Open [the configurator](http://127.0.0.1:8000/) in desktop Chrome or Edge. Enter the wired UART number, click **Select port and connect** and choose the **FC** serial port.
+2. Choose **Camera model or protocol**. If you changed it, select **Save camera and restart** and wait for verification.
+3. Allow a saved camera to reconnect automatically. For a new pairing, put only the intended camera in pairing mode. **On GoPro, a new search clears the saved GoPro pairing.** Click **Pair camera** and follow the prompt on the camera.
+4. Select **Disconnect**. **Fully power-cycle the FC** to exit serial passthrough and restore radio control and the OSD. Disconnect every supply keeping the FC powered, including USB.
 
-Choose the camera adapter, save and restart if it changed, then put only the intended camera in pairing mode. Accept the prompt or verify the pairing code on the camera. If the initial scan has ended, use the pair button. Close the configurator and **fully power-cycle the FC** to exit passthrough. Disconnect any USB or battery supply keeping it powered.
+## Check your first recording
 
-### 4. Check a recording on the bench
+Select video mode on the camera. In the default USER1 mode, leave the switch inactive for at least 200 ms after startup or signal recovery. Wait for `CAM STANDBY`, switch on and look for `CAM REC`. Switch off, wait for the camera to finish saving and play back the clip before flying.
 
-Select video on the camera. Leave USER1 inactive for at least 200 ms after startup or signal recovery. Check for `CAM STANDBY`, switch on and wait for `CAM REC`. Switch off, wait for saving to finish and play back the clip before flying.
-
-This four-line example uses values reported by an Action 2 in standby.
+This four-line example shows an Action 2 in video standby.
 
 ```text
 CAM STANDBY
@@ -75,29 +83,27 @@ B94% R20:22
 MEM 18445MB
 ```
 
-`R` is the camera's remaining time estimate. `MEM` is free space on the selected storage medium. A leading `~` marks elapsed time estimated from an observed start. Unavailable fields show `--`.
+Here the battery is at 94%, the camera estimates 20 minutes 22 seconds of recording time left, and the active storage has 18,445 MB free. A leading `~` marks estimated elapsed time. Unavailable values appear as `--`.
 
-**If the ESP32 loses power or its UART disconnects, the FC can keep the last OSD text on screen.** Check the camera directly if the display stops updating.
+**If the module loses power or the UART disconnects, the FC can keep displaying old text.** Check the camera directly if the OSD stops updating.
 
-## Controls and maintenance
+## BOOT button and maintenance
 
-After normal startup, BOOT actions take effect when you release the button.
+After normal startup, hold BOOT and release it to perform an action.
 
 | Hold time | Action |
 | --- | --- |
-| 60 ms to under 1.2 s | Request start or stop when the camera is ready |
-| 1.2 s to under 8 s | Request pairing, or resume a paused link |
-| 8 s or more | Enter ground Wi-Fi maintenance when the module permits it |
+| 60 ms to under 1.2 s | Request a start or stop when the camera is ready |
+| 1.2 s to under 8 s | Request pairing or resume a paused link |
+| 8 s or more | Enter Wi-Fi maintenance when permitted |
 
-Save the Wi-Fi credentials before using the shortcut. Wi-Fi maintenance suspends BLE and FC communication, including ARM monitoring. Hold BOOT for at least 1.2 seconds and release to exit.
+Save the hotspot credentials before entering [Wi-Fi maintenance](tools/web-configurator/README.md#use-wi-fi-on-a-phone). This mode suspends BLE and FC communication, including ARM monitoring. Hold BOOT for at least 1.2 seconds and release to exit.
 
-[Camera settings](docs/camera-settings.md) cover USER1–4, ARM, Button, Combi and Off, delayed stop, Link Pause, battery warnings and OSD templates. The separate [OSD placement tool](tools/web-configurator/README.md) supports Betaflight MSP APIs 1.47 and 1.48.
+The [Python manager](docs/passthrough.md#open-the-python-manager) offers a wired GUI and CLI. The [OSD placement tool](tools/web-configurator/README.md#position-the-betaflight-osd) supports Betaflight MSP APIs 1.47 and 1.48.
 
 ## Development
 
-The [architecture guide](docs/architecture.md) explains how the adapters share recording confirmation and telemetry. See the [documentation index](docs/README.md) and [changelog](CHANGELOG.md) for protocol notes and release history.
-
-On Windows, install Visual Studio C++ Build Tools, the Windows SDK, Python 3.10+ with Tk, and Node.js. Run the host tests from the repository root.
+See the [architecture guide](docs/architecture.md), [documentation index](docs/README.md) and [changelog](CHANGELOG.md). To run the [host tests](docs/build-and-flash.md#host-tests) on Windows, install Visual Studio C++ Build Tools, the Windows SDK, Python 3.10+ with Tk and Node.js. Run these commands from the repository root.
 
 ```powershell
 python -m pip install pyserial==3.5
@@ -108,8 +114,8 @@ node --test tests/test_web_configurator.mjs tests/test_bf_setup.mjs
 
 ## Licenses and credits
 
-RotorREC's original firmware, configuration tools, tests and accompanying documentation are available under the [MIT License](LICENSE). You may use, modify and distribute them commercially. Include the copyright and permission notices in all copies or substantial portions of the software.
+RotorREC's original firmware, tools, tests and documentation use the [MIT License](LICENSE). Include the copyright and permission notices in all copies or substantial portions of the software.
 
-The repository includes modified code from DJI's Osmo GPS Controller Demo and Waveshare's LCD example, plus an Action 2 test packet from FPVShutter. [Third-party notices](THIRD_PARTY_NOTICES.md) identify those files, their terms, the ESP-IDF and LVGL dependencies, and the protocol research behind the camera adapters. Review the [firmware distribution checklist](THIRD_PARTY_NOTICES.md#before-distributing-firmware) before publishing binaries.
+[Third-party notices](THIRD_PARTY_NOTICES.md) cover the modified DJI Osmo GPS Controller Demo and Waveshare LCD example, an Action 2 test packet from FPVShutter, dependencies and protocol references. Review the [firmware distribution checklist](THIRD_PARTY_NOTICES.md#before-distributing-firmware) before sharing binaries.
 
-RotorREC is an independent project. Product names identify compatible hardware and protocol references.
+RotorREC is an independent project. Product names identify hardware and protocols.

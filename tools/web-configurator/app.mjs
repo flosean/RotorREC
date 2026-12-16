@@ -4,14 +4,14 @@ import { HttpTransport } from './http.mjs';
 
 const $ = id => document.getElementById(id);
 const ACTION2 = 2, NANO = 4;
-const phases = ['啟動中', '待機', '搜尋相機', '等待確認', '連接 Action 2', '請在相機確認配對', '等待相機狀態', '已連線', '重新連線中', '找不到相機', '不支援的服務', '配對遭拒', '狀態訂閱失敗', 'Link Pause'];
+const phases = ['Starting', 'Idle', 'Searching for camera', 'Awaiting confirmation', 'Connecting to Action 2', 'Confirm pairing on camera', 'Waiting for camera status', 'Connected', 'Reconnecting', 'Camera not found', 'Unsupported camera services', 'Pairing rejected', 'Status subscription failed', 'Link Pause'];
 let transport = null, client = null, current = null, pkg = null, busy = false, flashing = false, cancelRequested = false, poll = null;
 let lastPort = null, automaticDirect = false;
 const wifiPage = location.hostname === '192.168.4.1' || new URLSearchParams(location.search).get('transport') === 'wifi';
 const supported = wifiPage || (window.isSecureContext && 'serial' in navigator);
 
 function log(message) {
-  const line = `[${new Date().toLocaleTimeString('zh-TW')}] ${message}`;
+  const line = `[${new Date().toLocaleTimeString('en-GB')}] ${message}`;
   $('log').textContent = ($('log').textContent + line + '\n').split('\n').slice(-160).join('\n');
   $('log').scrollTop = $('log').scrollHeight;
 }
@@ -46,12 +46,12 @@ function renderControls() {
   $('reset-controls').disabled = unavailable || current?.reset_capable !== 1;
   $('reset-device').disabled = unavailable || !$('reset-confirm').checked;
   $('pair').disabled = unavailable || !!current?.wifi_active || !!current?.reset_pending || selected !== current?.camera;
-  $('pair-hint').textContent = current?.wifi_active ? '請先保存相機並退出 Wi-Fi，再按住 BOOT 約 2 秒放開配對。' :
-    current && selected !== current.camera ? '先保存相機並重啟，才能配對新選擇的相機。' : '';
+  $('pair-hint').textContent = current?.wifi_active ? 'Save the camera selection and select Exit Wi-Fi. Hold BOOT for about 2 seconds and release to pair.' :
+    current && selected !== current.camera ? 'Save the camera selection and restart before pairing the new camera.' : '';
   $('package').disabled = busy;
   $('flash').disabled = unavailable || !pkg;
   $('cancel').disabled = !flashing || cancelRequested;
-  $('connection-badge').textContent = busy ? '操作中' : client ? '已連線' : '尚未連線';
+  $('connection-badge').textContent = busy ? 'Busy' : client ? 'Connected' : 'Disconnected';
   $('connection-badge').classList.toggle('connected', !!client);
 }
 function showInfo(value, populate) {
@@ -59,44 +59,44 @@ function showInfo(value, populate) {
   $('board').textContent = value.board.replace('rotorrec_', '').toUpperCase(); $('version').textContent = value.version;
   const nano = value.camera === NANO, action2 = value.camera === ACTION2;
   const telemetry = value.telemetry;
-  $('phase').textContent = nano && value.phase === 4 ? '連接 Osmo Nano' : phases[value.phase] ?? '未知狀態';
-  $('battery').textContent = value.battery_valid ? `${value.battery}%` : '未知';
-  $('device-status').textContent = value.command_pending ? '等待相機命令完成' : value.saving ? '相機忙碌 / 存檔中' : !value.recording_valid ? '錄影狀態尚未確認' : value.recording ? '錄影中' : '相機待機';
-  const recordResults = ['', '正在啟動錄影，等待相機確認', '等待相機確認停止錄影', '開始錄影失敗，請檢查相機', '相機尚未停止錄影，請勿切斷電源', '錄影狀態未知，請檢查相機', '錄影已意外停止，請檢查相機'];
+  $('phase').textContent = nano && value.phase === 4 ? 'Connecting to Osmo Nano' : phases[value.phase] ?? 'Unknown state';
+  $('battery').textContent = value.battery_valid ? `${value.battery}%` : 'Unknown';
+  $('device-status').textContent = value.command_pending ? 'Waiting for the camera command to finish' : value.saving ? 'Camera busy or saving' : !value.recording_valid ? 'Recording status unconfirmed' : value.recording ? 'Recording' : 'Camera idle';
+  const recordResults = ['', 'Starting recording. Waiting for camera confirmation.', 'Waiting for the camera to confirm that recording has stopped.', 'Recording failed to start. Check the camera.', 'Recording has not stopped. Keep the camera powered on.', 'Recording status unknown. Check the camera.', 'Recording stopped unexpectedly. Check the camera.'];
   if (recordResults[value.record_result]) $('device-status').textContent = recordResults[value.record_result];
-  else if (value.stop_delay_remaining) $('device-status').textContent = `預計 ${value.stop_delay_remaining} 秒後要求停錄，請等待相機確認`;
+  else if (value.stop_delay_remaining) $('device-status').textContent = `RotorREC will request a stop in ${value.stop_delay_remaining} s. Wait for camera confirmation.`;
   else if (telemetry?.starting) $('device-status').textContent = recordResults[1];
   const pairing = [3, 5].includes(value.phase) && value.camera !== 3;
-  $('pair-code').hidden = !pairing; $('pair-code').textContent = pairing ? `配對碼 ${String(value.pairing_code ?? 0).padStart(4, '0')} · 請在相機螢幕確認` : '';
+  $('pair-code').hidden = !pairing; $('pair-code').textContent = pairing ? `Pairing code ${String(value.pairing_code ?? 0).padStart(4, '0')} · Confirm on the camera screen.` : '';
   const messages = [];
-  if (value.pending_verify) messages.push('新韌體正在完成首次開機確認。');
-  if (value.storage_error) messages.push('設定儲存異常；相機與設定保存不可用，請先修復儲存或更新韌體。');
-  if (value.reset_pending) messages.push('重設工作尚未完成。請重啟；若持續失敗，可選恢復出廠重設並檢查儲存狀態。');
-  if (value.stop_storage_error) messages.push('待停錄要求保存失敗；模組重啟後可能無法恢復停錄，請直接確認相機。');
-  if (value.saved_settings_raw !== undefined && value.saved_settings_raw !== value.settings_raw) messages.push('已保存的設定尚未重啟生效。');
-  if (value.settings_raw === undefined) messages.push('目前韌體不支援基本設定，請先更新。');
-  if (value.control_raw === undefined) messages.push('更新韌體後可設定 ARM、按鍵模式與停錄延遲。');
-  else if (value.saved_control_raw !== value.control_raw) messages.push('錄影設定已保存，等待重啟生效。');
+  if (value.pending_verify) messages.push('The new firmware is completing its first boot checks.');
+  if (value.storage_error) messages.push('A storage error prevents saving the camera selection and settings. Repair storage or update the firmware.');
+  if (value.reset_pending) messages.push('Reset incomplete. Restart the module. If the problem persists, check storage and consider a factory reset.');
+  if (value.stop_storage_error) messages.push('Could not save the pending stop request. It may be lost on restart. Check recording on the camera.');
+  if (value.saved_settings_raw !== undefined && value.saved_settings_raw !== value.settings_raw) messages.push('Restart to apply the saved settings.');
+  if (value.settings_raw === undefined) messages.push('Update the firmware to access basic settings.');
+  if (value.control_raw === undefined) messages.push('Update the firmware to configure ARM, button modes and the stop delay.');
+  else if (value.saved_control_raw !== value.control_raw) messages.push('Restart to apply the saved recording settings.');
   $('pending').textContent = messages.join(' ');
-  $('preflight-status').textContent = value.wifi_active ? 'Wi-Fi 地面維護中：相機與飛控控制已停用。完成後按「退出 Wi-Fi，恢復運行」，再實際確認錄影與 OSD。' :
-    `模組已讀取；相機${value.phase === 7 ? '已連接' : '尚未就緒'}，錄影狀態${value.recording_valid && !telemetry?.starting ? '已確認' : '尚未確認'}。目前為維護模式，無法在此判定飛控遙控與 OSD 已恢復；完成後須實際檢查。`;
-  const duration = seconds => seconds == null ? '未知' : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-  const storage = nano ? '內部空間' : action2 ? '可用空間' : 'SD';
+  $('preflight-status').textContent = value.wifi_active ? 'Wi-Fi maintenance disables camera and flight controller controls. Select Exit Wi-Fi when finished, then check recording and the OSD on the hardware.' :
+    `Camera ${value.phase === 7 ? 'connected' : 'not ready'}. Recording status ${value.recording_valid && !telemetry?.starting ? 'confirmed' : 'unconfirmed'}. After maintenance, check radio control and the OSD on the hardware. This page cannot verify them.`;
+  const duration = seconds => seconds == null ? 'unknown' : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  const storage = nano ? 'Internal free space' : action2 ? 'Free space' : 'SD free space';
   $('camera-telemetry').textContent = telemetry ?
-    `錄影 ${telemetry.record_time_estimated ? '約 ' : ''}${duration(telemetry.record_time)} · 剩餘 ${duration(telemetry.remain_time)} · ${storage} ${telemetry.remain_capacity == null ? '未知' : telemetry.remain_capacity + ' MB'} · ${telemetry.parameters || '格式未知'}` :
-    '目前韌體未提供詳細遙測。相機未支援或資料過期的欄位會顯示未知。';
+    `Recording ${telemetry.record_time_estimated ? 'about ' : ''}${duration(telemetry.record_time)} · Time left ${duration(telemetry.remain_time)} · ${storage} ${telemetry.remain_capacity == null ? 'unknown' : telemetry.remain_capacity + ' MB'} · ${telemetry.parameters || 'Unknown format'}` :
+    'This firmware provides no detailed telemetry. Unsupported or stale readings appear as unknown.';
   if (telemetry) {
     const details = [telemetry.mode, telemetry.eis,
-      telemetry.total_capacity != null && `總容量 ${telemetry.total_capacity} MB`,
-      telemetry.battery_mv != null && `電池電壓 ${telemetry.battery_mv} mV`,
-      telemetry.battery_temp_c10 != null && `電池溫度 ${(telemetry.battery_temp_c10 / 10).toFixed(1)} °C`,
-      telemetry.battery_ma != null && `電池電流（實驗）${telemetry.battery_ma} mA`,
-      telemetry.preset != null && '預設 ' + telemetry.preset,
+      telemetry.total_capacity != null && `Total capacity ${telemetry.total_capacity} MB`,
+      telemetry.battery_mv != null && `Battery voltage ${telemetry.battery_mv} mV`,
+      telemetry.battery_temp_c10 != null && `Battery temperature ${(telemetry.battery_temp_c10 / 10).toFixed(1)} °C`,
+      telemetry.battery_ma != null && `Battery current (experimental) ${telemetry.battery_ma} mA`,
+      telemetry.preset != null && 'Preset ' + telemetry.preset,
       telemetry.hilights != null && 'HiLight ' + telemetry.hilights].filter(Boolean);
     if (details.length) $('camera-telemetry').textContent += ' · ' + details.join(' · ');
   }
-  const warnings = [[1, '沒有 SD 卡'], [2, 'SD 卡已滿'], [4, 'SD 卡格式錯誤'], [8, 'SD 卡寫入過慢'], [16, '請切換影片模式'], [32, '相機過熱'], [64, '相機過冷'], [128, '剩餘錄影時間偏低'], [256, '相機電量偏低'], [512, '請喚醒相機'], [1024, '僅預錄，尚未正式錄影'], [2048, '內部儲存空間已滿'], [4096, '儲存空間已滿']];
-  $('camera-warnings').textContent = warnings.filter(([bit]) => telemetry?.warnings & bit).map(([, text]) => text).join('；');
+  const warnings = [[1, 'No SD card'], [2, 'SD card full'], [4, 'SD card format error'], [8, 'SD card writes too slow'], [16, 'Switch to video mode'], [32, 'Camera too hot'], [64, 'Camera too cold'], [128, 'Low recording time remaining'], [256, 'Low camera battery'], [512, 'Wake the camera'], [1024, 'Pre-recording only. Recording has not started'], [2048, 'Internal storage full'], [4096, 'Storage full']];
+  $('camera-warnings').textContent = warnings.filter(([bit]) => telemetry?.warnings & bit).map(([, text]) => text).join(' · ');
   // A restart after saving one section must not discard drafts in the others.
   if (populate === 'all' || populate === 'layout')
     (value.saved_osd_layout ?? ['', '', '', '']).forEach((row, i) => { $(`layout-${i}`).value = row; });
@@ -126,7 +126,7 @@ async function closeConnection(sendExit = true) {
   for (const id of ['board', 'version', 'phase', 'battery']) $(id).textContent = '—';
   for (const id of ['preflight-status', 'camera-telemetry', 'camera-warnings', 'pending', 'pair-code', 'wifi-credentials']) $(id).textContent = '';
   $('pair-code').hidden = true;
-  $('device-status').textContent = wifiPage ? '網頁已斷線；模組仍可能在 Wi-Fi 維護模式。重新連線後退出維護，或將模組重新上電。' : '已斷線；請將飛控重新上電以恢復正常控制。';
+  $('device-status').textContent = wifiPage ? 'Disconnected. The module may still be in Wi-Fi mode. Reconnect and select Exit Wi-Fi or power cycle the module.' : 'Disconnected. Power cycle the flight controller to restore normal control.';
   if (transport) { const closing = transport; transport = null; await closing.close(); }
 }
 async function run(action, disconnectOnError = true) {
@@ -154,19 +154,19 @@ $('connect').addEventListener('click', () => run(async () => {
     $('direct').checked = true; automaticDirect = true; lastPort = port;
   }
   client = new Client(transport); showInfo(await client.info(true), 'all');
-  result(wifiPage ? '已連接模組的本機 Wi-Fi 網頁。相機與飛控控制已停用；完成後請退出 Wi-Fi。' : '已連接 RotorREC。管理期間遙控錄影與 OSD 暫停；完成後請將飛控重新上電。', 'success');
+  result(wifiPage ? 'Connected to the local Wi-Fi page. Camera and flight controller controls are disabled. Exit Wi-Fi when finished.' : 'Connected to RotorREC. Radio recording controls and the OSD are paused. Power cycle the flight controller when finished.', 'success');
 }));
 $('uart').addEventListener('input', () => { $('direct').checked = false; automaticDirect = false; });
 $('direct').addEventListener('change', () => { automaticDirect = false; });
 $('disconnect').addEventListener('click', () => run(async () => {
   await closeConnection();
-  result(wifiPage ? '已中斷網頁連線。模組仍在 Wi-Fi 模式，可按住 BOOT 1.2 秒再放開退出。' : '已斷線。請將飛控重新上電以結束 Passthrough。');
+  result(wifiPage ? 'Disconnected from this page. The module is still in Wi-Fi mode. Hold BOOT for 1.2 seconds and release to exit.' : 'Disconnected. Power cycle the flight controller to exit passthrough.');
 }));
-$('refresh').addEventListener('click', () => run(async () => { showInfo(await client.info(), 'all'); result('已讀取目前裝置狀態與設定。', 'success'); }));
+$('refresh').addEventListener('click', () => run(async () => { showInfo(await client.info(), 'all'); result('Device status and settings refreshed.', 'success'); }));
 $('camera').addEventListener('change', renderControls);
 $('save-camera').addEventListener('click', () => run(async () => {
   const camera = Number($('camera').value); await client.request(CMD.CAMERA, Uint8Array.of(camera));
-  showInfo(await client.reboot({ camera }), 'camera'); result('相機選擇已保存，並已在重啟後讀回確認。', 'success');
+  showInfo(await client.reboot({ camera }), 'camera'); result('Camera selection saved and verified after restart.', 'success');
 }));
 $('save-settings').addEventListener('click', () => {
   // Disabled fieldsets skip native validation, so check before run() locks them.
@@ -183,87 +183,87 @@ $('save-settings').addEventListener('click', () => {
     if (current.camera !== NANO) changes.gopro_auto_wake = $('gopro-auto-wake').checked;
     changes.hilight_user = Number($('hilight-user').value);
     if (changes.hilight_user + 39 === changes.user_mode_id)
-      return result('HiLight 和錄影開關需要不同的 USER。', 'error');
+      return result('Use different USER modes for HiLight and the recording switch.', 'error');
   }
   return run(async () => {
     showInfo(await client.setSettings(changes), 'settings');
-    result('設定已保存，並已在重啟後讀回確認。', 'success');
+    result('Settings saved and verified after restart.', 'success');
   });
 });
 $('pair').addEventListener('click', () => run(async () => {
-  if (current?.wifi_active) throw new Error('請保存相機選擇後退出 Wi-Fi，再按住 BOOT 約 2 秒放開配對。');
-  await client.request(CMD.PAIR); result('配對中，請留意相機的配對確認畫面（最多等待 120 秒）。');
+  if (current?.wifi_active) throw new Error('Save the camera selection and select Exit Wi-Fi. Hold BOOT for about 2 seconds and release to pair.');
+  await client.request(CMD.PAIR); result('Pairing for up to 120 seconds. Watch for a prompt on the camera.');
   const deadline = performance.now() + 120000;
   while (performance.now() < deadline) {
     await sleep(1000); const value = await client.info(); showInfo(value);
-    if (value.phase === 7 && !value.command_pending) { result('相機配對與連線已確認。', 'success'); return; }
+    if (value.phase === 7 && !value.command_pending) { result('Camera paired and connected.', 'success'); return; }
   }
-  throw new Error('配對尚未確認。請查看相機確認畫面並重新讀取狀態。');
+  throw new Error('Pairing unconfirmed. Check the camera screen and refresh the device status.');
 }));
 $('save-layout').addEventListener('click', () => run(async () => {
   showInfo(await client.setLayout(Array.from({length: 4}, (_, i) => $(`layout-${i}`).value)), 'layout');
-  result('OSD 版面已保存，並在重啟後讀回確認。', 'success');
+  result('OSD layout saved and verified after restart.', 'success');
 }));
 $('reset-layout').addEventListener('click', () => { for (let i = 0; i < 4; i++) $(`layout-${i}`).value = ''; });
 $('reset-confirm').addEventListener('change', renderControls);
 $('reset-scope').addEventListener('change', () => { $('reset-confirm').checked = false; renderControls(); });
 $('reset-device').addEventListener('click', () => run(async () => {
-  if (!$('reset-confirm').checked) throw new Error('請先確認重設範圍');
+  if (!$('reset-confirm').checked) throw new Error('Confirm the reset scope first.');
   const scope = Number($('reset-scope').value);
   $('reset-confirm').checked = false;
   const value = await client.resetDevice(scope);
   if (value) {
     if (scope === 2) $('wifi-credentials').textContent = '';
     showInfo(value, 'all');
-    result(scope === 1 ? '清除配對與重啟已確認。設定已保留，Link Pause 已開啟；需要相機時請恢復連線並重新配對。' : '恢復出廠與重啟已確認，請重新設定相機及錄影控制。', 'success');
+    result(scope === 1 ? 'Pairings cleared and restart verified. Settings retained. Turn off Link Pause and pair again when you need the camera.' : 'Factory reset and restart verified. Set up the camera and recording controls again.', 'success');
   } else {
     await closeConnection(false);
-    result('出廠重設要求已保存，已送出重啟要求。Wi-Fi 連線無法確認完成；請以 USB 重新連線讀取狀態。');
+    result('Factory reset request saved and restart requested. Wi-Fi cannot verify completion. Reconnect via USB and refresh the status.');
   }
 }));
 $('wifi-info').addEventListener('click', () => run(async () => {
   const {ssid, password, url} = JSON.parse(new TextDecoder().decode(await client.request(CMD.WIFI_INFO)));
-  $('wifi-credentials').textContent = `熱點：${ssid}\n密碼：${password}\n網址：${url}\n請先保存以上資訊，再進入 Wi-Fi。`;
+  $('wifi-credentials').textContent = `Hotspot  ${ssid}\nPassword ${password}\nURL      ${url}\nSave these details before entering Wi-Fi mode.`;
 }));
 $('wifi-enter').addEventListener('click', () => run(async () => {
   const credentials = $('wifi-credentials').textContent;
-  if (!credentials) throw new Error('請先讀取並保存 Wi-Fi 連線資訊');
+  if (!credentials) throw new Error('Read and save the Wi-Fi details first.');
   try { await client.request(CMD.WIFI_ENTER, undefined, 1000, 1); }
   finally { await closeConnection(false); }
   $('wifi-credentials').textContent = credentials;
-  result('已送出進入 Wi-Fi 的要求。請在手機連接上方熱點並開啟網址；若熱點未出現，重新讀取模組狀態。FC 仍在透傳，最後需將飛控重新上電。');
+  result('Wi-Fi mode requested. Connect your phone to the hotspot above and open the URL. If the hotspot does not appear, check the module status again. The flight controller is still in passthrough. Power cycle it when finished.');
 }));
 $('wifi-exit').addEventListener('click', () => run(async () => {
   await client.request(CMD.RUN); await closeConnection(false);
-  result('退出 Wi-Fi 要求已接受，模組即將重新啟動。熱點消失後確認相機與 OSD 已恢復；若曾由 FC USB 透傳進入，仍須將飛控重新上電。');
+  result('The module accepted the request to exit Wi-Fi and will restart. If you used USB passthrough, power cycle the flight controller. Once the hotspot disappears, check that the camera and OSD work again.');
 }));
 $('package').addEventListener('change', () => run(async () => {
-  pkg = null; $('package-info').textContent = '正在驗證更新包…';
-  const file = $('package').files[0]; if (!file) { $('package-info').textContent = '尚未選擇更新包。'; return; }
+  pkg = null; $('package-info').textContent = 'Checking update package…';
+  const file = $('package').files[0]; if (!file) { $('package-info').textContent = 'No update package selected.'; return; }
   try {
-    if (file.size > 0x410000) throw new Error('更新包超出大小限制');
+    if (file.size > 0x410000) throw new Error('The update package exceeds the size limit.');
     pkg = await loadPackage(new Uint8Array(await file.arrayBuffer()));
   }
-  catch (error) { $('package-info').textContent = '更新包驗證失敗，請選擇正確的 RotorREC ZIP。'; throw error; }
-  const m = pkg.metadata; $('package-info').textContent = `${m.board} · v${m.version} · ${(m.size / 1024).toFixed(1)} KiB · SHA-256 已驗證`;
-  result('更新包已通過內容、描述與雜湊檢查。連線後仍會檢查目標板型及容量。', 'success');
+  catch (error) { $('package-info').textContent = 'Package verification failed. Select a valid RotorREC update ZIP.'; throw error; }
+  const m = pkg.metadata; $('package-info').textContent = `${m.board} · v${m.version} · ${(m.size / 1024).toFixed(1)} KiB · SHA-256 verified`;
+  result('Package contents, manifest and hash verified. The module will also be checked for board compatibility and space before the update.', 'success');
 }, false));
 $('flash').addEventListener('click', () => run(async () => {
   flashing = true; cancelRequested = false; $('progress').value = 0; renderControls();
-  const started = performance.now(); result('開始更新。請保持供電、分頁在前景，避免電腦睡眠。');
+  const started = performance.now(); result('Starting update. Keep power connected, this tab in the foreground and your computer awake.');
   const value = await client.update(pkg, progress => {
     $('progress').value = progress.sent * 100 / progress.total;
     if (progress.phase === 'verify') {
-      flashing = false; renderControls(); $('progress-text').textContent = '傳送完成 · 校驗、重啟與指紋確認中…';
+      flashing = false; renderControls(); $('progress-text').textContent = 'Transfer complete · Verifying firmware, restart and fingerprint…';
     } else {
       const rate = progress.sent / ((performance.now() - started) / 1000);
       $('progress-text').textContent = `${Math.floor(progress.sent * 100 / progress.total)}% · ${(progress.sent / 1024).toFixed(0)} / ${(progress.total / 1024).toFixed(0)} KiB · ${(rate / 1024).toFixed(1)} KiB/s`;
     }
   }, () => cancelRequested);
-  showInfo(value, 'all'); $('progress-text').textContent = '更新完成 · 版本與 ELF 指紋確認成功';
-  result(wifiPage ? '韌體更新與重啟指紋已確認。完成設定後請退出 Wi-Fi。' : '韌體刷寫完成；已確認新韌體啟動、版本與 ELF 指紋。請將飛控重新上電。', 'success');
+  showInfo(value, 'all'); $('progress-text').textContent = 'Update complete · Version and ELF fingerprint verified';
+  result(wifiPage ? 'Firmware and ELF fingerprint verified after restart. Exit Wi-Fi when you finish setup.' : 'New firmware started. Version and ELF fingerprint verified. Power cycle the flight controller.', 'success');
 }));
-$('cancel').addEventListener('click', () => { cancelRequested = true; renderControls(); $('progress-text').textContent = '等待目前封包完成後取消…'; });
+$('cancel').addEventListener('click', () => { cancelRequested = true; renderControls(); $('progress-text').textContent = 'Canceling after the current packet…'; });
 $('clear-log').addEventListener('click', () => { $('log').textContent = ''; });
 $('export-diagnostics').addEventListener('click', () => {
   const file = new Blob([JSON.stringify({ captured_at: new Date().toISOString(), device: current,
@@ -274,22 +274,22 @@ $('export-diagnostics').addEventListener('click', () => {
 window.addEventListener('beforeunload', event => { if (busy || client) { event.preventDefault(); event.returnValue = ''; } });
 if ('serial' in navigator) navigator.serial.addEventListener('disconnect', event => {
   if (transport && (event.target === transport.port || event.port === transport.port)) {
-    result('USB 已中斷。操作結果可能尚未確認；重連後請讀取裝置狀態。', 'error');
+    result('USB disconnected. The last operation may be unconfirmed. Reconnect and refresh the device status.', 'error');
     if (!busy) run(() => closeConnection(false));
   }
 });
-document.addEventListener('visibilitychange', () => { if (document.hidden && busy) log('分頁進入背景；瀏覽器可能延遲通訊，請返回此分頁。'); });
-$('support').textContent = wifiPage ? '模組本機 Wi-Fi 網頁 · 不需要網際網路。更新時保持頁面在前景。' :
-  supported ? 'Web Serial 已就緒 · 使用飛控 USB 連線，所有處理都在本機完成。' : '請用支援 Web Serial 的桌面 Chrome / Edge 從 http://localhost 或 HTTPS 開啟。';
+document.addEventListener('visibilitychange', () => { if (document.hidden && busy) log('This tab is in the background. Return to it to avoid communication delays.'); });
+$('support').textContent = wifiPage ? 'Local Wi-Fi page · No internet access required. Keep this tab in the foreground during updates.' :
+  supported ? 'Web Serial ready · Connect via the flight controller’s USB port. All processing stays local.' : 'Use desktop Chrome or Edge with Web Serial and open this page at http://localhost or over HTTPS.';
 if (wifiPage) {
-  $('connect').textContent = '連接 Wi-Fi 模組';
-  $('connection-title').textContent = '連接 RotorREC';
-  $('connection-description').textContent = '透過模組 Wi-Fi 調整設定與更新韌體。';
-  $('transport-label').textContent = '本機 Wi-Fi';
+  $('connect').textContent = 'Connect over Wi-Fi';
+  $('connection-title').textContent = 'Connect to RotorREC';
+  $('connection-description').textContent = 'Change settings and update firmware over the module’s Wi-Fi.';
+  $('transport-label').textContent = 'Local Wi-Fi';
   $('uart').closest('label').hidden = true; $('direct').closest('label').hidden = true;
-  $('connection-hint').textContent = '請保持連接這台模組的 Wi-Fi；此頁不使用手機 USB 或網際網路。';
+  $('connection-hint').textContent = 'Stay connected to the module’s Wi-Fi. This page works without USB or internet access.';
   document.querySelector('.sidebar-foot').textContent = 'LOCAL / WI-FI · ESP32-C3 · ESP32-C6';
-  $('maintenance-notice').textContent = 'Wi-Fi 地面維護：相機與飛控控制停止。完成後使用「退出 Wi-Fi，恢復運行」。如果從 FC USB 透傳進入，最後仍須將飛控重新上電；以 BOOT 進入可直接退出回到正常模式。';
+  $('maintenance-notice').textContent = 'Use Wi-Fi only on the ground. Camera and flight controller controls are disabled. Select Exit Wi-Fi when finished. If you entered via USB passthrough, power cycle the flight controller afterward. If you used BOOT, exiting Wi-Fi restores normal operation.';
   document.querySelector('a[href="bf-setup.html"]').hidden = true;
   $('help-link').href = '#first-use';
 }

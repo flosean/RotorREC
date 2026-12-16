@@ -13,7 +13,7 @@ export function crc32(bytes) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 export function encode(command, session, sequence, payload = new Uint8Array()) {
-  if (payload.length > 1040) throw new Error('封包過大');
+  if (payload.length > 1040) throw new Error('Packet too large.');
   const bytes = new Uint8Array(20 + payload.length), data = view(bytes);
   bytes.set(encoder.encode('RREC')); bytes[4] = 1; bytes[5] = command;
   data.setUint32(6, session, true); data.setUint32(10, sequence, true); data.setUint16(14, payload.length, true);
@@ -41,21 +41,21 @@ export class Parser {
 }
 export function encodeSettings(s) {
   const { hilight_user: tag = 0, gopro_auto_wake: wake = true, action2_auto_video: autoVideo = false } = s;
-  if (typeof wake !== 'boolean') throw new Error('GoPro 自動喚醒設定無效');
-  if (typeof autoVideo !== 'boolean') throw new Error('Action 2 自動切回影片設定無效');
+  if (typeof wake !== 'boolean') throw new Error('Invalid GoPro auto-wake setting.');
+  if (typeof autoVideo !== 'boolean') throw new Error('Invalid Action 2 auto video setting.');
   if (!Number.isInteger(tag) || tag < 0 || tag > 4 || tag + 39 === s.user_mode_id)
-    throw new Error('GoPro HiLight 請選擇與錄影開關不同的 USER，或選擇關閉');
+    throw new Error('Assign GoPro HiLight to a different USER mode than the recording switch or turn it off.');
   if (!['user_mode_id', 'osd_lines', 'led_percent', 'low_battery_percent'].every(k => Number.isInteger(s[k])) ||
       typeof s.link_paused !== 'boolean' || typeof s.owns_extra_lines !== 'boolean' ||
       s.user_mode_id < 40 || s.user_mode_id > 43 || ![2, 4].includes(s.osd_lines) ||
       s.led_percent < 1 || s.led_percent > 100 || s.low_battery_percent < 0 || s.low_battery_percent > 100 ||
-      (s.osd_lines === 4 && !s.owns_extra_lines)) throw new Error('設定值無效');
+      (s.osd_lines === 4 && !s.owns_extra_lines)) throw new Error('Invalid settings.');
   return (0x01000000 | (wake ? 0 : 1 << 23) | (tag << 20) | (autoVideo ? 1 << 19 : 0) |
     (s.user_mode_id - 40) | (s.osd_lines === 4 ? 4 : 0) | (s.link_paused ? 8 : 0) |
     (s.led_percent << 4) | (s.low_battery_percent << 11) | (s.owns_extra_lines ? 1 << 18 : 0)) >>> 0;
 }
 export function decodeSettings(raw) {
-  if (!Number.isInteger(raw) || raw < 0 || raw > 0xffffffff || (raw >>> 24) !== 1) throw new Error('不支援的設定格式');
+  if (!Number.isInteger(raw) || raw < 0 || raw > 0xffffffff || (raw >>> 24) !== 1) throw new Error('Unsupported settings format.');
   const s = { gopro_auto_wake: !(raw & (1 << 23)), hilight_user: (raw >>> 20) & 7, action2_auto_video: !!(raw & (1 << 19)),
     user_mode_id: 40 + (raw & 3), osd_lines: raw & 4 ? 4 : 2, link_paused: !!(raw & 8),
     led_percent: (raw >>> 4) & 127, low_battery_percent: (raw >>> 11) & 127, owns_extra_lines: !!(raw & (1 << 18)) };
@@ -66,13 +66,13 @@ export function encodeControl(s) {
       s.record_mode < 0 || s.record_mode > 4 || s.stop_delay_seconds < 0 || s.stop_delay_seconds > 30 ||
       s.low_remaining_seconds < 0 || s.low_remaining_seconds > 3600 ||
       !['auto_record', 'auto_stop', 'heads_up_warnings'].every(k => typeof s[k] === 'boolean'))
-    throw new Error('錄影模式、停錄延遲或剩餘時間門檻無效');
+    throw new Error('Invalid recording mode, stop delay or remaining time threshold.');
   return (0x01000000 | s.record_mode | (s.stop_delay_seconds << 3) | (s.auto_record ? 1 << 8 : 0) |
     (s.auto_stop ? 1 << 9 : 0) | (s.low_remaining_seconds << 10) | (s.heads_up_warnings ? 1 << 22 : 0)) >>> 0;
 }
 export function decodeControl(raw) {
   if (!Number.isInteger(raw) || raw < 0 || raw > 0xffffffff || (raw & 0xff800000) !== 0x01000000)
-    throw new Error('不支援的錄影設定格式');
+    throw new Error('Unsupported recording settings format.');
   const s = { record_mode: raw & 7, stop_delay_seconds: (raw >>> 3) & 31, auto_record: !!(raw & (1 << 8)),
     auto_stop: !!(raw & (1 << 9)), low_remaining_seconds: (raw >>> 10) & 4095, heads_up_warnings: !!(raw & (1 << 22)) };
   encodeControl(s); return s;
@@ -81,77 +81,77 @@ const hex = bytes => [...bytes].map(v => v.toString(16).padStart(2, '0')).join('
 const layoutTokens = new Set(['state', 'battery', 'elapsed', 'remaining', 'format', 'space', 'mode', 'preset', 'tags', 'eis']);
 const action2Tokens = new Set(['voltage', 'bat_temp', 'current', 'total']);
 export function encodeLayout(rows, action2 = true) {
-  if (!Array.isArray(rows) || rows.length !== 4) throw new Error('OSD 必須有四行');
+  if (!Array.isArray(rows) || rows.length !== 4) throw new Error('Provide four OSD lines.');
   const result = new Uint8Array(257); result[0] = 1;
   rows.forEach((row, index) => {
-    if (typeof row !== 'string' || row.length > 63 || /[^\x20-\x7e]/.test(row)) throw new Error('每行最多 63 個英數符號，展開後顯示前 16 格');
+    if (typeof row !== 'string' || row.length > 63 || /[^\x20-\x7e]/.test(row)) throw new Error('Use up to 63 printable ASCII characters per line. The OSD shows the first 16 characters after expansion.');
     let tokens = 0;
     const literal = row.replace(/\{([a-z_]+)\}/g, (token, name) => {
       if (action2Tokens.has(name)) {
-        if (!action2) throw new Error(`請先更新韌體再使用 OSD 欄位 ${token}`);
+        if (!action2) throw new Error(`Update the firmware to use the OSD field ${token}.`);
       } else if (!layoutTokens.has(name)) return token;
       tokens++; return '';
     });
-    if (/[{}]/.test(literal) || tokens > 8) throw new Error('OSD 欄位名稱無效或超過每行 8 個欄位');
+    if (/[{}]/.test(literal) || tokens > 8) throw new Error('Use valid OSD field names and no more than eight fields per line.');
     result.set(encoder.encode(row), 1 + index * 64);
   });
   return result;
 }
 export function decodeLayout(bytes) {
-  if (bytes.length !== 257 || bytes[0] !== 1) throw new Error('OSD 版面版本無效');
+  if (bytes.length !== 257 || bytes[0] !== 1) throw new Error('Invalid OSD layout version.');
   const rows = Array.from({length: 4}, (_, i) => {
     const row = bytes.subarray(1 + i * 64, 65 + i * 64), end = row.indexOf(0);
-    if (end < 0) throw new Error('OSD 文字未終止');
+    if (end < 0) throw new Error('Missing OSD text terminator.');
     return decoder.decode(row.subarray(0, end));
   });
   encodeLayout(rows); return rows;
 }
 export async function imageMetadata(image) {
-  if (image.length < 288 || image.length > 0x3f0000 || image[0] !== 0xe9 || view(image).getUint32(32, true) !== 0xabcd5432) throw new Error('需要 RotorREC app 映像，不能使用整合 factory 映像');
-  const field = offset => { const bytes = image.subarray(offset, offset + 32), end = bytes.indexOf(0); if (end < 0 || bytes.subarray(0, end).some(b => b > 127)) throw new Error('映像描述無效'); return decoder.decode(bytes.subarray(0, end)); };
+  if (image.length < 288 || image.length > 0x3f0000 || image[0] !== 0xe9 || view(image).getUint32(32, true) !== 0xabcd5432) throw new Error('Use a RotorREC app image. Combined factory images are unsupported.');
+  const field = offset => { const bytes = image.subarray(offset, offset + 32), end = bytes.indexOf(0); if (end < 0 || bytes.subarray(0, end).some(b => b > 127)) throw new Error('Invalid firmware image description.'); return decoder.decode(bytes.subarray(0, end)); };
   const board = field(80), version = field(48);
-  if (!Object.hasOwn(BOARDS, board) || !/^[A-Za-z0-9_.+\-]{1,31}$/.test(version) || view(image).getUint16(12, true) !== BOARDS[board]) throw new Error('不支援的板型或晶片');
+  if (!Object.hasOwn(BOARDS, board) || !/^[A-Za-z0-9_.+\-]{1,31}$/.test(version) || view(image).getUint16(12, true) !== BOARDS[board]) throw new Error('Unsupported board or chip.');
   return { product: 'RotorREC', board, version, protocol: 1, layout: 1, size: image.length,
     sha256: hex(await sha256(image)), elf_sha256: hex(image.subarray(176, 208)) };
 }
 async function unzipEntry(compressed, method, length) {
-  if (method === 0) { if (compressed.length !== length) throw new Error('ZIP 長度錯誤'); return compressed; }
-  if (method !== 8) throw new Error('ZIP 壓縮方式不支援');
-  if (typeof DecompressionStream !== 'function') throw new Error('瀏覽器不支援解壓縮此 ZIP，請使用新版 Chrome 或 Edge 更新韌體');
+  if (method === 0) { if (compressed.length !== length) throw new Error('Invalid ZIP entry length.'); return compressed; }
+  if (method !== 8) throw new Error('Unsupported ZIP compression method.');
+  if (typeof DecompressionStream !== 'function') throw new Error('This browser cannot decompress the ZIP. Use a recent version of Chrome or Edge to update firmware.');
   const reader = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
   const result = new Uint8Array(length); let offset = 0;
   try {
     while (true) { const { value, done } = await reader.read(); if (done) break;
-      if (offset + value.length > length) throw new Error('ZIP 展開超出宣告長度'); result.set(value, offset); offset += value.length; }
+      if (offset + value.length > length) throw new Error('ZIP entry exceeds its declared size.'); result.set(value, offset); offset += value.length; }
   } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
-  if (offset !== length) throw new Error('ZIP 內容不完整'); return result;
+  if (offset !== length) throw new Error('Incomplete ZIP contents.'); return result;
 }
 export async function loadPackage(bytes) {
-  if (bytes.length < 22 || bytes.length > 0x410000) throw new Error('更新包大小無效');
+  if (bytes.length < 22 || bytes.length > 0x410000) throw new Error('Invalid update package size.');
   const data = view(bytes); let end = bytes.length - 22;
   while (end >= Math.max(0, bytes.length - 65557) && !(data.getUint32(end, true) === 0x06054b50 && end + 22 + data.getUint16(end + 20, true) === bytes.length)) end--;
   if (end < Math.max(0, bytes.length - 65557) || data.getUint16(end + 4, true) || data.getUint16(end + 6, true) ||
-      data.getUint16(end + 8, true) !== 2 || data.getUint16(end + 10, true) !== 2) throw new Error('更新包必須只含 manifest.json 與 app.bin');
+      data.getUint16(end + 8, true) !== 2 || data.getUint16(end + 10, true) !== 2) throw new Error('The update package must contain only manifest.json and app.bin.');
   const start = data.getUint32(end + 16, true), size = data.getUint32(end + 12, true);
-  if (start + size !== end) throw new Error('ZIP 目錄無效');
+  if (start + size !== end) throw new Error('Invalid ZIP directory.');
   const files = {}; let cursor = start;
   for (let i = 0; i < 2; i++) {
-    if (cursor + 46 > end || data.getUint32(cursor, true) !== 0x02014b50) throw new Error('ZIP 目錄損壞');
+    if (cursor + 46 > end || data.getUint32(cursor, true) !== 0x02014b50) throw new Error('Corrupt ZIP directory.');
     const flags = data.getUint16(cursor + 8, true), method = data.getUint16(cursor + 10, true), crc = data.getUint32(cursor + 16, true);
     const compressedSize = data.getUint32(cursor + 20, true), length = data.getUint32(cursor + 24, true), nameLength = data.getUint16(cursor + 28, true);
     const next = cursor + 46 + nameLength + data.getUint16(cursor + 30, true) + data.getUint16(cursor + 32, true);
-    if (next > end || data.getUint16(cursor + 34, true) || (flags & ~0x808)) throw new Error('不支援的 ZIP 格式');
+    if (next > end || data.getUint16(cursor + 34, true) || (flags & ~0x808)) throw new Error('Unsupported ZIP format.');
     const name = decoder.decode(bytes.subarray(cursor + 46, cursor + 46 + nameLength)), local = data.getUint32(cursor + 42, true);
-    if (!['app.bin', 'manifest.json'].includes(name) || Object.hasOwn(files, name) || length > (name === 'app.bin' ? 0x3f0000 : 4096)) throw new Error('ZIP 檔案或大小無效');
-    if (local + 30 > start || data.getUint32(local, true) !== 0x04034b50 || data.getUint16(local + 6, true) !== flags || data.getUint16(local + 8, true) !== method) throw new Error('ZIP 本機標頭無效');
+    if (!['app.bin', 'manifest.json'].includes(name) || Object.hasOwn(files, name) || length > (name === 'app.bin' ? 0x3f0000 : 4096)) throw new Error('Invalid ZIP entry name or size.');
+    if (local + 30 > start || data.getUint32(local, true) !== 0x04034b50 || data.getUint16(local + 6, true) !== flags || data.getUint16(local + 8, true) !== method) throw new Error('Invalid ZIP local header.');
     const localNameLength = data.getUint16(local + 26, true), payloadStart = local + 30 + localNameLength + data.getUint16(local + 28, true);
-    if (payloadStart + compressedSize > start || decoder.decode(bytes.subarray(local + 30, local + 30 + localNameLength)) !== name) throw new Error('ZIP 檔名或資料範圍錯誤');
+    if (payloadStart + compressedSize > start || decoder.decode(bytes.subarray(local + 30, local + 30 + localNameLength)) !== name) throw new Error('Invalid ZIP file name or data range.');
     const content = await unzipEntry(bytes.subarray(payloadStart, payloadStart + compressedSize), method, length);
-    if (crc32(content) !== crc) throw new Error('ZIP CRC 驗證失敗'); files[name] = content; cursor = next;
+    if (crc32(content) !== crc) throw new Error('ZIP CRC check failed.'); files[name] = content; cursor = next;
   }
-  if (cursor !== end) throw new Error('ZIP 目錄長度錯誤');
+  if (cursor !== end) throw new Error('Incorrect ZIP directory length.');
   const metadata = JSON.parse(decoder.decode(files['manifest.json'])), actual = await imageMetadata(files['app.bin']);
-  if (!metadata || Array.isArray(metadata) || Object.keys(metadata).length !== Object.keys(actual).length || Object.entries(actual).some(([k, v]) => metadata[k] !== v)) throw new Error('Manifest 與韌體內容不一致');
+  if (!metadata || Array.isArray(metadata) || Object.keys(metadata).length !== Object.keys(actual).length || Object.entries(actual).some(([k, v]) => metadata[k] !== v)) throw new Error('The manifest does not match the firmware.');
   return { metadata: actual, image: files['app.bin'] };
 }
 export class TimeoutError extends Error {}
@@ -160,31 +160,31 @@ export class Client {
   constructor(port) { this.port = port; this.reset(); }
   reset() { this.session = crypto.getRandomValues(new Uint32Array(1))[0] || 1; this.sequence = 0; this.parser = new Parser(); this.uncertain = false; }
   async request(command, payload = new Uint8Array(), timeout = 5000, retries = 3) {
-    if (this.uncertain) throw new Error('上一個命令結果不明，請斷線並等待 30 秒後重新連線');
+    if (this.uncertain) throw new Error('The previous command outcome is unknown. Disconnect, wait 30 seconds and reconnect.');
     const wire = encode(command, this.session, this.sequence, payload);
     for (let attempt = 0; attempt < retries; attempt++) {
       await this.port.write(wire); const deadline = performance.now() + timeout;
       while (performance.now() < deadline) {
         for (const packet of this.parser.feed(await this.port.read(Math.max(1, deadline - performance.now())))) {
           if (packet.command !== (command | 0x80) || packet.session !== this.session || packet.sequence !== this.sequence) continue;
-          if (packet.payload.length < 4) throw new Error('裝置回應不完整'); this.sequence++;
+          if (packet.payload.length < 4) throw new Error('Incomplete device response.'); this.sequence++;
           const error = view(packet.payload).getUint32(0, true);
-          if (error) throw new DeviceError(`裝置拒絕命令 ${command}：0x${error.toString(16)}。請確認相機待機與裝置狀態。`);
+          if (error) throw new DeviceError(`The device rejected command ${command} (0x${error.toString(16)}). Check the device status and make sure the camera is idle.`);
           return packet.payload.slice(4);
         }
       }
       this.parser = new Parser();
     }
     this.uncertain = true;
-    throw new TimeoutError('裝置沒有回應；請檢查供電、UART。上一個操作結果不明，等待 30 秒後重新讀取狀態。');
+    throw new TimeoutError('No response from the device. Check power and UART settings. The last operation is unconfirmed. Wait 30 seconds before refreshing the status.');
   }
   async info(hello = false, timeout = 5000, retries = 3) {
     const value = JSON.parse(decoder.decode(await this.request(hello ? CMD.HELLO : CMD.INFO, undefined, timeout, retries)));
-    if (value.product !== 'RotorREC' || value.protocol !== 1 || !Object.hasOwn(BOARDS, value.board)) throw new Error('不支援的裝置或協定');
+    if (value.product !== 'RotorREC' || value.protocol !== 1 || !Object.hasOwn(BOARDS, value.board)) throw new Error('Unsupported device or protocol.');
     if (value.telemetry_version === 1) value.telemetry = JSON.parse(decoder.decode(await this.request(CMD.TELEMETRY, undefined, timeout, retries)));
     if (value.osd_layout_version === 1) {
       const layouts = await this.request(CMD.OSD_LAYOUT, undefined, timeout, retries);
-      if (layouts.length !== 514) throw new Error('OSD 版面回應不完整');
+      if (layouts.length !== 514) throw new Error('Incomplete OSD layout response.');
       value.osd_layout = decodeLayout(layouts.subarray(0, 257)); value.saved_osd_layout = decodeLayout(layouts.subarray(257));
     }
     return value;
@@ -199,33 +199,33 @@ export class Client {
       try {
         const value = await this.info(this.sequence === 0, Math.min(5000, Math.max(1, deadline - performance.now())), 1);
         if (value.pending_verify) { await sleep(500); continue; }
-        for (const [key, expectedValue] of Object.entries(expected)) if (value[key] !== expectedValue) throw new Error(`重啟驗證失敗：${key} 不符，裝置可能已回滾。`);
+        for (const [key, expectedValue] of Object.entries(expected)) if (value[key] !== expectedValue) throw new Error(`The value of ${key} differs after restart. The device may have rolled back.`);
         return value;
       } catch (error) {
         if (!(error instanceof TimeoutError)) throw error;
         // An acknowledged pending image can crash and reboot before the next INFO.
-        // Re-handshake in that case; otherwise retry the same unacknowledged HELLO.
+        // Start a fresh session in that case. Otherwise retry the same unacknowledged HELLO.
         if (this.sequence > 0) this.reset(); else this.uncertain = false;
         await sleep(200);
       }
     }
-    throw new TimeoutError('無法確認重啟結果。請重新連線檢查版本、指紋與設定。');
+    throw new TimeoutError('Could not verify the restart. Reconnect and check the version, fingerprint and settings.');
   }
   async resetDevice(scope) {
-    if (scope !== 1 && scope !== 2) throw new Error('無效的重設範圍');
+    if (scope !== 1 && scope !== 2) throw new Error('Invalid reset scope.');
     const current = await this.info();
-    if (current.reset_capable !== 1) throw new Error('請先更新韌體以使用重設功能');
+    if (current.reset_capable !== 1) throw new Error('Update the firmware to enable resets.');
     await this.request(CMD.RESET, Uint8Array.of(scope));
-    if ((await this.info()).reset_pending !== scope) throw new Error('重設要求未保存，請重新讀取狀態');
+    if ((await this.info()).reset_pending !== scope) throw new Error('The reset request was not saved. Refresh the device status.');
     if (scope === 2 && current.wifi_active) {
-      // Factory reset removes AP credentials; this connection cannot verify the next boot.
+      // Factory reset removes AP credentials. This connection cannot verify the next boot.
       try { await this.request(CMD.REBOOT, undefined, 1000, 1); }
       catch (error) { if (!(error instanceof TimeoutError)) throw error; }
       return null;
     }
     const value = await this.reboot({reset_pending: 0, storage_error: 0});
     if (scope === 1 && !decodeSettings(value.settings_raw).link_paused)
-      throw new Error('清除配對後未進入 Link Pause，請重新檢查');
+      throw new Error('Link Pause is off after clearing pairings. Check the settings again.');
     return value;
   }
   async setSettings(changes) {
@@ -233,13 +233,13 @@ export class Client {
     const extended = current.control_raw !== undefined;
     const extra = extended ? decodeControl(current.saved_control_raw ?? current.control_raw) : {};
     const keys = [...Object.keys(decodeSettings(current.settings_raw)), ...Object.keys(extra)];
-    if (Object.keys(changes).some(key => !keys.includes(key))) throw new Error('此韌體不支援選取的設定，請先更新');
+    if (Object.keys(changes).some(key => !keys.includes(key))) throw new Error('This firmware does not support the selected settings. Update the firmware first.');
     const value = { ...decodeSettings(current.saved_settings_raw ?? current.settings_raw), ...extra, ...changes };
-    if ((value.hilight_user || !value.gopro_auto_wake) && current.gopro_controls !== 1) throw new Error('請先更新支援 GoPro 控制的韌體');
+    if ((value.hilight_user || !value.gopro_auto_wake) && current.gopro_controls !== 1) throw new Error('Update the firmware to enable GoPro controls.');
     if (current.action2_controls !== 1 && (Object.hasOwn(changes, 'action2_auto_video') || value.action2_auto_video))
-      throw new Error('請先更新支援 Action 2 自動切回影片的韌體');
+      throw new Error('Update the firmware to enable automatic video mode on Action 2.');
     if (Object.hasOwn(changes, 'action2_auto_video') && current.camera !== 2)
-      throw new Error('請先選擇 Action 2 相機');
+      throw new Error('Select Action 2 first.');
     value.owns_extra_lines ||= value.osd_lines === 4;
     const raw = encodeSettings(value), expected = { settings_raw: raw };
     let payload = u32(raw);
@@ -248,30 +248,30 @@ export class Client {
   }
   async setLayout(rows) {
     const current = await this.info();
-    if (current.osd_layout_version !== 1) throw new Error('請先更新支援 OSD 編輯的韌體');
+    if (current.osd_layout_version !== 1) throw new Error('Update the firmware to edit the OSD layout.');
     await this.request(CMD.SET_OSD_LAYOUT, encodeLayout(rows, current.action2_controls === 1));
     const saved = await this.info();
-    if (JSON.stringify(saved.saved_osd_layout) !== JSON.stringify(rows)) throw new Error('OSD 保存讀回不符');
+    if (JSON.stringify(saved.saved_osd_layout) !== JSON.stringify(rows)) throw new Error('The saved OSD layout differs from the requested layout.');
     const value = await this.reboot();
-    if (JSON.stringify(value.osd_layout) !== JSON.stringify(rows)) throw new Error('OSD 重啟讀回不符');
+    if (JSON.stringify(value.osd_layout) !== JSON.stringify(rows)) throw new Error('The OSD layout differs after restart.');
     return value;
   }
   async update(pkg, progress = () => {}, cancelled = () => false) {
     const { metadata, image } = pkg, current = await this.info();
-    if (metadata.board !== current.board || metadata.layout !== current.layout || metadata.protocol !== current.protocol) throw new Error('更新包板型或分區配置不符');
-    if (!Number.isInteger(current.capacity) || image.length > current.capacity) throw new Error('韌體超過更新分區容量');
+    if (metadata.board !== current.board || metadata.layout !== current.layout || metadata.protocol !== current.protocol) throw new Error('The package does not match the board, partition layout or protocol.');
+    if (!Number.isInteger(current.capacity) || image.length > current.capacity) throw new Error('The firmware exceeds the update partition capacity.');
     const payload = new Uint8Array(104); payload.set(u32(image.length)); payload.set(u32(metadata.layout), 4);
     payload.set(encoder.encode(metadata.board), 8); payload.set(encoder.encode(metadata.version), 40);
     payload.set(Uint8Array.from(metadata.sha256.match(/../g), b => parseInt(b, 16)), 72);
     let endStarted = false;
     try {
-      if (cancelled()) throw new Error('已取消刷寫'); await this.request(CMD.BEGIN, payload);
+      if (cancelled()) throw new Error('Update canceled.'); await this.request(CMD.BEGIN, payload);
       for (let offset = 0; offset < image.length; offset += 1024) {
-        if (cancelled()) throw new Error('已取消刷寫；原韌體保持選定');
+        if (cancelled()) throw new Error('Update canceled. The original firmware remains selected.');
         const chunk = image.subarray(offset, offset + 1024); await this.request(CMD.DATA, join(u32(offset), chunk));
         progress({ phase: 'transfer', sent: offset + chunk.length, total: image.length });
       }
-      if (cancelled()) throw new Error('已取消刷寫；原韌體保持選定');
+      if (cancelled()) throw new Error('Update canceled. The original firmware remains selected.');
       endStarted = true; progress({ phase: 'verify', sent: image.length, total: image.length });
       try { await this.request(CMD.END); }
       catch (error) {
@@ -283,7 +283,7 @@ export class Client {
       return await this.reboot({ version: metadata.version, elf_sha256: metadata.elf_sha256 });
     } catch (error) {
       if (!endStarted && !this.uncertain) { try { await this.request(CMD.ABORT, undefined, 1000, 1); } catch {} }
-      if (endStarted) throw new Error(`更新提交後尚未確認啟動結果：${error.message} 請等待至少 30 秒再重新讀取裝置資訊，勿以傳送完成判定刷寫成功。`);
+      if (endStarted) throw new Error(`Could not verify startup after submitting the update. ${error.message} Wait at least 30 seconds before checking device status. A completed transfer alone does not confirm a successful update.`);
       throw error;
     }
   }
@@ -292,26 +292,26 @@ export function selectUart(text, requested = '') {
   const candidates = [...text.matchAll(/^serial (\d+) (\d+) (\d+) /gm)]
     .map(m => ({ uart: Number(m[1]) + 1, functions: Number(m[2]), baud: Number(m[3]) }))
     .filter(p => p.uart >= 1 && p.uart <= 20 && (p.functions & 1));
-  if (requested === '' && candidates.length !== 1) throw new Error(`請指定已接 RotorREC 的 UART。MSP 候選：${candidates.map(p => `UART${p.uart} / ${p.baud}`).join('、') || '無'}`);
+  if (requested === '' && candidates.length !== 1) throw new Error(`Select the UART connected to RotorREC. Available MSP ports (${candidates.map(p => `UART${p.uart} / ${p.baud}`).join(', ') || 'none'}).`);
   const uart = requested === '' ? candidates[0].uart : Number(requested);
-  if (!Number.isInteger(uart) || !candidates.some(p => p.uart === uart && p.baud === 115200)) throw new Error('指定 UART 必須已在 Betaflight 啟用 MSP、115200 baud');
+  if (!Number.isInteger(uart) || !candidates.some(p => p.uart === uart && p.baud === 115200)) throw new Error('Enable MSP at 115200 baud on the selected UART in Betaflight.');
   return uart;
 }
 async function cliResponse(port, command) {
   await port.write(encoder.encode(`${command}\r\n`)); let text = ''; const deadline = performance.now() + 3000;
   while (performance.now() < deadline) {
     const bytes = await port.read(100); text += new TextDecoder().decode(bytes);
-    if (text.length > 65536) throw new Error('CLI 回應過長');
+    if (text.length > 65536) throw new Error('CLI response too long.');
     if (!bytes.length && /(?:^|\r?\n)# $/.test(text)) return text;
   }
-  throw new TimeoutError('Betaflight CLI 沒有回應。請關閉 Configurator；已進入透傳時勾選「已在 Passthrough」。');
+  throw new TimeoutError('No response from the Betaflight CLI. Close Betaflight Configurator. If passthrough is active, select “Already in passthrough mode”.');
 }
 export async function enterPassthrough(port, requested = '', log = () => {}) {
   await port.write(encoder.encode('#')); await sleep(300); port.clear();
-  const version = await cliResponse(port, 'version'); if (!version.includes('Betaflight')) throw new Error('這個序列埠不是 Betaflight');
-  const uart = selectUart(await cliResponse(port, 'serial'), requested); log(`已確認 Betaflight，開啟 UART${uart} 透傳。`);
+  const version = await cliResponse(port, 'version'); if (!version.includes('Betaflight')) throw new Error('Betaflight was not detected on this serial port.');
+  const uart = selectUart(await cliResponse(port, 'serial'), requested); log(`Betaflight detected. Enabling passthrough on UART${uart}.`);
   await port.write(encoder.encode(`serialpassthrough ${uart - 1} 115200 rxtx\r\n`));
   let text = ''; const deadline = performance.now() + 3000;
   while (performance.now() < deadline) { text += new TextDecoder().decode(await port.read(100)); if (text.includes('Forwarding')) return uart; if (text.length > 65536) break; }
-  throw new TimeoutError('Betaflight 未確認透傳。若已進入透傳，勾選「已在 Passthrough」後重連。');
+  throw new TimeoutError('Betaflight did not confirm passthrough. If it is active, select “Already in passthrough mode” and reconnect.');
 }

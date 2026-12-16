@@ -48,7 +48,7 @@ try {
   armed = true; await click('apply'); check(!calls.includes(MSP.SET_OSD), 'ARM after preview blocks all writes');
   armed = false; await click('read'); await click('preset'); await click('preview');
   $('ground').checked = true; $('ground').dispatchEvent(new win.Event('change')); await click('apply');
-  check(saved?.length === 4 && $('status').textContent.includes('保存並讀回一致'), 'explicit apply saves four positions and verifies readback');
+  check(saved?.length === 4 && $('status').textContent.includes('Saved and verified all four positions'), 'explicit apply saves four positions and verifies readback');
   check((saved[0] & 0xc000) === 0xc000 && (saved[1] & 4096) === 4096, 'unrelated type bits and profile visibility preserved');
   port.controller.error(Error('injected unplug')); await click('read');
   check($('placement').disabled && $('close').disabled && !$('read').disabled, 'USB read exception clears stale proposal and permits reconnect');

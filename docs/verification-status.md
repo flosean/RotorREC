@@ -1,6 +1,16 @@
 # RotorREC verification status
 
-Updated 2026-12-12. Firmware 1.2.0-dev remains under hardware validation.
+Updated 2026-12-16. Firmware 1.2.0-dev remains under hardware validation.
+
+## 2026-12-16 English documentation and configurator
+
+The [setup guide](user-journey.md), camera guides, development records, [web configurator](../tools/web-configurator/README.md) and Betaflight OSD tool now use English. A scan of all 172 tracked files found no remaining Chinese text. All local Markdown links and heading references resolved.
+
+- All 18 native test programs, 36 Python tests, one Tk test and 28 Node tests passed.
+- Chrome passed 38 simulated Web Serial checks, 37 Wi-Fi checks and 9 Betaflight OSD checks. At 390 px, the GoPro pairing warning fit without horizontal scrolling in both connection modes.
+- ESP-IDF v5.5.5 built the C3-Zero image (1,556,624 bytes) and C6-LCD-1.47 image (2,025,808 bytes). All seven embedded web assets matched their source files byte for byte.
+
+No device was flashed or tested during this update. Existing installations keep their embedded Wi-Fi page until the module firmware is updated.
 
 ## 2026-12-12 Action 2 telemetry and recording guards
 

@@ -1,25 +1,31 @@
 # DJI Action 2
 
-選擇 `action2` 並完成配對後，模組會自動讀取拍攝模式、影片格式、電池及待機時的容量。已配對的相機沿用原設定。開機、連線與查詢都不會切換模式。
+Select `action2`, restart the module and [pair the camera](user-journey.md#4-select-and-pair-a-camera). Action 2 is the default on a new installation. If the module already has a saved camera, turn it on and wait for reconnection. Startup, connection and status checks leave the camera's shooting mode unchanged.
 
-## 待機與錄影
+## Start and stop recording
 
-| 顯示 | 使用方式 |
+Set the camera to video. Once the camera reports standby, briefly press BOOT or use the configured Betaflight control. Check the camera and OSD before taking off. After stopping, wait for the camera to finish saving before removing power.
+
+| Display | What to do |
 | --- | --- |
-| `VIDEO`、`4K60 4:3` | 影片待機，可按 BOOT 要求錄影。解析度與幀率為唯讀。 |
-| `!SELECT VIDEO` | 在相機選擇影片。預設不會替使用者切換模式。 |
-| `REC STARTING` | 相機正在啟動錄影，尚未確認開始。等候 `CAM REC`。 |
-| `CAM REC ~00:12` | 模組觀察到開始錄影後推算的時間。中途重連不補猜起點。 |
-| `CAM BUSY` | 相機正在存檔，等到待機再操作。 |
-| `!STORAGE FULL` | 目前儲存媒體回報可用空間為零，暫停新的錄影要求。 |
+| `VIDEO` and `4K60 4:3` | Check the format in standby. Change resolution and frame rate on the camera. |
+| `!SELECT VIDEO` | Select video on the camera. |
+| `REC STARTING` | Wait for `CAM REC`. The camera has yet to confirm recording. |
+| `CAM REC ~00:12` | Recording is confirmed. The tilde marks elapsed time estimated from the observed start. |
+| `CAM BUSY` | Wait for the camera to finish saving. |
+| `!STORAGE FULL` | Free space on the active storage medium before starting another recording. You can still request a stop. |
 
-**自動切回影片預設關閉。** 如有需要，在網頁設定器或桌面管理器啟用「Action 2 自動切回影片」，儲存並重啟。CLI 的 `settings` 子命令可加 `--action2-auto-video` 或 `--no-action2-auto-video`，連線方式見[相機設定](camera-settings.md)。
+### Switch from photo standby to video
 
-啟用後，按鍵或已設定的飛控自動化要求開始錄影時，模組會重查模式。只有確認拍照待機才送一次切換指令。讀回影片模式及新的待機狀態後，才會要求錄影。切換失敗或無法確認時，該次要求停止。停止錄影不需切換模式。對從未回報模式的舊相機，只有關閉自動切換、查詢成功送出但無回覆且待機狀態仍有效時，才保留舊版起錄方式。
+**Automatic switching is off by default.** To enable it, select Action 2 in the web configurator or desktop manager, save the camera selection and restart. Enable the Action 2 option, save settings and restart again. The [manager CLI](camera-settings.md#command-line-examples) accepts `settings --action2-auto-video` and `settings --no-action2-auto-video`.
 
-## 畫面與遙測
+On a start request, RotorREC checks the mode again. With automatic switching enabled and photo standby confirmed, it sends one request to switch to video. It must then read back video mode and receive a fresh idle status before sending the recording command. If either check fails, that start request ends. Stopping a recording never requires a mode change.
 
-C6 螢幕顯示模式、影片格式、電量、待機剩餘時間及可用／總容量。Betaflight 預設仍為兩行，[四行 OSD](camera-settings.md#四行顯示) 在影片待機時可顯示下列內容。
+Some older cameras only answer the recording status query. RotorREC can still start recording if automatic switching is off, the camera has never supplied a mode in this session, the mode query was sent successfully but received no reply, and standby is still current. A failed write or an explicit error blocks that start.
+
+## Read the display
+
+The C6 LCD shows mode, format and battery level. In standby it also shows free and total capacity, plus estimated recording time remaining in video mode. Betaflight uses two lines by default. This [four-line OSD](camera-settings.md#four-line-osd) example shows video standby.
 
 ```text
 CAM STANDBY
@@ -28,16 +34,18 @@ B94% R20:22
 MEM 18445MB
 ```
 
-`MEM` 代表目前使用的儲存媒體，不能藉此區分機身或擴充模組的記憶卡。剩餘時間是相機依當前格式估算的值。離開待機後隱藏剩餘容量與時間，資料過期會顯示 `--`。自訂模板可使用 `{total}`、`{voltage}`、`{bat_temp}` 和 `{current}`。溫度來自電池，不能據此判斷機身過熱。電流為實驗欄位，這台相機持續回傳 0，不能用來計算耗電。
+`MEM` means free space on the selected medium. The reply cannot reliably distinguish internal storage from a microSD card in an attached module. The camera estimates remaining time for the current video format. Capacity and remaining time disappear outside standby. Missing or stale values display as `--`. If RotorREC reconnects during a recording, it leaves elapsed time unknown.
 
-## 協定與驗證
+Custom layouts can use `{total}`, `{voltage}`, `{bat_temp}` and `{current}`. Temperature comes from the battery sensor. It cannot tell you whether the camera body is overheating. Current is experimental. The test camera reported zero even as its battery level fell, so do not use this reading to estimate power consumption.
 
-| DUML 指令 | 用途與依據 |
+## Protocol and verification
+
+| DUML command | Behavior and reference |
 | --- | --- |
-| `02/70`、`02/71` | [FPVShutter 的相機狀態與容量樣本](https://github.com/FPVShutter/FPVShutter/blob/ca0a7d7173de12a5ab10f6075ee7c39fb4c007e9/src/dji_action_camera.cpp#L309-L378)。每 0.5 秒讀取狀態，待機每 3 秒查容量。只有 `0x81` 確認正在錄影。 |
-| `02/EB`、`02/19`、`02/E1` | [MSP-control-dji-action2 的模式與格式對照](https://github.com/FLORIANSV35/MSP-control-dji-action2/blob/7050a8a9153d92dcbb06e0ff9f6fab7f09cb8b64/dji_action2/dji_action2.ino#L852-L963)。每 2 秒查模式，影片模式才查格式。未知格式不填值。 |
-| `0D/02` | [OpenSlate 的電池欄位](https://github.com/myaicloud/OpenSlate/blob/348e21f11199f657def01cd2e89e9cdb3c40e95c/src/dji_camera.cpp#L683-L710)。每 2 秒查詢，超過 10 秒不再顯示舊讀值。 |
+| `02/70`, `02/71` | Poll status every 0.5 seconds and capacity every 3 seconds in standby. Only `0x81` confirms recording. See [FPVShutter's status and storage samples](https://github.com/FPVShutter/FPVShutter/blob/ca0a7d7173de12a5ab10f6075ee7c39fb4c007e9/src/dji_action_camera.cpp#L309-L378). |
+| `02/EB`, `02/19`, `02/E1` | Poll mode every 2 seconds and query format only in video mode. Unrecognized formats show as unknown. See [Florian Sauvé's mode and format tables](https://github.com/FLORIANSV35/MSP-control-dji-action2/blob/7050a8a9153d92dcbb06e0ff9f6fab7f09cb8b64/dji_action2/dji_action2.ino#L852-L963). |
+| `0D/02` | Poll battery data every 2 seconds. Readings expire after 10 seconds. See [OpenSlate's battery field offsets](https://github.com/myaicloud/OpenSlate/blob/348e21f11199f657def01cd2e89e9cdb3c40e95c/src/dji_camera.cpp#L683-L710). |
 
-保留原本的 DUML 配對和錄影控制。BLE 仍連線但連續 15 秒收不到有效錄影狀態回覆時，模組會嘗試重建工作階段，5 秒後仍無回覆才交給原有重連流程。恢復連線本身不會重送快門。
+If the BLE link stays up but `02/70` replies stop for 15 seconds, RotorREC tries to restore the session once when no recording command or mode change is pending. After another 5 seconds without a reply, it reconnects to the saved target. Reconnecting alone does not resend the shutter command.
 
-[驗證紀錄](verification-status.md) 區分 C6 實機回報、模擬測試與仍需實機確認的操作。
+The [verification log](verification-status.md) records a C6 reconnect and standby readings from a physical Action 2. Host tests cover the optional mode switch and command failures. Verify the switch, recording, file playback and link recovery on your hardware. See the [third-party notices](../THIRD_PARTY_NOTICES.md) and [MIT notices for Action 2 references and test data](licenses/action2-mit.txt).

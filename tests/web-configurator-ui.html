@@ -6,7 +6,7 @@
 <iframe title="Configurator under test"></iframe>
 <script type="module">
 // Serve the repository root, then visit /tests/web-configurator-ui.html.
-// Tests real app handlers and Web Serial streams; this does not simulate Flash/BLE hardware.
+// Tests real app handlers and Web Serial streams. Flash and BLE hardware are outside this simulation.
 import { CMD, Parser, encode, crc32, imageMetadata, encodeSettings, decodeControl, encodeLayout, decodeLayout } from '../tools/web-configurator/protocol.mjs';
 const output = document.querySelector('#results');
 const report = message => { output.textContent += '\n' + message; };
@@ -131,9 +131,9 @@ try {
   $('direct').checked = true; await click('connect');
   check(!$('disconnect').disabled && $('camera').value === '2', 'connect reads actual camera and status');
   if (wifiTest) check(win.getComputedStyle($('direct').closest('label')).display === 'none' &&
-    $('pair-hint').textContent.includes('退出 Wi-Fi'), 'Wi-Fi hides USB controls and explains how to pair');
-  check($('camera-telemetry').textContent.includes('約 1:10') && $('camera-telemetry').textContent.includes('剩餘 未知') &&
-    $('camera-warnings').textContent.includes('沒有 SD 卡；SD 卡已滿'), 'fresh telemetry, estimates, unknown fields and concurrent warnings displayed');
+    $('pair-hint').textContent.includes('Exit Wi-Fi'), 'Wi-Fi hides USB controls and explains how to pair');
+  check($('camera-telemetry').textContent.includes('about 1:10') && $('camera-telemetry').textContent.includes('Time left unknown') &&
+    $('camera-warnings').textContent.includes('No SD card · SD card full'), 'fresh telemetry, estimates, unknown fields and concurrent warnings displayed');
   check($('nano-option').disabled && !$('nano-update').hidden, 'older firmware keeps Nano disabled and offers an update hint');
   check($('action2-auto-video').disabled && !$('action2-update').hidden && $('action2-tokens').hidden,
     'older firmware does not expose Action 2 controls or extended templates');
@@ -143,31 +143,31 @@ try {
   check(!$('action2-auto-video').disabled && !$('action2-auto-video').checked && !$('action2-tokens').hidden,
     'Action 2 auto video is opt-in');
   const telemetry = $('camera-telemetry').textContent;
-  check($('camera-warnings').textContent === '儲存空間已滿', 'Action 2 does not assume a full SD card');
-  check(['PHOTO', '4K 60', '可用空間 0 MB', '總容量 32000 MB', '3980 mV', '電池溫度 -2.5 °C', '-123 mA'].every(v => telemetry.includes(v)) &&
-    !telemetry.includes('SD') && $('device-status').textContent.includes('等待相機確認'), 'signed battery telemetry, neutral storage label and unconfirmed recording start');
+  check($('camera-warnings').textContent === 'Storage full', 'Action 2 does not assume a full SD card');
+  check(['PHOTO', '4K 60', 'Free space 0 MB', 'Total capacity 32000 MB', '3980 mV', 'Battery temperature -2.5 °C', '-123 mA'].every(v => telemetry.includes(v)) &&
+    !telemetry.includes('SD') && $('device-status').textContent.includes('Waiting for camera confirmation'), 'signed battery telemetry, neutral storage label and unconfirmed recording start');
   extraTelemetry = {starting: 0, total_capacity: null, battery_mv: null, battery_temp_c10: null, battery_ma: 0};
   $('action2-auto-video').checked = true; await click('save-settings');
-  check(state.settings_raw === 0x01080050 && $('action2-auto-video').checked && $('result').textContent.includes('讀回確認'),
+  check(state.settings_raw === 0x01080050 && $('action2-auto-video').checked && $('result').textContent.includes('verified after restart'),
     'Action 2 selection survives verified restart');
-  check(!$('camera-telemetry').textContent.match(/電池溫度|總容量|電池電壓/) && $('camera-telemetry').textContent.includes('0 mA'),
+  check(!$('camera-telemetry').textContent.match(/Battery temperature|Total capacity|Battery voltage/) && $('camera-telemetry').textContent.includes('0 mA'),
     'missing battery and capacity fields clear without hiding zero');
   extraTelemetry = {};
   check(!$('nano-option').disabled && $('camera').value === '2', 'Nano support never changes the active protocol automatically');
   $('camera').value = '4'; $('camera').dispatchEvent(new win.Event('change'));
-  check($('pair').disabled && !$('nano-hint').hidden && $('nano-hint').textContent.includes('手動喚醒') &&
+  check($('pair').disabled && !$('nano-hint').hidden && $('nano-hint').textContent.includes('Wake the Osmo Nano manually') &&
     $('nano-hint').textContent.includes('Vision Dock'), 'Nano requires save before pairing and shows manual wake and Dock hints');
   $('layout-0').value = 'TEST {state}'; $('led').value = '25';
   state.phase = 4; await click('save-camera');
   check($('led').value === '25' && $('layout-0').value === 'TEST {state}', 'camera restart preserves other drafts');
   check(state.camera === 4 && $('camera').value === '4' && $('phase').textContent.includes('Osmo Nano') &&
-    $('gopro-auto-wake').disabled && $('result').textContent.includes('讀回確認'), 'Nano selection, readback and manual wake');
-  check($('camera-telemetry').textContent.includes('內部空間 0 MB') && $('camera-warnings').textContent.includes('內部儲存空間已滿'),
+    $('gopro-auto-wake').disabled && $('result').textContent.includes('verified after restart'), 'Nano selection, readback and manual wake');
+  check($('camera-telemetry').textContent.includes('Internal free space 0 MB') && $('camera-warnings').textContent.includes('Internal storage full'),
     'Nano reports internal storage and its own full warning');
   state.phase = 3; state.pairing_code = 47; await click('refresh');
   check(!$('pair-code').hidden && $('pair-code').textContent.includes('0047'), 'Nano verification preserves four digits');
   state.phase = 7; $('camera').value = '3'; await click('save-camera');
-  check(state.camera === 3 && $('result').textContent.includes('讀回確認') && $('action2-auto-video').disabled && $('action2-option').hidden,
+  check(state.camera === 3 && $('result').textContent.includes('verified after restart') && $('action2-auto-video').disabled && $('action2-option').hidden,
     'camera saved and verified after reboot, Action 2 option hidden on GoPro');
   $('user').value = '42'; $('osd').value = '4'; $('led').value = '25'; $('low-battery').value = '20';
   const beforeInvalid = requests.length;
@@ -176,7 +176,7 @@ try {
   check(requests.length === beforeInvalid && !$('disconnect').disabled, 'blank and out-of-range delay do not write zero or disconnect');
   $('stop-delay').value = '12';
   $('hilight-user').value = '3'; await click('save-settings');
-  check($('result').textContent.includes('不同的 USER') && state.settings_raw === 0x01080050, 'conflicting HiLight binding blocked');
+  check($('result').textContent.includes('different USER') && state.settings_raw === 0x01080050, 'conflicting HiLight binding blocked');
   $('hilight-user').value = '2'; $('gopro-auto-wake').checked = false;
   $('record-mode').value = '3'; $('auto-stop').checked = false;
   await click('save-settings');
@@ -184,27 +184,27 @@ try {
   check(decodeControl(state.control_raw).record_mode === 3 && decodeControl(state.control_raw).stop_delay_seconds === 12 &&
     !decodeControl(state.control_raw).auto_stop, 'recording mode, delay and automation saved and verified');
   state.record_result = 4; await click('refresh');
-  check($('device-status').textContent.includes('尚未停止錄影'), 'failed STOP remains explicit in the real GUI');
+  check($('device-status').textContent.includes('has not stopped'), 'failed STOP remains explicit in the real GUI');
   state.record_result = 0;
   $('layout-0').value = '{state}'; $('layout-1').value = '{voltage} {bat_temp} {current} {total}';
   $('layout-2').value = 'CAM {format}'; $('layout-3').value = '{preset} {tags} {eis}';
   await click('save-layout');
   check(state.osd_layout[1] === '{voltage} {bat_temp} {current} {total}' && state.osd_layout[2] === 'CAM {format}' &&
-    $('result').textContent.includes('讀回確認'), 'OSD templates save and verify after restart');
+    $('result').textContent.includes('verified after restart'), 'OSD templates save and verify after restart');
   if (wifiTest) check($('pair').disabled && $('uart').disabled, 'Wi-Fi disables BLE pairing and serial controls');
-  else { await click('pair'); check($('result').textContent.includes('配對與連線已確認'), 'pairing waits for confirmed state'); }
+  else { await click('pair'); check($('result').textContent.includes('Camera paired and connected'), 'pairing waits for confirmed state'); }
   check($('reset-device').disabled, 'reset requires explicit deletion confirmation');
   $('reset-confirm').checked = true; $('reset-confirm').dispatchEvent(new win.Event('change'));
   await click('reset-device');
-  check(state.reset_pending === 0 && (state.settings_raw & 8) && $('result').textContent.includes('清除配對與重啟已確認'), 'pairing removal verifies reboot and Link Pause');
+  check(state.reset_pending === 0 && (state.settings_raw & 8) && $('result').textContent.includes('Pairings cleared and restart verified'), 'pairing removal verifies reboot and Link Pause');
   await selectFile(new File(['invalid'], 'bad.zip'));
   check(!$('disconnect').disabled && $('flash').disabled, 'invalid local package preserves device connection');
   await selectFile(file); check(!$('flash').disabled && $('package-info').textContent.includes('SHA-256'), 'valid ZIP enables flash after validation');
   await click('flash');
-  check(committed && offset === image.length && $('result').textContent.includes('指紋'), 'GUI update verifies reboot and fingerprint');
+  check(committed && offset === image.length && $('result').textContent.includes('fingerprint'), 'GUI update verifies reboot and fingerprint');
   // Cancel after the first stop-and-wait request begins, before committing.
   cancelOnData = true; await click('flash');
-  check(!committed && cancelled && $('result').textContent.includes('取消'), 'GUI cancellation aborts before END');
+  check(!committed && cancelled && $('result').textContent.includes('Update canceled'), 'GUI cancellation aborts before END');
   check(requests.at(-1) === CMD.EXIT, 'confirmed cancellation releases the management session for immediate reconnect');
   $('direct').checked = true; await click('connect');
   if (!wifiTest) {
@@ -216,12 +216,14 @@ try {
   }
   await click('wifi-info');
   check($('wifi-credentials').textContent.includes('test-only') && !$('log').textContent.includes('test-only'), 'credentials stay outside the activity log');
+  if (wifiTest) check(doc.documentElement.scrollWidth <= doc.documentElement.clientWidth,
+    'Wi-Fi details and controls fit the 390 px viewport without horizontal scrolling');
   $('reset-scope').value = '2'; $('reset-scope').dispatchEvent(new win.Event('change'));
   $('reset-confirm').checked = true; $('reset-confirm').dispatchEvent(new win.Event('change'));
   await click('reset-device');
   check(!$('wifi-credentials').textContent && $('wifi-enter').disabled, 'factory reset clears obsolete Wi-Fi credentials');
   if (wifiTest) {
-    check(!$('connect').disabled && $('result').textContent.includes('無法確認完成'), 'Wi-Fi factory reset never claims verified success');
+    check(!$('connect').disabled && $('result').textContent.includes('cannot verify completion'), 'Wi-Fi factory reset never claims verified success');
     await click('connect');
   } else {
     await click('wifi-info'); await click('wifi-enter');

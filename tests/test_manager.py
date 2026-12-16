@@ -146,7 +146,7 @@ class Checks(unittest.TestCase):
     def test_osd_layout_validation_and_readback(self):
         rows = ["{state}", "{battery} {remaining}", "TEST {format}", "{preset} {tags} {eis}"]
         self.assertEqual(m.decode_layout(m.encode_layout(rows)), rows)
-        for row in ("{typo}", "{state", "}", "中文字", "X" * 64, "{mode}" * 9):
+        for row in ("{typo}", "{state", "}", "caf\u00e9", "X" * 64, "{mode}" * 9):
             with self.assertRaises(ValueError): m.encode_layout([row, "", "", ""])
         client = m.Client(types.SimpleNamespace())
         with patch.object(client, "info", side_effect=[{"osd_layout_version": 1}, {"saved_osd_layout": rows}]), \

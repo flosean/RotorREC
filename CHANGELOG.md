@@ -2,6 +2,7 @@
 
 ## 1.2.0-dev - Unreleased
 
+- Publish the [setup guide](docs/user-journey.md), camera guides and development notes in English. Use English throughout the [web configurator](tools/web-configurator/README.md) and Betaflight OSD setup tool.
 - Add [Action 2 standby telemetry](docs/action2.md), video format, battery readings and an opt-in switch from photo standby to video. Require video and idle confirmation after switching.
 - Add an experimental [Osmo Nano adapter](docs/osmo-nano.md) and [GoPro capability-based ID width selection](docs/gopro.md#automatic-id-width-selection), HiLight tags and auto-wake settings.
 - Document [third-party code, test data and firmware notices](THIRD_PARTY_NOTICES.md).

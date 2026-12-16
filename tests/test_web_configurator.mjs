@@ -8,7 +8,7 @@ import { sha256Fallback, sha256 } from '../tools/web-configurator/sha256.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 
 const text = new TextEncoder();
-test('reset verifies durable intent and restart; Wi-Fi factory reset stays unverified', async () => {
+test('reset verifies the saved request and restart except for a Wi-Fi factory reset', async () => {
   const client = new Client({}); let pending = 0, wifi = 0, rebooted = false;
   client.info = async () => ({reset_capable: 1, reset_pending: pending, wifi_active: wifi});
   client.request = async (cmd, payload) => {
@@ -17,12 +17,12 @@ test('reset verifies durable intent and restart; Wi-Fi factory reset stays unver
   };
   client.reboot = async expected => ({...expected, settings_raw: 0x01000058});
   assert.equal((await client.resetDevice(1)).reset_pending, 0);
-  await assert.rejects(client.resetDevice(0), /無效/);
+  await assert.rejects(client.resetDevice(0), /Invalid reset scope/);
   wifi = 1; assert.equal(await client.resetDevice(2), null); assert.equal(rebooted, true);
   client.info = async () => ({reset_capable: 0});
-  await assert.rejects(client.resetDevice(1), /更新韌體/);
+  await assert.rejects(client.resetDevice(1), /Update the firmware/);
   client.info = async () => ({reset_capable: 1, reset_pending: 0});
-  await assert.rejects(client.resetDevice(1), /未保存/);
+  await assert.rejects(client.resetDevice(1), /was not saved/);
 });
 const join = (...parts) => new Uint8Array(Buffer.concat(parts));
 const dataView = b => new DataView(b.buffer, b.byteOffset, b.length);
@@ -90,7 +90,7 @@ test('Action 2 auto video defaults off, requires capability, and retains adjacen
 test('OSD templates validate known tokens and require saved plus reboot readback', async () => {
   const rows = ['{state}', '{battery} {remaining}', 'TEST {format}', '{preset} {tags} {eis}'];
   assert.deepEqual(decodeLayout(encodeLayout(rows)), rows);
-  for (const row of ['{typo}', '{state', '}', '中文字', 'X'.repeat(64), '{mode}'.repeat(9)])
+  for (const row of ['{typo}', '{state', '}', '\u20ac\u20ac\u20ac', 'X'.repeat(64), '{mode}'.repeat(9)])
     assert.throws(() => encodeLayout([row, '', '', '']));
   const client = new Client({}); let saved;
   client.info = async () => ({osd_layout_version: 1, saved_osd_layout: saved});
@@ -98,12 +98,12 @@ test('OSD templates validate known tokens and require saved plus reboot readback
   client.reboot = async () => ({osd_layout: saved});
   assert.deepEqual((await client.setLayout(rows)).osd_layout, rows);
   const extended = ['{voltage} {bat_temp}', '{current}', '{space} {total}', '{mode}'];
-  await assert.rejects(client.setLayout(extended), /更新韌體/);
+  await assert.rejects(client.setLayout(extended), /Update the firmware/);
   assert.deepEqual(saved, rows);
   client.info = async () => ({osd_layout_version: 1, action2_controls: 1, saved_osd_layout: saved});
   assert.deepEqual((await client.setLayout(extended)).osd_layout, extended);
   client.reboot = async () => ({osd_layout: ['', '', '', '']});
-  await assert.rejects(client.setLayout(rows), /重啟讀回不符/);
+  await assert.rejects(client.setLayout(rows), /OSD layout differs after restart/);
 });
 test('record settings migrate, preserve legacy fields and verify both words after restart', async () => {
   const control = { record_mode: 0, stop_delay_seconds: 5, auto_record: true, auto_stop: true,
@@ -120,7 +120,7 @@ test('record settings migrate, preserve legacy fields and verify both words afte
   assert.equal(dataView(writes[0].payload).getUint32(4, true), result.control_raw);
   assert.deepEqual(decodeControl(result.control_raw), { ...control, record_mode: 3, stop_delay_seconds: 30, auto_stop: false });
   client.info = async () => ({ settings_raw: 0x01000050 });
-  await assert.rejects(client.setSettings({ record_mode: 1 }), /不支援/);
+  await assert.rejects(client.setSettings({ record_mode: 1 }), /does not support/);
   assert.equal(writes.length, 1);
 });
 
@@ -159,7 +159,7 @@ test('without a deflate decoder only compressed ZIPs are unavailable', async t =
   const app = image(), manifest = text.encode(JSON.stringify(await imageMetadata(app)));
   const entries = [['manifest.json', manifest], ['app.bin', app]];
   assert.deepEqual((await loadPackage(zip(entries, 0))).image, app);
-  await assert.rejects(loadPackage(zip(entries, 8)), /不支援解壓縮/);
+  await assert.rejects(loadPackage(zip(entries, 8)), /cannot decompress/);
 });
 
 class Peripheral {
@@ -208,7 +208,7 @@ test('Mini R4 image is accepted only for the matching C3 board', async () => {
   const metadata = await imageMetadata(app);
   assert.equal(metadata.board, 'rotorrec_c3_mini_r4');
   const port = new Peripheral(), client = fastClient(port);
-  await assert.rejects(client.update({ metadata, image: app }), /板型/);
+  await assert.rejects(client.update({ metadata, image: app }), /board/);
   assert.ok(port.requests.every(w => new Parser().feed(w)[0].command !== CMD.BEGIN));
 });
 test('real update flow retransmits exact lost-ACK chunk, writes once, verifies boot fingerprint', async () => {
@@ -230,7 +230,7 @@ test('local HTTP SHA-256 fallback matches independent native hashes at padding a
   } finally { Object.defineProperty(globalThis, 'crypto', original); }
   assert.throws(() => sha256Fallback(new Uint8Array(0x410001)));
 });
-test('HTTP update recovers lost response, renews reboot token and verifies fingerprint; cancel aborts', async () => {
+test('HTTP update handles lost responses, token renewal, fingerprint verification and cancellation', async () => {
   for (const cancel of [false, true]) {
     const peripheral = new Peripheral(); let token = 'a'.repeat(32), sessions = 0, denied = 0;
     const transport = new HttpTransport(async (url, options) => {
@@ -247,7 +247,7 @@ test('HTTP update recovers lost response, renews reboot token and verifies finge
     await transport.open(); const client = fastClient(transport), app = image();
     const pkg = {image: app, metadata: await imageMetadata(app)}; let requestedCancel = false;
     if (cancel) {
-      await assert.rejects(client.update(pkg, () => { requestedCancel = true; }, () => requestedCancel), /取消/);
+      await assert.rejects(client.update(pkg, () => { requestedCancel = true; }, () => requestedCancel), /Update canceled/);
       assert.equal(peripheral.aborted, true); assert.equal(peripheral.committed, false);
     } else {
       const value = await client.update(pkg);
@@ -256,15 +256,15 @@ test('HTTP update recovers lost response, renews reboot token and verifies finge
       const chunks = peripheral.requests.filter(w => new Parser().feed(w)[0].command === CMD.DATA);
       assert.deepEqual(chunks[0], chunks[1]);
     }
-    await transport.close(); await assert.rejects(transport.write(u32(0)), /關閉/);
+    await transport.close(); await assert.rejects(transport.write(u32(0)), /closed/);
   }
 });
-test('cancel aborts before commit; wrong board does not BEGIN', async () => {
+test('cancellation aborts before commit and a board mismatch blocks BEGIN', async () => {
   const app = image(), metadata = await imageMetadata(app), port = new Peripheral(), client = fastClient(port); let cancel = false;
-  await assert.rejects(client.update({ metadata, image: app }, () => { cancel = true; }, () => cancel), /取消/);
+  await assert.rejects(client.update({ metadata, image: app }, () => { cancel = true; }, () => cancel), /Update canceled/);
   assert.equal(port.aborted, true); assert.equal(port.committed, false);
   const other = new Peripheral(), c = fastClient(other);
-  await assert.rejects(c.update({ metadata: { ...metadata, board: 'rotorrec_esp32c6' }, image: app }), /板型/);
+  await assert.rejects(c.update({ metadata: { ...metadata, board: 'rotorrec_esp32c6' }, image: app }), /board/);
   assert.equal(other.requests.some(w => new Parser().feed(w)[0].command === CMD.BEGIN), false);
 });
 test('lost END replies recover with fresh HELLO only, never ABORT or old-session REBOOT', async () => {
@@ -279,11 +279,11 @@ test('lost END replies recover with fresh HELLO only, never ABORT or old-session
   const status = await client.update({ metadata, image: app }); assert.equal(status.elf_sha256, metadata.elf_sha256);
   const commands = port.requests.map(w => new Parser().feed(w)[0].command); assert.ok(!commands.includes(CMD.ABORT)); assert.ok(!commands.includes(CMD.REBOOT));
 });
-test('reboot rejects same-version wrong fingerprint; timeout forbids sequence reuse', async () => {
+test('restart rejects an unexpected fingerprint for the same version and timeout prevents sequence reuse', async () => {
   const port = new Peripheral(), client = fastClient(port); port.committed = true; port.received = image();
   await assert.rejects(client.reboot({ version: '1.2.0', elf_sha256: 'wrong' }), /elf_sha256/);
   const silent = fastClient({ write: async () => {}, read: async () => new Uint8Array() });
-  await assert.rejects(silent.request(CMD.HELLO), TimeoutError); await assert.rejects(silent.request(CMD.ABORT), /結果不明/);
+  await assert.rejects(silent.request(CMD.HELLO), TimeoutError); await assert.rejects(silent.request(CMD.ABORT), /outcome is unknown/);
 });
 test('Nano selection rejects a reboot that falls back to Action 2', async () => {
   const client = new Client({});

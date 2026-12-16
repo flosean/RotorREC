@@ -69,7 +69,7 @@ test('transport exceptions stop later commands until a fresh connection', async 
     let writes = 0;
     const fc = new FlightSetup({write: async () => { writes++; if (stage === 'write') throw Error('USB removed'); }, read: async () => { throw Error('USB removed'); }});
     await assert.rejects(fc.request(MSP.STATUS), /USB removed/);
-    await assert.rejects(fc.request(MSP.SAVE), /未知/);
+    await assert.rejects(fc.request(MSP.SAVE), /unknown outcome/);
     assert.equal(writes, 1);
   }
 });
@@ -77,13 +77,13 @@ test('transport exceptions stop later commands until a fresh connection', async 
 test('unknown protocol and unterminated mode maps are rejected before writes', async () => {
   const fc = new Flight(), original = fc.request.bind(fc);
   fc.request = async (command, payload) => command === MSP.API ? Uint8Array.of(1, 1, 47) : original(command, payload);
-  await assert.rejects(fc.read(), /僅支援/);
+  await assert.rejects(fc.read(), /supports only/);
   const ids = Uint8Array.from({length: 128}, (_, i) => i);
   fc.request = async (command, payload) => command === MSP.BOXIDS ? ids.slice(payload[0] * 32, (payload[0] + 1) * 32) : original(command, payload);
   assert.deepEqual(await fc.groundState(), {armed: false, failsafe: false});
   const valid = fc.request;
   fc.request = async (command, payload) => command === MSP.BOXIDS && payload[0] === 4 ? Uint8Array.of(129) : valid(command, payload);
-  await assert.rejects(fc.groundState(), /對照資料無效/);
+  await assert.rejects(fc.groundState(), /Invalid flight controller mode map/);
   assert.ok(!fc.calls.some(c => [MSP.SET_OSD, MSP.SAVE].includes(c.command)));
 });
 test('an ARM change during application prevents remaining writes and EEPROM save', async () => {
