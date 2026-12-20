@@ -1,16 +1,16 @@
 # RotorREC Configurator
 
-Pair a camera, set up recording controls and update RotorREC from a browser. The configurator runs locally. It needs no account, npm install or cloud service.
+Pair a camera, set up recording controls and update RotorREC from a browser. The configurator runs in your browser. The online version fetches stable firmware from GitHub Pages. The offline package needs no internet connection.
 
 Start on **Device**. Once connected, choose your camera there. Use **Recording** for the trigger and number of OSD lines, **OSD** to preview and edit the text, and **Tools** for Wi-Fi, updates, diagnostics and resets. Switching pages keeps your drafts. Save changes on each page before disconnecting.
 
 | Connection | What you can do |
 | --- | --- |
-| [Flight controller USB](#connect-over-usb) in desktop Chrome or Edge | Read module status, pair a camera, change settings, save the hotspot password and install an update ZIP |
+| [Flight controller USB](#connect-over-usb) in desktop Chrome or Edge | Read module status, pair a camera, change settings, save the hotspot password and update firmware |
 | [Module Wi-Fi](#use-wi-fi-on-a-phone) on a phone or computer | Edit settings and OSD templates, update firmware or reset the module while Bluetooth and flight controller communication are suspended |
 | [Betaflight OSD setup](#position-the-betaflight-osd) over USB | Read flight controller settings and position Custom Messages 1–4 |
 
-A blank ESP32, a version 1.0 single-slot installation or a damaged bootloader or partition table needs a [full installation via ESP32 USB](../../docs/build-and-flash.md). The configurator updates the RotorREC application only. It cannot flash Betaflight or start the ESP ROM downloader.
+For a blank ESP32, version 1.0 or recovery, use the [online installer via ESP32 USB](https://flosean.github.io/RotorREC/install.html) or the [manual USB procedure](../../docs/build-and-flash.md). The installer checks chip and capacity. You must confirm the exact Waveshare model. Normal FC updates write only the RotorREC application. Neither tool flashes Betaflight.
 
 ## Connect over USB
 
@@ -34,7 +34,7 @@ python -m http.server 8000 --bind 127.0.0.1 --directory tools/web-configurator
 
 Use **Already in passthrough mode** only if the same FC has stayed powered and is still forwarding the same UART. Clear it after changing controllers or cycling power. If a command timed out, wait at least 30 seconds for the abandoned session to expire. Reconnect and read the status before repeating the operation.
 
-The camera, recording settings and OSD layout have separate save buttons. **Refresh status** and saving another section preserve your drafts. Reconnecting, resetting or updating firmware reloads all fields. To reconnect without cycling power, expand **First installation or reconnecting?** and select passthrough again. **Tools → Activity and diagnostics** exports a local report without the Wi-Fi password.
+The camera, recording settings and OSD layout have separate save buttons. **Refresh status** and saving another section preserve your drafts. Reconnecting, resetting or updating firmware reloads all fields. To reconnect without cycling power, expand **Wiring and reconnection help** (**First installation or reconnecting?** offline) and select passthrough again. **Tools → Activity and diagnostics** exports a local report without the Wi-Fi password.
 
 If pairing reports a storage error, keep the camera idle, check storage and try pairing again. The previous camera may reconnect after reboot. Confirm the correct camera reconnects before flying. If Link Pause is on, expand **Warnings, LED and Link Pause**, clear Link Pause and save. In Wi-Fi mode, exit Wi-Fi after saving before you pair.
 
@@ -84,10 +84,12 @@ The Action 2 temperature reading comes from the battery sensor. It cannot tell y
 
 ## Update the module
 
-Build a [board-specific update ZIP](../../docs/passthrough.md#update-packages) with `rotorrec_manager.py pack`. Use a trusted package. The integrity checks cannot identify its publisher.
+On the [hosted page](https://flosean.github.io/RotorREC/), connect through the flight controller. The configurator reads the module identity and checks the latest stable firmware. Select **Update available** or open **Tools → Update RotorREC firmware**. Check the model and versions, save any unsaved edits, then choose **Update to v…** and confirm. Wait for the module to restart and the page to verify the new version and build fingerprint. Power-cycle the FC when done.
+
+For the offline configurator, module hotspot or a manual update, use a matching update ZIP from [Releases](https://github.com/flosean/RotorREC/releases/latest) or build a [board-specific update ZIP](../../docs/passthrough.md#update-packages) with `rotorrec_manager.py pack`. Use a trusted package. The integrity checks cannot identify its publisher.
 
 1. Choose a local ZIP. The configurator checks the archive, CRC, SHA-256 and application descriptor, then compares the board, layout and size with the connected module.
-2. Click **Start update**. Keep the tab in the foreground, disable sleep and maintain power. Leave the page open until verification finishes. The module writes the inactive application slot.
+2. Click **Start update** (**Install local update** online). Keep the tab in the foreground, disable sleep and maintain power. Leave the page open until verification finishes. The module writes the inactive application slot.
 3. Wait for the new firmware to boot. The configurator checks both the version and the ELF fingerprint. A full progress bar alone confirms only the transfer.
 
 **Cancel update** waits for the current packet acknowledgement. Cancellation is available until the commit and boot verification stage. If all final `END` replies are lost, the client waits for automatic restart and checks the running image in a new session. It does not send `ABORT` to the previous session. If the result is unknown, reconnect and check the installed version and fingerprint before retrying.

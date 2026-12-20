@@ -1,0 +1,16 @@
+#install-link { border-top: 0; border-bottom: 1px solid var(--line) }
+#release-panel { padding: 6px 0 18px }
+#check-again { padding: 7px 12px; min-height: 40px }
+#available { color: var(--accent); font-weight: 600; font-size: 14px; margin: -4px 0 18px; display: inline-block }
+#detected .stats { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+#status.error { color: var(--accent) }
+#status.success { color: var(--ok) }
+#install-page .check input { appearance: auto; width: 20px; height: 20px; accent-color: var(--action) }
+#install-page .check input::before { display: none }
+#install-page details { margin-top: 24px }
+#install-page #progress { margin-top: 18px }
+@media(max-width: 480px) {
+  #detected .stats { grid-template-columns: 1fr 1fr }
+  #detected .stats > div:last-child { grid-column: 1/-1 }
+  #automatic-update { width: 100% }
+}

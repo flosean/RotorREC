@@ -2,6 +2,10 @@
 
 The [MIT License](LICENSE) covers RotorREC's original software and accompanying documentation. Third-party code, data and dependencies retain their own licenses and notices. Links in the protocol references identify sources of information.
 
+## Hosted USB installer
+
+GitHub Pages distributes [esptool-js](https://github.com/espressif/esptool-js) 0.7.1 (Apache-2.0) and its bundled dependencies. The [installer license file](https://flosean.github.io/RotorREC/web-installer/licenses.txt) includes the upstream notices for esptool-js, atob-lite and pako. The desktop ZIP and embedded configurator do not include this installer.
+
 ## Code included in the repository
 
 ### DJI Osmo GPS Controller Demo

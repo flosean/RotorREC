@@ -1,0 +1,25 @@
+<main id="main" tabindex="-1">
+  <section class="card">
+    <h1>Set up RotorREC</h1>
+    <p>Use desktop Chrome or Edge for USB. Keep this guide open in a second tab while you work.</p>
+    <div class="notice warning"><strong>Before connecting</strong><br>Remove the propellers, keep the flight controller disarmed and wait for the camera to finish saving.</div>
+    <ol>
+      <li>In Betaflight Configurator, enable MSP at 115200 on the UART wired to RotorREC. Close Betaflight Configurator and any serial monitors.</li>
+      <li>Connect the flight controller (FC) by USB and check that RotorREC has power. On <strong>Device</strong>, enter the UART number, such as 2 for UART2. Leave it blank only if a single hardware UART has MSP enabled.</li>
+      <li>Choose <strong>Select port and connect</strong>, then the FC USB port. Radio recording and OSD updates pause during setup.</li>
+      <li>Choose your camera. If you changed the model, save it and wait for the restart. Let a saved camera reconnect. For a new pairing, put only the intended camera in pairing mode and follow the camera prompts. Starting a new GoPro search clears its previous pairing.</li>
+      <li>Use <strong>Recording</strong> to select the trigger and line count, then <strong>OSD</strong> to preview the text. Save each page separately.</li>
+      <li>Choose <strong>Disconnect</strong>. Remove all FC power, including USB, then restart with the recording switch low. Check live OSD and verify that the camera starts and stops before flying.</li>
+    </ol>
+  </section>
+  <section class="card">
+    <h2>Other tasks</h2>
+    <p><strong>Reconnect</strong> — If the same FC stayed powered and is still in passthrough, expand <strong>Wiring and reconnection help</strong> and select <strong>Already in passthrough mode</strong>.</p>
+    <p><strong>Position the OSD</strong> — After disconnecting and power-cycling the FC, open <a href="bf-setup.html">Betaflight OSD setup</a>. Preview the positions before applying them. Check your goggles afterward.</p>
+    <p><strong>Use a phone</strong> — On supported firmware, open <strong>Tools → Wi-Fi maintenance</strong> over USB. Save the hotspot details before restarting in Wi-Fi mode. Join the hotspot and open <code>http://192.168.4.1/</code> on your phone. Camera and FC communication pause in Wi-Fi mode. Choose <strong>Exit Wi-Fi</strong> when finished and power-cycle the FC after USB passthrough.</p>
+    <p><strong>Install or update</strong> — For a new board or version 1.0, <a href="install.html">install directly via ESP32 USB</a>. For a dual-slot module, connect through the FC, then open <strong>Tools → Update RotorREC firmware</strong>. Check the detected board and version before confirming. Back up drafts first. Keep power connected until verification finishes. The module hotspot still uses a local update ZIP.</p>
+  </section>
+  <footer><a href="./">Back to configurator</a><a href="LICENSE">MIT license</a><a href="web-installer/licenses.txt">Installer credits</a><a href="firmware/notices.zip">Firmware notices</a></footer>
+</main>
+</body>
+</html>

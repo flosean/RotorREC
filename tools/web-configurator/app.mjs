@@ -10,6 +10,7 @@ const links = [...document.querySelectorAll('nav a')];
 const phases = ['Starting', 'Idle', 'Searching for camera', 'Awaiting confirmation', 'Connecting to Action 2', 'Confirm pairing on camera', 'Waiting for camera status', 'Connected', 'Reconnecting', 'Camera not found', 'Unsupported camera services', 'Pairing rejected', 'Status subscription failed', 'Link Pause'];
 let transport = null, client = null, current = null, pkg = null, busy = false, flashing = false, cancelRequested = false, poll = null;
 let lastActivity = Date.now(), updating = false;
+let firmwarePanel;
 const wifiPage = location.hostname === '192.168.4.1' || new URLSearchParams(location.search).get('transport') === 'wifi';
 const supported = wifiPage || (window.isSecureContext && 'serial' in navigator);
 
@@ -159,6 +160,7 @@ function renderControls() {
   $('update-link').hidden = !$('tools').hidden || !updating;
   $('connection-badge').textContent = busy && busy !== 'poll' ? 'Busy' : client ? 'Connected' : 'Disconnected';
   $('connection-badge').classList.toggle('connected', !!client);
+  firmwarePanel?.(current, locked || !!current?.reset_pending, updating);
 }
 function showInfo(value, populate) {
   current = value;
@@ -412,10 +414,25 @@ $('package').addEventListener('change', () => run(async () => {
   const problem = current && updateProblem(pkg, current);
   result(problem || 'Package contents, manifest and hash verified. The module is checked again before writing.', problem ? 'error' : 'success');
 }, false));
-$('flash').addEventListener('click', () => run(async () => {
+// Only the hosted site attaches a release panel. Both paths use the same
+// session, cancellation, pre-write device checks and post-reboot verification.
+export function attachFirmwarePanel(render) {
+  if (wifiPage) return;
+  firmwarePanel = render;
+  renderControls();
+  return (download, device) => {
+    if (current !== device || !current || busy || current.camera_busy || current.reset_pending ||
+        updateProblem(download, current)) return;
+    $('firmware-section').open = true;
+    if ($('tools').hidden) location.hash = 'firmware-section';
+    return run(() => flashFirmware(download, device));
+  };
+}
+$('flash').addEventListener('click', () => run(() => flashFirmware(pkg)));
+async function flashFirmware(selectedPackage, expectedDevice) {
   flashing = updating = true; cancelRequested = false; $('progress').value = 0; renderControls();
   const started = performance.now(); result('Starting update. Keep power connected, this tab in the foreground and your computer awake.');
-  const value = await client.update(pkg, progress => {
+  const value = await client.update(selectedPackage, progress => {
     $('progress').value = progress.sent * 100 / progress.total;
     if (progress.phase === 'verify') {
       flashing = false; renderControls(); $('progress-text').textContent = 'Transfer complete · Verifying firmware, restart and fingerprint…';
@@ -423,10 +440,10 @@ $('flash').addEventListener('click', () => run(async () => {
       const rate = progress.sent / ((performance.now() - started) / 1000);
       $('progress-text').textContent = `${Math.floor(progress.sent * 100 / progress.total)}% · ${(progress.sent / 1024).toFixed(0)} / ${(progress.total / 1024).toFixed(0)} KiB · ${(rate / 1024).toFixed(1)} KiB/s`;
     }
-  }, () => cancelRequested);
+  }, () => cancelRequested, expectedDevice);
   showInfo(value, 'all'); $('progress-text').textContent = 'Update complete · Version and ELF fingerprint verified';
   result(wifiPage ? 'Firmware and ELF fingerprint verified after restart. Exit Wi-Fi when you finish setup.' : 'New firmware started. Version and ELF fingerprint verified. Power cycle the flight controller.', 'success');
-}));
+}
 $('cancel').addEventListener('click', () => { cancelRequested = true; renderControls(); $('progress-text').textContent = 'Canceling after the current packet…'; });
 $('clear-log').addEventListener('click', () => { $('log').textContent = ''; });
 $('export-diagnostics').addEventListener('click', () => {

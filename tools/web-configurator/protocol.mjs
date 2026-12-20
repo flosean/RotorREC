@@ -263,10 +263,13 @@ export class Client {
     if (JSON.stringify(value.osd_layout) !== JSON.stringify(rows)) throw new Error('The OSD layout differs after restart.');
     return value;
   }
-  async update(pkg, progress = () => {}, cancelled = () => false) {
+  async update(pkg, progress = () => {}, cancelled = () => false, expectedDevice) {
     const { metadata, image } = pkg, current = await this.info();
     const problem = updateProblem(pkg, current);
     if (problem) throw new Error(problem);
+    if (expectedDevice && (current.capacity !== expectedDevice.capacity || current.version !== expectedDevice.version ||
+        current.elf_sha256 !== expectedDevice.elf_sha256 || current.camera_busy || current.reset_pending))
+      throw new Error('Device status changed. Reconnect and check the update again.');
     const payload = new Uint8Array(104); payload.set(u32(image.length)); payload.set(u32(metadata.layout), 4);
     payload.set(encoder.encode(metadata.board), 8); payload.set(encoder.encode(metadata.version), 40);
     payload.set(Uint8Array.from(metadata.sha256.match(/../g), b => parseInt(b, 16)), 72);

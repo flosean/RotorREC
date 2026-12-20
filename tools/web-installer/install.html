@@ -1,0 +1,27 @@
+<main id="main" tabindex="-1">
+  <section class="card">
+    <h1>Install RotorREC</h1>
+    <p>For a new board, version 1.0 or USB recovery. Already running 1.1 or later? <a href="./">Connect via your flight controller</a> for a normal update.</p>
+    <div class="notice warning"><strong>Use the ESP32 USB port.</strong> Remove the propellers, disconnect the flight battery and stop recording. Close other serial tools. Never select the flight controller.</div>
+    <div id="detect-row" class="actions"><button class="primary" id="detect" disabled>Detect ESP32</button></div>
+    <div id="detected" hidden>
+      <div class="stats">
+        <div><small>Chip</small><strong id="chip"></strong></div>
+        <div><small>Flash</small><strong id="size"></strong></div>
+        <div><small>Stable release</small><strong id="target"></strong></div>
+      </div>
+      <p>USB identifies the chip and flash size. Check the board label before continuing. Installation replaces the firmware and partition table. Back up any settings you need.</p>
+      <label class="check"><input id="confirm" type="checkbox" autocomplete="off"><span>I confirm this is a <strong id="model"></strong> and agree to replace its firmware.</span></label>
+      <div class="actions"><button class="primary" id="install" disabled>Install firmware</button><button id="cancel-install">Cancel</button></div>
+    </div>
+    <progress id="progress" max="100" value="0" hidden aria-label="Installation progress"></progress>
+    <p id="status" role="status">Use desktop Chrome or Edge with Web Serial enabled.</p>
+    <a href="./" class="next" id="finish" hidden>Set up via flight controller USB →</a>
+    <details><summary>Board not detected?</summary>
+      <p>Use a USB data cable. Hold BOOT, press and release RESET, then release BOOT. Choose Detect ESP32 again. If the port changes, select the new ESP32 port.</p>
+    </details>
+  </section>
+  <footer><a href="guide.html">User guide</a><a href="web-installer/licenses.txt">Software licenses</a></footer>
+</main>
+</body>
+</html>

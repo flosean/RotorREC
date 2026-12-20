@@ -8,7 +8,7 @@ An ESP32 connects to a spare flight controller (FC) UART and pairs with one came
 
 | Where to start | Guide |
 | --- | --- |
-| New board or version 1.0 | [Wire the board](#boards-and-wiring) and use the [USB installation package](#first-installation) |
+| New board or version 1.0 | [Wire the board](#boards-and-wiring) and [install via ESP32 USB](https://flosean.github.io/RotorREC/install.html) |
 | Dual-slot firmware already installed | [Update the module](tools/web-configurator/README.md#update-the-module) or [connect and pair](#connect-and-pair) |
 | Setting up a radio or goggles | [Step-by-step guide](docs/user-journey.md) · [Recording modes and OSD templates](docs/camera-settings.md) |
 | Checking a specific camera | [Camera support](#camera-support) · [Hardware and software test results](docs/verification-status.md) |
@@ -39,7 +39,11 @@ The C3-Zero uses GPIO18 and GPIO19 for USB. Use GPIO0 and GPIO1 for its FC conne
 
 **Use the ESP32 USB port for the first flash and boot logs. Use the FC USB port for setup and subsequent wired updates.** A blank ESP32 or a version 1.0 single-slot board needs a full USB installation. Version 1.1 already has the dual-slot layout.
 
-### Download firmware
+In desktop Chrome or Edge, open the [web installer](https://flosean.github.io/RotorREC/install.html). Choose **Detect ESP32** and select the ESP32 USB Serial/JTAG port. The page checks the chip and flash capacity and downloads the matching stable firmware. Confirm the printed model before installing. Other boards can share the same chip and capacity. Keep power connected, then check startup after the flash is verified.
+
+For a normal update, connect through the FC in the [online configurator](https://flosean.github.io/RotorREC/). Follow **Update available** when shown. No file selection is required. The installer and automatic update have been tested with simulated devices. Physical board verification is pending.
+
+### Download firmware manually
 
 Select the file for your board and installation type. The [release page](https://github.com/flosean/RotorREC/releases/tag/v1.3.0) includes checksums and [third-party notices](https://github.com/flosean/RotorREC/releases/download/v1.3.0/RotorREC-1.3.0-notices.zip).
 

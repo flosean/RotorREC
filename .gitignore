@@ -1,5 +1,6 @@
 # ESP-IDF generated files
 build*/
+node_modules/
 managed_components/
 sdkconfig
 sdkconfig.old
