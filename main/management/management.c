@@ -226,15 +226,19 @@ static void abort_update(void)
         s_updating = false;
     }
 }
+static bool blocks_maintenance(const camera_controller_state_t *state)
+{
+    /* Unknown status is not permission to disrupt a connected camera. */
+    bool connected = state->link_connected || state->phase == CAMERA_PHASE_READY;
+    return state->command_pending || (connected && (state->recording || state->saving ||
+        state->phase != CAMERA_PHASE_READY || !state->recording_valid)) ||
+        state->record_result == CAMERA_RECORD_UNKNOWN || state->record_result == CAMERA_RECORD_STOP_FAILED;
+}
 static bool camera_busy(void)
 {
     camera_controller_state_t state;
     camera_controller_get_state(&state);
-    /* Unknown status is not permission to disrupt a connected camera. */
-    bool connected = state.link_connected || state.phase == CAMERA_PHASE_READY;
-    return state.command_pending || (connected && (state.recording || state.saving ||
-        state.phase != CAMERA_PHASE_READY || !state.recording_valid)) ||
-        state.record_result == CAMERA_RECORD_UNKNOWN || state.record_result == CAMERA_RECORD_STOP_FAILED;
+    return blocks_maintenance(&state);
 }
 static esp_err_t save_settings(rr_settings_t candidate)
 {
@@ -281,7 +285,8 @@ static esp_err_t info(void)
         "\"osd_owned_lines\":%u,\"led_percent\":%u,\"low_battery_percent\":%u,\"link_paused\":%u,"
         "\"control_raw\":%lu,\"saved_control_raw\":%lu,\"stop_delay_remaining\":%u,\"stop_storage_error\":%d,"
         "\"telemetry_version\":1,\"gopro_controls\":1,\"action2_controls\":1,\"nano_capable\":1,\"osd_layout_version\":1,"
-        "\"wifi_capable\":1,\"wifi_active\":%u,\"reset_capable\":1,\"reset_pending\":%lu}",
+        "\"wifi_capable\":1,\"wifi_active\":%u,\"reset_capable\":1,\"reset_pending\":%lu,"
+        "\"profile_save_error\":%u,\"camera_busy\":%u}",
         app->project_name, app->version, (unsigned long)(next ? next->size : 0),
         (unsigned)s_camera, (unsigned)state.phase, state.pairing_code,
         state.recording, state.recording_valid, state.command_pending, state.saving,
@@ -292,7 +297,8 @@ static esp_err_t info(void)
         s_settings.user_mode_id, s_settings.osd_lines, s_settings.owns_extra_lines ? 4 : 2,
         s_settings.led_percent, s_settings.low_battery_percent, s_settings.link_paused,
         (unsigned long)rr_control_encode(&s_settings), (unsigned long)rr_control_encode(&s_saved_settings),
-        state.stop_delay_remaining, s_stop_storage, ground_wifi_active(), (unsigned long)rr_reset_pending());
+        state.stop_delay_remaining, s_stop_storage, ground_wifi_active(), (unsigned long)rr_reset_pending(),
+        state.profile_save_error, blocks_maintenance(&state));
     return json_reply(n);
 }
 static const char *json_number(char text[21], bool valid, int64_t value)
@@ -461,21 +467,29 @@ static esp_err_t execute(const rr_packet_t *p)
     case RR_SET_CAMERA: {
         if (s_storage != ESP_OK || s_committed || camera_busy()) return ESP_ERR_INVALID_STATE;
         if (p->length != 1 || !valid_camera(p->payload[0])) return ESP_ERR_INVALID_ARG;
-        esp_err_t clear = management_stop_save(false, 0);
-        if (clear != ESP_OK) return clear;
+        if (atomic_flag_test_and_set(&s_stop_lock)) return ESP_ERR_INVALID_STATE;
+        bool clear_stop = p->payload[0] != s_camera && (!s_stop_loaded || s_stop_saved || s_stop_storage != ESP_OK);
         nvs_handle_t handle;
         esp_err_t err = nvs_open("rotorrec", NVS_READWRITE, &handle);
-        if (err != ESP_OK) return err;
-        err = nvs_set_u32(handle, "camera_v1", p->payload[0]);
-        if (err == ESP_OK) err = nvs_commit(handle);
-        nvs_close(handle);
-        /* Keep the running selection immutable until reboot. */
+        if (err == ESP_OK) {
+            /* Stage the selection first. STOP is scoped to the running camera,
+             * so a restart with the same model must retain its pending stop. */
+            err = nvs_set_u32(handle, "camera_v1", p->payload[0]);
+            if (err == ESP_OK && clear_stop) err = nvs_set_u64(handle, "stop_v1", 0);
+            if (err == ESP_OK) err = nvs_commit(handle);
+            nvs_close(handle);
+            if (clear_stop) {
+                s_stop_loaded = err == ESP_OK;
+                if (s_stop_loaded) { s_stop_saved = 0; stop_result(ESP_OK); }
+            }
+        }
+        atomic_flag_clear(&s_stop_lock);
         return err;
     }
     case RR_PAIR:
         if (s_settings.link_paused || s_saved_settings.link_paused) return ESP_ERR_INVALID_STATE;
         if (s_committed || camera_busy()) return ESP_ERR_INVALID_STATE;
-        if (management_stop_save(false, 0) != ESP_OK) return s_stop_storage;
+        /* The controller clears the durable STOP after checking readiness. */
         return camera_controller_request_pairing();
     case RR_SET_SETTINGS: {
         rr_settings_t candidate;

@@ -176,6 +176,8 @@ def describe_status(value):
         result += "\n" + NANO_HINT
     if value.get("pending_verify"):
         result += "\nChecking the new firmware…"
+    if value.get("profile_save_error"):
+        result += "\nCamera profile not saved. Check storage and verify the camera after restart."
     if value.get("storage_error"):
         result += "\nSettings storage needs recovery; camera changes are unavailable."
     if value.get("stop_storage_error"):
@@ -592,12 +594,16 @@ def run_device(args, log=print, entered=lambda: None, cancelled=lambda: False):
         elif args.action == "pair":
             if hasattr(args, "camera") and value.get("camera") != CAMERAS[args.camera]:
                 raise ValueError("Save the selected camera and restart before pairing")
+            if value.get("camera") == CAMERAS["gopro"] and not getattr(args, "confirm", False):
+                raise ValueError("A new GoPro search clears the saved pairing and Bluetooth bond. Use pair --confirm to proceed.")
             client.request(PAIR)
             # DJI may spend 30s scanning, 30s discovering GATT and 30s awaiting approval.
             deadline = time.monotonic() + 120
             while time.monotonic() < deadline:
                 time.sleep(1)
                 value = client.info()
+                if value.get("profile_save_error") and not value["command_pending"] and value["phase"] in (7, 11):
+                    raise ValueError("Camera profile not saved. Check storage and verify the camera after restart.")
                 if value["phase"] == 7 and not value["command_pending"]:  # CAMERA_PHASE_READY
                     break
                 log(json.dumps(value))
@@ -744,6 +750,10 @@ def gui():
                 return
             args = argparse.Namespace(action=action, port=port.get().strip(), uart=int(uart_text) if uart_text else None,
                                       direct=direct.get(), camera=camera.get(), file=file)
+            if action == "pair" and camera.get() == "gopro":
+                if not messagebox.askyesno("Pair GoPro", "Clear the saved GoPro pairing and Bluetooth bond and start a new search?", parent=root):
+                    return
+                args.confirm = True
             if action in ("reset-pairings", "reset-factory"):
                 if last_info.get("reset_capable") != 1:
                     raise ValueError("Read status from firmware supporting reset first")
@@ -901,7 +911,7 @@ def main():
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("gui")
     commands.add_parser("info")
-    commands.add_parser("pair")
+    commands.add_parser("pair").add_argument("--confirm", action="store_true", help="Allow clearing the saved GoPro pairing and Bluetooth bond")
     reset_command = commands.add_parser("reset", help="Remove all camera pairings or restore factory settings")
     reset_command.add_argument("scope", choices=("pairings", "factory"))
     reset_command.add_argument("--confirm", action="store_true", required=True)

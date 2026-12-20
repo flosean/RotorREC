@@ -154,6 +154,13 @@ export async function loadPackage(bytes) {
   if (!metadata || Array.isArray(metadata) || Object.keys(metadata).length !== Object.keys(actual).length || Object.entries(actual).some(([k, v]) => metadata[k] !== v)) throw new Error('The manifest does not match the firmware.');
   return { metadata: actual, image: files['app.bin'] };
 }
+export function updateProblem({metadata, image}, current) {
+  if (metadata.board !== current.board || metadata.layout !== current.layout || metadata.protocol !== current.protocol)
+    return 'The package does not match the board, partition layout or protocol.';
+  if (!Number.isInteger(current.capacity) || image.length > current.capacity)
+    return 'The firmware exceeds the update partition capacity.';
+  return '';
+}
 export class TimeoutError extends Error {}
 export class DeviceError extends Error {}
 export class Client {
@@ -258,8 +265,8 @@ export class Client {
   }
   async update(pkg, progress = () => {}, cancelled = () => false) {
     const { metadata, image } = pkg, current = await this.info();
-    if (metadata.board !== current.board || metadata.layout !== current.layout || metadata.protocol !== current.protocol) throw new Error('The package does not match the board, partition layout or protocol.');
-    if (!Number.isInteger(current.capacity) || image.length > current.capacity) throw new Error('The firmware exceeds the update partition capacity.');
+    const problem = updateProblem(pkg, current);
+    if (problem) throw new Error(problem);
     const payload = new Uint8Array(104); payload.set(u32(image.length)); payload.set(u32(metadata.layout), 4);
     payload.set(encoder.encode(metadata.board), 8); payload.set(encoder.encode(metadata.version), 40);
     payload.set(Uint8Array.from(metadata.sha256.match(/../g), b => parseInt(b, 16)), 72);

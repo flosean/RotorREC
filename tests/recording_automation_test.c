@@ -111,6 +111,30 @@ int main(void)
     assert(STEP(300) == BF_RECORD_NONE && STEP(500) == BF_RECORD_NONE);
     assert(bf_stop_delay_remaining(&p, 500, &s) == 30);
     assert(STEP(30499) == BF_RECORD_NONE && STEP(30500) == BF_RECORD_STOP);
+    /* A failed USER stop must not fire again after the pilot returns to high. */
+    s = rr_settings_defaults(40);
+    p = (bf_automation_t){0}; m.active = false; c.recording = true;
+    assert(STEP(0) == BF_RECORD_NONE && STEP(200) == BF_RECORD_NONE);
+    m.active = true;
+    assert(STEP(300) == BF_RECORD_NONE && STEP(500) == BF_RECORD_NONE);
+    m.active = false;
+    assert(STEP(600) == BF_RECORD_NONE && STEP(800) == BF_RECORD_STOP && p.intent_valid);
+    m.active = true;
+    assert(STEP(20800) == BF_RECORD_NONE && p.intent_valid);
+    assert(STEP(21000) == BF_RECORD_NONE && !p.intent_valid && STEP(42000) == BF_RECORD_NONE);
+    /* Cancel a durable stop while disconnected, then let a later BOOT command win. */
+    m.active = false;
+    assert(STEP(42100) == BF_RECORD_NONE && STEP(42300) == BF_RECORD_STOP);
+    c.phase = CAMERA_PHASE_RECONNECTING; m.active = true;
+    assert(STEP(42400) == BF_RECORD_NONE && STEP(42600) == BF_RECORD_NONE);
+    assert(!p.intent_valid && p.user.pending);
+    bf_automation_manual(&p, 42700, false);
+    c.phase = CAMERA_PHASE_READY; c.recording = false;
+    assert(STEP(42800) == BF_RECORD_NONE && !p.user.pending && !p.intent_valid);
+    /* Starting high alone must not cancel a recovered stop. */
+    p = (bf_automation_t){0}; c.recording = true;
+    bf_automation_restore_stop(&p, 0, 0, &s);
+    assert(STEP(0) == BF_RECORD_STOP && p.intent_valid);
     puts("Recording automation: ARM, delay/rearm, failsafe, late connection, manual override, Button/Combi, persisted stop and rollover passed.");
     return 0;
 }

@@ -19,7 +19,7 @@ static uint32_t tick = UINT32_MAX - 1000;
 static unsigned cycles, starts, stops, switches, sessions;
 static uint16_t pair_seq, mode_seq, record_seq;
 static uint8_t camera_mode, status, after_switch;
-static bool reject_write;
+static bool reject_write, fail_commit;
 static uint8_t switched_mode;
 static enum { MODE_OK, MODE_WRITE_FAILED, MODE_REJECTED } mode_error;
 static jmp_buf pause_worker;
@@ -45,7 +45,7 @@ int nvs_open(const char *name, int access, nvs_handle_t *h) {
     return access == NVS_READWRITE ? ESP_OK : ESP_FAIL;
 }
 void nvs_close(nvs_handle_t h) { assert(h == 1); }
-int nvs_commit(nvs_handle_t h) { assert(h == 1); return ESP_OK; }
+int nvs_commit(nvs_handle_t h) { assert(h == 1); return fail_commit ? ESP_FAIL : ESP_OK; }
 int nvs_set_blob(nvs_handle_t h, const char *key, const void *p, size_t n) {
     assert(h == 1 && !strcmp(key, "a2_mac") && n == 6 && !memcmp(p, s_ble_profile.remote_bda, n));
     return ESP_OK;
@@ -199,7 +199,12 @@ int main(void)
     dji_action2_init(NULL);
     assert(dji_action2_begin_session() == ESP_OK && state().stage == DJI_ACTION2_WAITING_APPROVAL);
     const uint8_t paired[] = {0,1}, ok = 0;
+    fail_commit = true;
     reply(7, 0x53, pair_seq, 0x0745, paired, sizeof(paired));
+    assert(state().profile_save_error);
+    fail_commit = false;
+    remember_profile();
+    assert(!state().profile_save_error);
     assert(dji_action2_is_ready() && worker && !state().recording_valid);
     assert(dji_action2_set_recording(true, false) != ESP_OK);
     const uint8_t photo[10] = {[9]=A2_PHOTO};

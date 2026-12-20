@@ -33,6 +33,7 @@ static atomic_int s_last_result;
 static portMUX_TYPE s_status_mux = portMUX_INITIALIZER_UNLOCKED;
 static action2_status_t s_info;
 static bool s_remembered;
+static atomic_bool s_profile_busy, s_profile_save_error;
 static atomic_uint s_sequence = 0x0100;
 static uint8_t s_mac[ESP_BD_ADDR_LEN];
 static uint8_t s_address_type;
@@ -137,7 +138,7 @@ static void remember_profile(void)
     nvs_handle_t handle;
     ble_get_diagnostics(&diagnostics);
 
-    if (s_remembered && memcmp(s_mac, s_ble_profile.remote_bda, sizeof(s_mac)) == 0 &&
+    if (s_remembered && !s_profile_save_error && memcmp(s_mac, s_ble_profile.remote_bda, sizeof(s_mac)) == 0 &&
         s_address_type == diagnostics.address_type) {
         return;
     }
@@ -148,6 +149,7 @@ static void remember_profile(void)
     ble_set_reconnect_target(s_mac, s_address_type);
 
     if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &handle) != ESP_OK) {
+        s_profile_save_error = true;
         ESP_LOGW(TAG, "Could not open Action 2 profile storage");
         return;
     }
@@ -159,6 +161,7 @@ static void remember_profile(void)
         result = nvs_commit(handle);
     }
     nvs_close(handle);
+    s_profile_save_error = result != ESP_OK;
     if (result != ESP_OK) {
         ESP_LOGW(TAG, "Could not save Action 2 profile: %s", esp_err_to_name(result));
     }
@@ -308,8 +311,10 @@ static void keepalive_task(void *argument)
 static void pair_complete(void)
 {
     if (s_stage == DJI_ACTION2_READY) return;
+    s_profile_busy = true;
     s_stage = DJI_ACTION2_READY;
     remember_profile();
+    s_profile_busy = false;
     if (s_keepalive_task == NULL) {
         if (xTaskCreate(keepalive_task, "action2_keepalive", 4096, NULL, 4, &s_keepalive_task) != pdPASS)
             connect_logic_ble_disconnect();
@@ -636,7 +641,8 @@ void dji_action2_get_state(dji_action2_state_t *state)
         .recording = s_recording,
         .recording_valid = recording_fresh(),
         .saving = s_saving,
-        .command_pending = s_record_pending || s_preparing,
+        .command_pending = s_record_pending || s_preparing || s_profile_busy,
+        .profile_save_error = s_profile_save_error,
         .last_command_result = s_last_result,
         .rssi = diagnostics.rssi,
     };

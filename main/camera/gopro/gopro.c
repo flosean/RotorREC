@@ -255,17 +255,16 @@ static void load_profile(void)
     nvs_close(nvs);
 }
 
-static void save_profile(void)
+static bool save_profile(void)
 {
     nvs_handle_t nvs;
-    if (s_remembered) return;
-    if (nvs_open("gopro", NVS_READWRITE, &nvs) != ESP_OK) return;
+    if (nvs_open("gopro", NVS_READWRITE, &nvs) != ESP_OK) return false;
     esp_err_t result = nvs_set_blob(nvs, "address", s_address, sizeof(s_address));
     if (result == ESP_OK) result = nvs_set_u8(nvs, "type", s_address_type);
     if (result == ESP_OK) result = nvs_commit(nvs);
     nvs_close(nvs);
-    s_remembered = result == ESP_OK;
     if (result != ESP_OK) ESP_LOGW(TAG, "Profile save failed: %s", esp_err_to_name(result));
+    return result == ESP_OK;
 }
 
 static void disconnect_camera(void)
@@ -419,7 +418,7 @@ static bool setup_camera(void)
     return true;
 }
 
-static bool poll_status(void)
+static bool poll_status(bool first)
 {
     gopro_status_t status;
     const uint8_t *basic = s_requests->basic_status;
@@ -432,7 +431,15 @@ static bool poll_status(void)
         if (exchange(2, basic, 3000) != EXCHANGE_REPLIED ||
             !gopro_parse_status(s_rx[2].data, s_rx[2].used, &status)) return false;
     }
+    /* Save once per connection after a valid status and before publishing READY.
+     * A failed write must not make discovery follow a different camera. */
+    bool failed = false;
+    if (first) {
+        if (!s_remembered || s_state.profile_save_error) failed = !save_profile();
+        s_remembered = true;
+    }
     portENTER_CRITICAL(&s_mux);
+    if (first) s_state.profile_save_error = failed;
     s_status_tick = xTaskGetTickCount();
     s_state.phase = CAMERA_PHASE_READY;
     s_state.link_connected = true;
@@ -501,9 +508,8 @@ static void worker(void *argument)
             s_remembered = false;
             s_all_status = true;
         }
-        if (connect_camera() && setup_camera() && poll_status()) {
+        if (connect_camera() && setup_camera() && poll_status(true)) {
             s_format_enabled = true; s_format_valid = false;
-            save_profile();
             s_tags_disabled = false;
             ESP_LOGI(TAG, "Open GoPro session ready; select Video mode for record control");
             TickType_t last_keepalive = xTaskGetTickCount() - pdMS_TO_TICKS(2500);
@@ -539,7 +545,7 @@ static void worker(void *argument)
                         bool received = exchange(0, shutter, 3000) == EXCHANGE_REPLIED;
                         int result = received ? s_rx[0].data[1] : -3;
                         /* ACK never changes recording. Only a subsequent query can do so. */
-                        if (!received || !poll_status()) {
+                        if (!received || !poll_status(false)) {
                             phase(CAMERA_PHASE_RECONNECTING);
                             finish_command(result ? result : -3);
                             break;
@@ -557,7 +563,7 @@ static void worker(void *argument)
                             if (!keepalive()) break;
                             last_keepalive = xTaskGetTickCount();
                             vTaskDelay(pdMS_TO_TICKS(1000));
-                            if (!poll_status()) break;
+                            if (!poll_status(false)) break;
                         }
                         finish_command(confirmed ? result : -3);
                         if (!confirmed) break;
@@ -569,7 +575,7 @@ static void worker(void *argument)
                     last_keepalive = xTaskGetTickCount();
                 }
                 poll_format();
-                if (!poll_status()) break;
+                if (!poll_status(false)) break;
             }
         }
         disconnect_camera();

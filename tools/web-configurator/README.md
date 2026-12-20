@@ -2,6 +2,8 @@
 
 Pair a camera, set up recording controls and update RotorREC from a browser. The configurator runs locally. It needs no account, npm install or cloud service.
 
+Start on **Device**. Once connected, choose your camera there. Use **Recording** for the trigger and number of OSD lines, **OSD** to preview and edit the text, and **Tools** for Wi-Fi, updates, diagnostics and resets. Switching pages keeps your drafts. Save changes on each page before disconnecting.
+
 | Connection | What you can do |
 | --- | --- |
 | [Flight controller USB](#connect-over-usb) in desktop Chrome or Edge | Read module status, pair a camera, change settings, save the hotspot password and install an update ZIP |
@@ -14,13 +16,15 @@ A blank ESP32, a version 1.0 single-slot installation or a damaged bootloader or
 
 Remove the propellers, keep the flight controller (FC) disarmed and wait for the camera to finish saving. In Betaflight Configurator, enable MSP at 115200 on the UART wired to RotorREC. Close Betaflight Configurator and any serial monitor. Check that RotorREC has power. Some FCs leave peripherals unpowered when connected by USB.
 
-From the repository root, start a local server with Python 3.
+Open the [online configurator](https://flosean.github.io/RotorREC/) in Chrome or Edge. For offline use, extract the [desktop ZIP](https://github.com/flosean/RotorREC/releases/download/v1.3.0/RotorREC-1.3.0-configurator.zip) and open its **index.html** in Chrome or Edge. Keep **bf-setup.html** beside it. You can build the ZIP and the two standalone pages with `python tools/build_configurator.py` from this checkout. The output is in `build-configurator/`. Never use this ZIP as a firmware update.
+
+For the unbundled source files, start a local server with Python 3 from the repository root.
 
 ```sh
 python -m http.server 8000 --bind 127.0.0.1 --directory tools/web-configurator
 ```
 
-1. Open [the configurator](http://127.0.0.1:8000/) in desktop Chrome or Edge. Web Serial requires localhost or HTTPS. Opening `index.html` as a local file will not work.
+1. Use the online configurator, the offline package or [the local server](http://127.0.0.1:8000/) in desktop Chrome or Edge. The source page in `tools/web-configurator/` needs the server to load its modules.
 2. Enter the wired UART number in **RotorREC UART**, such as `2` for UART2. Leave it blank only when exactly one eligible hardware UART has MSP enabled.
 3. Click **Select port and connect** and choose the **flight controller USB port**. The configurator identifies Betaflight, reads its UART assignments, starts serial passthrough and reads the module.
 4. Under **Camera model or protocol**, choose the adapter. If it changed, click **Save camera and restart** and wait for verification. Allow a saved camera to reconnect first. **Re-pairing a GoPro clears its saved address and Bluetooth bond.** For a fresh search, put only the intended camera in pairing mode, click **Pair camera** and check the camera screen for approval. The configurator waits up to 120 seconds.
@@ -30,11 +34,13 @@ python -m http.server 8000 --bind 127.0.0.1 --directory tools/web-configurator
 
 Use **Already in passthrough mode** only if the same FC has stayed powered and is still forwarding the same UART. Clear it after changing controllers or cycling power. If a command timed out, wait at least 30 seconds for the abandoned session to expire. Reconnect and read the status before repeating the operation.
 
-The camera, settings and layout have separate save buttons. Saving one section preserves drafts in the others. **Refresh** replaces all drafts with values read from the module. **Export diagnostics (JSON)** saves a local report without the Wi-Fi password.
+The camera, recording settings and OSD layout have separate save buttons. **Refresh status** and saving another section preserve your drafts. Reconnecting, resetting or updating firmware reloads all fields. To reconnect without cycling power, expand **First installation or reconnecting?** and select passthrough again. **Tools → Activity and diagnostics** exports a local report without the Wi-Fi password.
+
+If pairing reports a storage error, keep the camera idle, check storage and try pairing again. The previous camera may reconnect after reboot. Confirm the correct camera reconnects before flying. If Link Pause is on, expand **Warnings, LED and Link Pause**, clear Link Pause and save. In Wi-Fi mode, exit Wi-Fi after saving before you pair.
 
 ## Set recording controls and OSD text
 
-Select a **Recording mode** and the matching USER assignment in Betaflight. Choose **Save settings and restart** and wait for verification.
+Select a **Recording mode** and the matching USER assignment in Betaflight if required. Automatic controls appear in ARM and Combi. Select automatic stop to adjust the delay. Save a changed camera first to see its specific controls. Choose **Save settings and restart** and wait for verification.
 
 | Mode | What the control does |
 | --- | --- |
@@ -56,7 +62,7 @@ Camera options identify implemented protocols. Check [hardware test coverage](..
 
 ### Edit the lines
 
-Each line displays up to 16 characters. Leave a template blank to use its built-in line. Warnings and countdowns take priority on line 1. **Load defaults** changes the draft. Use **Save layout and restart** to apply it. For four lines, enable four-line output in settings and position all four messages in Betaflight.
+Each line displays up to 16 characters. Pick a preset or type a template. The sample uses illustrative values and flags clipping. Actual readings vary in length. Leave a template blank to use its built-in line. Warnings and countdowns take priority on line 1. Switching to two lines keeps the drafts for lines 3 and 4. **Load defaults** clears all four draft lines. Use **Save layout and restart** to apply the templates. Save the line count separately in Recording and position the corresponding messages in Betaflight.
 
 | Information | Template fields |
 | --- | --- |
@@ -99,14 +105,14 @@ Over USB, the page checks for `reset_pending=0` and storage errors after restart
 
 ## Position the Betaflight OSD
 
-Disconnect the module management session and power-cycle the FC to leave passthrough. Open **Check Betaflight and position the OSD** on the desktop page. This [separate tool](bf-setup.html) supports Betaflight MSP APIs 1.47 and 1.48.
+Disconnect the module management session and power-cycle the FC to leave passthrough. Open **Betaflight OSD setup** on the desktop page. This [separate tool](bf-setup.html) supports Betaflight MSP APIs 1.47 and 1.48.
 
 1. Choose **Connect and read flight controller** and select the FC USB port. Review the active profile, canvas and USER ranges. Configure ports and switch assignments in Betaflight Configurator.
-2. Enter positions or choose **Place four lines at the top left**. Coordinates start at zero. Each line needs 16 columns and enabled lines cannot overlap one another.
+2. Choose **Place two lines at the top left** for the default layout. This preserves the current entries for lines 3 and 4. For extended output choose **Place four lines at the top left**. You can also enter positions manually. Coordinates start at zero. Each line needs 16 columns and enabled lines cannot overlap one another.
 3. Choose **Preview changes**. Confirm the bench conditions and proposed layout, then select **Apply, save and verify**. The tool checks ARM and FAILSAFE before each write and EEPROM save. It reads back positions before and after saving.
 4. Power-cycle the FC and check your goggles. Other OSD elements may overlap the messages. If the connection broke during a write, read the configuration again before assuming anything was saved.
 
-Positions are shared across profiles. Visibility changes apply to the active profile only. The tool preserves the other profiles' visibility bits and unrelated OSD elements.
+The tool lists only changed rows and skips writes and EEPROM save if everything already matches. Positions are shared across profiles. Visibility changes apply to the active profile only. The tool preserves the other profiles' visibility bits and unrelated OSD elements.
 
 ## Run the software tests
 

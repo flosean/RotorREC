@@ -129,6 +129,7 @@ class ManagerGuiTests(unittest.TestCase):
                 self.assertEqual(len(calls), 3)
             popup.destroy()
             with patch("tkinter.messagebox.askyesno", return_value=False):
+                buttons["Pair camera"].invoke()
                 buttons["Factory reset"].invoke()
                 self.assertEqual(len(calls), 3)
             with patch("tkinter.messagebox.askyesno", return_value=True):

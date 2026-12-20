@@ -3,40 +3,52 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2236%22%20height%3D%2236%22%20viewBox%3D%220%200%2036%2036%22%3E%3Crect%20width%3D%2236%22%20height%3D%2236%22%20rx%3D%2210%22%20fill%3D%22%23191c22%22%2F%3E%3Cpath%20d%3D%22M8%2013v-2a3%203%200%200%201%203-3h2m10%200h2a3%203%200%200%201%203%203v2m0%2010v2a3%203%200%200%201-3%203h-2m-10%200h-2a3%203%200%200%201-3-3v-2%22%20stroke%3D%22%23fff%22%20stroke-width%3D%222.3%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2218%22%20cy%3D%2218%22%20r%3D%225.4%22%20fill%3D%22%23ff5139%22%2F%3E%3C%2Fsvg%3E">
   <title>RotorREC · Betaflight OSD setup</title>
   <link rel="stylesheet" href="style.css">
+  <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#121417" media="(prefers-color-scheme: dark)">
   <script type="module" src="bf-setup-app.mjs"></script>
 </head>
-<body>
-<main style="margin-left:0;max-width:1000px;margin-inline:auto">
+<body class="betaflight">
+<a class="skip" href="#main">Skip to content</a>
+<header class="masthead"><div class="bar"><span class="brand" translate="no"><svg aria-hidden="true" width="36" height="36" viewBox="0 0 36 36">
+        <rect width="36" height="36" rx="10" fill="#191c22"/>
+        <path d="M8 13v-2a3 3 0 0 1 3-3h2m10 0h2a3 3 0 0 1 3 3v2m0 10v2a3 3 0 0 1-3 3h-2m-10 0h-2a3 3 0 0 1-3-3v-2" stroke="#fff" stroke-width="2.3" fill="none" stroke-linecap="round"/>
+        <circle cx="18" cy="18" r="5.4" fill="#ff5139"/>
+      </svg>RotorREC</span>
+  <a href="index.html">Configurator <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></a>
+</div></header>
+<main id="main" tabindex="-1">
+  <section class="card">
   <h1>Betaflight OSD setup</h1>
   <p>Disconnect the serial port in the RotorREC configurator. Power-cycle the flight controller to exit passthrough, then connect its USB port here.</p>
   <div class="notice warning">For bench use only. Remove the propellers, stop recording and keep the flight controller disarmed. Leave the arm switch off throughout setup. This tool changes only the positions of Custom Messages 1–4 and their visibility in the active OSD profile.</div>
-  <section class="card">
     <div class="actions">
-      <button id="read">Connect and read flight controller</button>
+      <button class="primary" id="read">Connect and read flight controller</button>
       <button id="close" disabled>Disconnect</button>
       <button id="export" disabled>Export flight controller report</button>
     </div>
-    <pre id="status" role="status">Disconnected.</pre>
+    <pre id="status" role="status">Use desktop Chrome or Edge with Web Serial on localhost or HTTPS.</pre>
     <p id="modes" class="hint"></p>
     <p class="hint">Set MSP to 115200 on the wired UART and assign USER switches in Betaflight Configurator. This tool reads Modes and leaves switches and ports unchanged. After saving, check your goggles for overlap with other OSD elements.</p>
   </section>
-  <section class="card">
-    <h2>Position the four lines</h2>
-    <p>Coordinates start at 0. Each line needs 16 columns. Positions are shared across profiles. The visibility checkboxes affect only the active profile.</p>
+  <section id="placement-card" class="card" hidden>
+    <h2>Position the OSD lines</h2>
+    <p>Coordinates start at 0. Each line needs 16 columns. Positions are shared across profiles. The visibility switches affect only the active profile.</p>
     <fieldset id="placement" disabled>
-      <div id="rows"></div>
       <div class="actions">
+        <button id="preset-basic">Place two lines at the top left</button>
         <button id="preset">Place four lines at the top left</button>
-        <button id="preview">Preview changes</button>
       </div>
-      <pre id="proposal"></pre>
-      <label class="check"><input id="ground" type="checkbox">I removed the propellers, stopped recording and checked the proposed positions.</label>
-      <button id="apply" disabled>Apply, save and verify</button>
+      <p class="hint">Use two lines for the default RotorREC layout. This leaves lines 3 and 4 as shown below, including any edits. For four lines, enable extended output in RotorREC.</p>
+      <div id="rows"></div>
+      <div class="actions"><button id="preview">Preview changes</button></div>
+      <pre id="proposal" role="status"></pre>
+      <label class="check"><input id="ground" name="ground" type="checkbox">I removed the propellers, stopped recording and checked the proposed positions.</label>
+      <button class="primary" id="apply" disabled>Apply, save and verify</button>
     </fieldset>
   </section>
-  <p><a href="index.html">Back to the RotorREC configurator</a></p>
 </main>
 </body>
 </html>

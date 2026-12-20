@@ -74,7 +74,7 @@ void dashboard_refresh(const camera_controller_state_t *state, bool maintenance)
         lv_obj_set_style_text_color(s_connection_label, lv_color_hex(0x7ED8FF), 0);
         lv_label_set_text(s_record_label, "CAMERA LINK DISABLED");
         lv_obj_set_style_text_color(s_record_label, lv_color_hex(0xF2F5F7), 0);
-        lv_label_set_text(s_spec_label, "PAIRING IS SAVED");
+        lv_label_set_text(s_spec_label, "RESUME TO CONNECT");
         lv_label_set_text(s_detail_label, "");
         return;
     }

@@ -7,7 +7,7 @@ const report = line => document.getElementById('results').textContent += '\n' + 
 const check = (value, label) => { if (!value) throw Error(label); report('PASS ' + label); };
 async function until(predicate) { const end = performance.now() + 5000; while (!predicate()) { if (performance.now() > end) throw Error('UI timed out'); await new Promise(r => setTimeout(r, 15)); } }
 const calls = [], positions = [0xc800, 4096, 0, 0];
-let failOpen = true, armed = false, saved;
+let cancelPicker = true, failOpen = true, armed = false, saved;
 const port = {
   async open() {
     if (failOpen) { failOpen = false; throw Error('injected port open failure'); }
@@ -35,18 +35,39 @@ try {
   const frame = document.querySelector('iframe'), doc = frame.contentDocument, win = frame.contentWindow;
   const source = await (await fetch('../tools/web-configurator/bf-setup.html')).text();
   doc.open(); doc.write(source.replace('<head>', '<head><base href="/tools/web-configurator/">').replace('<script type="module" src="bf-setup-app.mjs"><' + '/script>', '')); doc.close();
-  Object.defineProperty(win.navigator, 'serial', {value: {requestPort: async () => port}, configurable: true});
+  Object.defineProperty(win.navigator, 'serial', {value: {requestPort: async () => {
+    if (cancelPicker) { cancelPicker = false; throw new DOMException('Canceled', 'NotFoundError'); }
+    return port;
+  }}, configurable: true});
   const script = doc.createElement('script'); script.type = 'module'; script.textContent = "import './bf-setup-app.mjs'; window.testLoaded = true;"; doc.body.append(script);
   await until(() => win.testLoaded);
   const $ = id => doc.getElementById(id);
   async function click(id) { $(id).click(); await until(() => !$('read').disabled); }
-  await click('read'); check($('status').textContent.includes('injected') && $('close').disabled, 'failed port open releases connection for retry');
+  await click('read'); check($('status').textContent.includes('No port selected') && !/power-cycle/i.test($('status').textContent), 'picker cancellation allows retry without power cycling');
+  await click('read'); check($('status').textContent.includes('injected') && $('close').disabled &&
+    !/power-cycle/i.test($('status').textContent), 'failed port open releases connection for retry without power cycling');
   await click('read'); check($('status').textContent.includes('1.47') && $('modes').textContent.includes('AUX2'), 'actual page reads identity and USER mapping');
   check(!calls.includes(MSP.SET_OSD) && !calls.includes(MSP.SAVE), 'reading never writes FC configuration');
+  await click('preview');
+  check($('ground').disabled && $('apply').disabled && $('proposal').textContent.includes('Nothing to save'), 'unchanged preview cannot save');
+  armed = true; await click('read');
+  check($('placement').disabled && $('export').disabled && !$('modes').textContent && !$('old-0').textContent &&
+    !$('proposal').textContent, 'failed read clears stale positions, preview and mode assignments');
+  armed = false; await click('read');
+  $('x-0').value = ''; await click('preview');
+  check(!$('placement').disabled && $('apply').disabled && $('proposal').textContent.includes('16 characters'), 'invalid preview keeps editing available');
   await click('preset'); await click('preview'); check($('apply').disabled, 'preview alone cannot apply changes');
+  frame.style.width = '320px';
+  check(doc.documentElement.scrollWidth <= doc.documentElement.clientWidth, 'OSD preview fits a 320 px screen');
   $('ground').checked = true; $('ground').dispatchEvent(new win.Event('change'));
   armed = true; await click('apply'); check(!calls.includes(MSP.SET_OSD), 'ARM after preview blocks all writes');
-  armed = false; await click('read'); await click('preset'); await click('preview');
+  check($('placement').disabled && !$('ground').checked, 'rejected apply requires a fresh read and confirmation');
+  armed = false; await click('read'); await click('preset-basic'); await click('preview');
+  check($('proposal').textContent.includes('Message 2') && !$('proposal').textContent.includes('Message 3'), 'preview lists only changed lines');
+  $('ground').checked = true; $('ground').dispatchEvent(new win.Event('change')); await click('apply');
+  check(saved?.[0] === 0xc801 && saved[1] === 6177 && saved[2] === 0 && saved[3] === 0 &&
+    calls.filter(c => c === MSP.SET_OSD).length === 2, 'basic preset only writes the first two lines');
+  await click('preset'); await click('preview');
   $('ground').checked = true; $('ground').dispatchEvent(new win.Event('change')); await click('apply');
   check(saved?.length === 4 && $('status').textContent.includes('Saved and verified all four positions'), 'explicit apply saves four positions and verifies readback');
   check((saved[0] & 0xc000) === 0xc000 && (saved[1] & 4096) === 4096, 'unrelated type bits and profile visibility preserved');

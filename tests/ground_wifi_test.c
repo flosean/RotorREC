@@ -120,7 +120,7 @@ void management_feed(uint8_t byte) {
 }
 void management_tick(void) { assert(held); tick_count++; }
 bool management_active(void) { return active; }
-esp_err_t management_leave_wifi(void) { assert(held); leave_count++; return ESP_OK; }
+esp_err_t management_leave_wifi(void) { assert(held); leave_count++; return ground_wifi_request(false); }
 static httpd_req_t request(void) {
     httpd_req_t r = {.uri = "/api", .host = "192.168.4.1", .token = s_token, .origin = "http://192.168.4.1", .chunk = 3};
     rr_packet_t p = {.command = RR_INFO, .session = 123, .sequence = 4}; r.content_len = rr_encode(&p, r.body); return r;
@@ -148,7 +148,7 @@ int main(void) {
     failure_at = 0; startup_calls = 0; assert(ground_wifi_start() == ESP_OK);
     httpd_req_t r = request(); r.uri = "/session"; assert(asset(&r) == ESP_OK && r.status == 200 && r.headers == 7);
     assert(strstr((char *)r.response, s_token) && !strstr((char *)r.response, password));
-    const char *paths[] = {"/", "/index.html", "/style.css", "/app.mjs", "/protocol.mjs", "/serial.mjs", "/http.mjs", "/sha256.mjs"};
+    const char *paths[] = {"/", "/index.html", "/style.css", "/app.mjs", "/setup.mjs", "/protocol.mjs", "/serial.mjs", "/http.mjs", "/sha256.mjs"};
     for (size_t i = 0; i < sizeof(paths) / sizeof(paths[0]); i++) { r = request(); r.uri = paths[i]; assert(asset(&r) == ESP_OK && r.status == 200 && r.headers == 7 && r.response_size); }
     r = request(); r.uri = "/missing"; assert(asset(&r) == ESP_OK && r.status == 404);
     r = request(); r.host = "evil.test"; assert(asset(&r) == ESP_OK && r.status == 400);
@@ -174,9 +174,23 @@ int main(void) {
     memset(maximum.payload, 0x5a, sizeof(maximum.payload)); r.content_len = rr_encode(&maximum, r.body);
     assert(api(&r) == ESP_OK && r.status == 200 && r.response_size == RR_FRAME_MAX);
     answer = false; r = request(); assert(api(&r) == ESP_OK && r.status == 409 && !held); answer = true;
-    now += 600000001; active = true; run_tick(); assert(leave_count == 0 && tick_count == 1);
-    active = false; run_tick(); assert(leave_count == 1);
-    now = 1000; atomic_store(&s_activity, now); active = true; ground_wifi_exit_button(); run_tick(); assert(leave_count == 2);
-    run_tick(); assert(leave_count == 2); /* Exit request consumed once. */
+    now += 599999999; run_tick(); assert(leave_count == 0);
+    now++; active = true; run_tick(); assert(leave_count == 0 && tick_count == 2);
+    active = false; commit_fail = true; run_tick(); assert(leave_count == 1);
+    commit_fail = false; now += 4999999; run_tick(); assert(leave_count == 1);
+    now++; run_tick(); assert(leave_count == 2 && once_value == 0);
+    /* Keep servicing the scheduled restart without repeating the exit write. */
+    ground_wifi_exit_button(); run_tick(); run_tick(); assert(leave_count == 2 && tick_count == 7);
+    r = request(); rejected(&r, 503);
+    /* An exit gesture cannot supersede a restart back to Wi-Fi for verification. */
+    assert(ground_wifi_init() == ESP_OK && !ground_wifi_active());
+    assert(ground_wifi_request(true) == ESP_OK && ground_wifi_init() == ESP_OK && ground_wifi_active());
+    assert(ground_wifi_request(true) == ESP_OK);
+    ground_wifi_exit_button(); run_tick(); assert(leave_count == 2 && once_value == 1);
+    assert(ground_wifi_init() == ESP_OK && ground_wifi_active());
+    atomic_store(&s_activity, now); active = true;
+    r = request(); assert(api(&r) == ESP_OK && r.status == 200);
+    ground_wifi_exit_button(); run_tick(); assert(leave_count == 3);
+    run_tick(); assert(leave_count == 3); /* Exit request consumed once. */
     puts("Wi-Fi server frame, HTTP boundary, storage, startup and idle tests passed"); return 0;
 }

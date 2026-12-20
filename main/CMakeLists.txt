@@ -34,6 +34,6 @@ idf_component_register(
     INCLUDE_DIRS "." "camera" "camera/dji" "betaflight" "platform" "ui"
     REQUIRES ${app_requires}
 )
-foreach(asset index.html style.css app.mjs protocol.mjs serial.mjs http.mjs sha256.mjs)
+foreach(asset index.html style.css app.mjs setup.mjs protocol.mjs serial.mjs http.mjs sha256.mjs)
     target_add_binary_data(${COMPONENT_LIB} "${CMAKE_CURRENT_LIST_DIR}/../tools/web-configurator/${asset}" BINARY RENAME_TO "${symbol}")
 endforeach()

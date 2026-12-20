@@ -10,7 +10,7 @@
 static uint32_t tick, writes, starts, stops, connects, saves;
 static uint8_t id[16], peer[7], last[80];
 static size_t last_len;
-static bool selected, has_id, known;
+static bool selected, has_id, known, fail_target;
 static void (*notification)(const uint8_t *, size_t);
 static jmp_buf done;
 static unsigned scenario;
@@ -51,7 +51,11 @@ int nvs_open(const char *name, int mode, nvs_handle_t *h) {
 int nvs_set_blob(nvs_handle_t h, const char *key, const void *v, size_t n) {
     assert(h == 3);
     if (!strcmp(key, "id")) { assert(!has_id && n == sizeof(id)); memcpy(id,v,n); has_id = true; }
-    else { assert(!strcmp(key, "target") && n == sizeof(peer)); memcpy(peer,v,n); known = true; ++saves; }
+    else {
+        assert(!strcmp(key, "target") && n == sizeof(peer));
+        if (fail_target) return ESP_FAIL;
+        memcpy(peer,v,n); known = true; ++saves;
+    }
     return ESP_OK;
 }
 int nvs_get_blob(nvs_handle_t h, const char *key, void *v, size_t *n) {
@@ -109,15 +113,16 @@ void vTaskDelay(TickType_t ms)
     tick += ms;
     if (!scenario) return;
     assert(tick < 90000);
-    if (ms == 1000 && scenario==2) longjmp(done,1);
+    if (ms == 1000 && scenario>=2) longjmp(done,1);
     if (!notification || ms != 120) return;
     if (s.state.phase == CAMERA_PHASE_VERIFYING) {
         if (scenario == 2) {
             const uint8_t denied[2] = {0,0};
             frame(7,s.pair_seq,0xc0,0x0745,denied,2);
-        } else if (scenario == 1) paired(false);
+        } else paired(false);
     } else if (s.state.phase == CAMERA_PHASE_WAITING_STATUS) {
         push(0x81);
+        assert(read_state().command_pending && dji_nano_request_recording(false)==ESP_ERR_INVALID_STATE);
     } else if (s.state.phase == CAMERA_PHASE_READY && known) {
         assert(read_state().recording && !starts && !stops);
         if (connects==1) connect_logic_ble_disconnect();
@@ -128,6 +133,10 @@ void vTaskDelay(TickType_t ms)
 int main(void)
 {
     assert(dji_nano_init()==ESP_OK && has_id && !s_saved);
+    scenario=3; fail_target=true;
+    if (!setjmp(done)) dji_nano_start();
+    assert(!connected() && read_state().profile_save_error && !known && !s_saved);
+    fail_target=false; connects=0;
     scenario=1;
     if (!setjmp(done)) dji_nano_start();
     assert(connects==2 && saves==1 && peer[6]==1 && !memcmp(peer,s_ble_profile.remote_bda,6));

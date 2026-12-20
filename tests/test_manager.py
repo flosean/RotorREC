@@ -312,6 +312,23 @@ class Checks(unittest.TestCase):
         self.assertEqual(clock[0], 70)
         self.assertEqual(commands, [m.PAIR, m.EXIT, "closed"])
 
+    def test_gopro_search_requires_confirmation_and_reports_profile_errors(self):
+        commands = []
+        port = types.SimpleNamespace(open=lambda: None, close=lambda: None)
+        client = types.SimpleNamespace(
+            info=lambda hello=False: dict(camera=3, phase=7, command_pending=0, profile_save_error=int(not hello)),
+            request=lambda cmd, **kw: commands.append(cmd))
+        args = m.argparse.Namespace(action="pair", port="FAKE", direct=True)
+        with patch.dict("sys.modules", serial=types.SimpleNamespace(Serial=lambda **kw: port)), \
+             patch.object(m, "Client", return_value=client), patch.object(m.time, "sleep"):
+            with self.assertRaisesRegex(ValueError, "pair --confirm"):
+                m.run_device(args, log=lambda _: None)
+            self.assertEqual(commands, [m.EXIT])
+            args.confirm = True
+            with self.assertRaisesRegex(ValueError, "profile not saved"):
+                m.run_device(args, log=lambda _: None)
+            self.assertEqual(commands, [m.EXIT, m.PAIR, m.EXIT])
+
     def test_settings_golden_and_validation(self):
         defaults = dict(gopro_auto_wake=True, hilight_user=0, action2_auto_video=False, user_mode_id=40, osd_lines=2, led_percent=5,
                         low_battery_percent=0, link_paused=False, owns_extra_lines=False)

@@ -25,6 +25,7 @@ typedef struct {
     bool battery_valid;
     camera_snapshot_t snapshot;
     bool command_pending;
+    bool profile_save_error;
     int last_command_result;
     int8_t rssi;
 } dji_action2_state_t;

@@ -2,7 +2,7 @@
 
 Connect the computer to the **flight controller (FC) USB port** and select that port in the manager. Betaflight serial passthrough sends settings and firmware to RotorREC over its existing UART1 wiring. The manager works without BOOT or EN wiring and leaves the ESP ROM downloader unused.
 
-RotorREC v1.2.0 supports saved USER assignments, recording modes, delayed stops, OSD templates, C3 LED brightness, battery and telemetry warnings, Link Pause and reset operations. See [camera settings](camera-settings.md) for commands and restart checks. If you already have the dual-slot layout from 1.1 or later, go straight to [update packages](#update-packages).
+RotorREC v1.3.0 supports saved USER assignments, recording modes, delayed stops, OSD templates, C3 LED brightness, battery and telemetry warnings, Link Pause and reset operations. See [camera settings](camera-settings.md) for commands and restart checks. If you already have the dual-slot layout from 1.1 or later, go straight to [update packages](#update-packages).
 
 The Python manager offers a wired GUI and CLI. [Wi-Fi maintenance](../tools/web-configurator/README.md#use-wi-fi-on-a-phone) uses the same update package. Camera and FC control are suspended in Wi-Fi mode.
 
@@ -30,13 +30,13 @@ Use common ground and an FC UART with MSP enabled at 115200. Some FCs do not sup
 
 ## Open the Chrome configurator
 
-The browser interface uses desktop Chrome/Edge Web Serial. Start a local static server from the repository root:
+Open the [hosted configurator](https://flosean.github.io/RotorREC/) in desktop Chrome or Edge, or use the [offline ZIP](https://github.com/flosean/RotorREC/releases/download/v1.3.0/RotorREC-1.3.0-configurator.zip). To run the source locally, start a static server from the repository root.
 
 ```sh
 python -m http.server 8000 --bind 127.0.0.1 --directory tools/web-configurator
 ```
 
-Open `http://127.0.0.1:8000`, select the FC serial port and the wired UART, then connect. A blank UART selects only a single eligible MSP UART. The browser handles the same camera selection, pairing, USER/OSD/LED/battery/Link Pause settings and update ZIPs as the Python manager. See the [browser guide](../tools/web-configurator/README.md) for reconnect, cancellation and test instructions. A hosted copy requires HTTPS. The ESP USB console is not this management port.
+For a local server, open `http://127.0.0.1:8000`. In the configurator, select the FC serial port and the wired UART, then connect. A blank UART selects only a single eligible MSP UART. The browser handles the same camera selection, pairing, USER/OSD/LED/battery/Link Pause settings and update ZIPs as the Python manager. See the [browser guide](../tools/web-configurator/README.md) for reconnect, cancellation and test instructions. A hosted copy requires HTTPS. The ESP USB console is not this management port.
 
 ## Open the Python manager
 
@@ -76,11 +76,13 @@ python tools/rotorrec_manager.py --port COM7 --direct camera action2
 python tools/rotorrec_manager.py --port COM7 --direct pair
 ```
 
-`--direct` means the FC is already forwarding this UART; it does **not** mean connect to the ESP USB console. Pair polls actual status for up to 120 seconds, allowing DJI scan, GATT discovery and camera approval to finish. A missing response has its own transport timeout. Unconfirmed pairing is reported as a failure, not success; confirmed pairing alone does not establish that video recording is available.
+`--direct` means the FC is already forwarding this UART. Select the FC USB port. Pair polls actual status for up to 120 seconds, allowing DJI scan, GATT discovery and camera approval to finish. Confirm recording separately on the camera.
+
+**GoPro pairing in v1.3.0** — A new search removes the saved address and Bluetooth bond. The desktop tools ask for confirmation. CLI users and scripts must use `pair --confirm` when GoPro is active. If storage fails, check which camera reconnects after restart before using the module.
 
 ## Update packages
 
-For an existing dual-slot installation, download the [v1.2.0 update ZIP for your board](build-and-flash.md#release-packages). Keep the ZIP intact and select it in the manager. The full USB installation package cannot be used for this step.
+For an existing dual-slot installation, download the [v1.3.0 update ZIP for your board](build-and-flash.md#release-packages). Keep the ZIP intact and select it in the manager. The full USB installation package cannot be used for this step.
 
 If you built the firmware locally, use `pack` to create an update ZIP. The second command sends it through the FC on COM7, UART2. Substitute your port and UART or use `--direct` if the FC is already in passthrough.
 
@@ -105,7 +107,7 @@ Wire layout, little endian: `RREC` magic (4), version `1` (1), command (1), nonz
 
 BEGIN is `<size:u32, layout:u32, board:char[32], version:char[32], sha256:byte[32]>`. DATA is `<offset:u32, bytes>`, maximum 1024 data bytes. Strings are NUL-padded. Camera IDs are 1=R SDK, 2=Action 2, 3=GoPro and 4=Osmo Nano. The first DATA chunk must contain the full image/app descriptor (at least 288 bytes). Bootloader and partition-table changes require USB installation and a new layout version.
 
-| Command | Operation in v1.2.0 |
+| Command | Operation in v1.3.0 |
 | --- | --- |
 | 12 | Read telemetry JSON. Unavailable values are `null`. |
 | 13, 14 | Read active and saved OSD templates (257 bytes each), or save one template block. |

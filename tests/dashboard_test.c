@@ -63,6 +63,7 @@ int main(void)
     state.phase = CAMERA_PHASE_LINK_PAUSED;
     dashboard_refresh(&state, false);
     assert(!strcmp(s_record_label->text, "CAMERA LINK DISABLED"));
+    assert(!strcmp(s_spec_label->text, "RESUME TO CONNECT")); // Clearing pairings also enables Link Pause.
     assert(!strcmp(s_help_label->text, "HOLD BOOT TO RESUME"));
     state.phase = CAMERA_PHASE_ACTION2_SESSION; state.protocol = CAMERA_PROTOCOL_DJI_ACTION2;
     dashboard_refresh(&state, false);

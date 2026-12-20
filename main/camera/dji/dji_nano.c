@@ -32,7 +32,7 @@ static struct {
     camera_controller_state_t state;
     uint32_t status_ms, battery_ms, sent_ms;
     bool approved, approval_required, reply_approval;
-    bool queued, target;
+    bool queued, target, saving_profile;
     uint16_t pair_seq, approval_seq, record_seq;
     nano_reply_t replies[4];
     unsigned reply_count;
@@ -218,7 +218,7 @@ static void reset_session(camera_phase_t phase)
 static bool can_record(bool start, uint32_t now)
 {
     return s.state.phase == CAMERA_PHASE_READY && now - s.status_ms < STATUS_MS &&
-        !s_pair_requested && s.state.recording_valid && !s.state.saving &&
+        !s_pair_requested && !s.saving_profile && s.state.recording_valid && !s.state.saving &&
         (!start || !s.state.snapshot.storage_valid || !s.state.snapshot.storage);
 }
 
@@ -245,7 +245,7 @@ void dji_nano_get_state(camera_controller_state_t *state)
     state->battery_valid &= now - s.battery_ms < 10000;
     /* The subscription may only push on setting changes. Lifetime is one link. */
     state->snapshot.parameters_valid &= state->snapshot.video_mode;
-    state->command_pending |= s_pair_requested;
+    state->command_pending |= s_pair_requested || (s.saving_profile && state->phase == CAMERA_PHASE_READY);
     portEXIT_CRITICAL(&s_mux);
     state->link_connected = s_ble_profile.connection_status.is_connected;
     if (state->phase == CAMERA_PHASE_READY && (!connected() || stale))
@@ -385,8 +385,11 @@ static bool save_target(void)
     return true;
 }
 
-static camera_phase_t run_session(void)
+static camera_phase_t run_session(bool *profile_error)
 {
+    portENTER_CRITICAL(&s_mux);
+    s.saving_profile = true;
+    portEXIT_CRITICAL(&s_mux);
     if (!open_session()) return CAMERA_PHASE_SUBSCRIBE_FAILED;
     uint32_t start = now_ms(), ping = start - 1000, last_status = start;
     unsigned setup = 0;
@@ -409,9 +412,13 @@ static camera_phase_t run_session(void)
         if (!saved && phase == CAMERA_PHASE_READY) {
             if (!save_target()) {
                 ESP_LOGE(TAG, "Cannot persist Nano target");
+                *profile_error = true;
                 return CAMERA_PHASE_PAIR_REJECTED;
             }
             saved = true;
+            portENTER_CRITICAL(&s_mux);
+            s.saving_profile = false;
+            portEXIT_CRITICAL(&s_mux);
         }
         if (!service(now_ms(), &ping, &setup)) break;
     }
@@ -436,12 +443,18 @@ static void worker(void *unused)
         reset_session(remembered ? CAMERA_PHASE_RECONNECTING : CAMERA_PHASE_SCANNING);
         if (remembered) ble_set_reconnect_target(s_profile, s_profile[6]);
         camera_phase_t end = CAMERA_PHASE_SCAN_FAILED;
+        bool profile_error = false;
         if (connect_logic_ble_connect(remembered) == 0) {
             if (!remembered || !memcmp(s_profile, s_ble_profile.remote_bda, 6))
-                end = run_session();
+                end = run_session(&profile_error);
             ble_set_notify_callback(NULL);
         }
         reset_session(end);
+        if (profile_error) {
+            portENTER_CRITICAL(&s_mux);
+            s.state.profile_save_error = true;
+            portEXIT_CRITICAL(&s_mux);
+        }
         if (s_ble_profile.connection_status.is_connected) connect_logic_ble_disconnect();
         paused = end == CAMERA_PHASE_PAIR_REJECTED || (discover && end == CAMERA_PHASE_SCAN_FAILED);
         vTaskDelay(pdMS_TO_TICKS(1000));

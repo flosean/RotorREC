@@ -4,3 +4,6 @@
 *.md text eol=lf
 *.yml text eol=lf
 *.ps1 text eol=crlf
+tools/web-configurator/*.html text eol=lf
+tools/web-configurator/*.css text eol=lf
+tools/web-configurator/*.mjs text eol=lf

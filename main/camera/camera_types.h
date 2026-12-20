@@ -130,6 +130,7 @@ typedef struct {
     bool manual_record_target;
     uint8_t stop_delay_remaining;
     bool stop_persistence_error;
+    bool profile_save_error; /* A BLE link alone does not prove the target was saved. */
     uint16_t warnings;
     bool command_pending;
     bool link_connected; /* Also true while pairing/waiting for status. */

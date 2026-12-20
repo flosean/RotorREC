@@ -14,13 +14,15 @@ static unsigned rs_init, action_init, ble_init_count, action_attempts;
 static esp_err_t rs_init_result;
 static TickType_t action_started[3];
 static bool maintenance, manual_pair, re_pair_during_delay;
+static bool pair_on_create, pair_on_delete, fail_create;
+static unsigned pair_tasks;
 static jmp_buf worker_done;
 static TickType_t tick;
 static camera_controller_state_t gopro_state;
 static bool saved_pending, last_target;
 static uint8_t saved_remaining;
 static unsigned record_calls;
-static esp_err_t save_error, record_error;
+static esp_err_t save_error, record_error, profile_error;
 static camera_protocol_t selected = CAMERA_PROTOCOL_DJI_RSDK;
 camera_protocol_t management_camera(void) { return selected; }
 const rr_settings_t *management_settings(void) { return &settings; }
@@ -49,10 +51,22 @@ void vTaskDelay(TickType_t ticks) {
         if (++sleeps >= 3) longjmp(worker_done, 1);
     }
 }
-void vTaskDelete(TaskHandle_t task) { (void)task; }
+void vTaskDelete(TaskHandle_t task) {
+    (void)task;
+    if (pair_on_delete) {
+        pair_on_delete = false;
+        assert(camera_controller_request_pairing() == ESP_OK);
+    }
+}
 BaseType_t xTaskCreate(void (*task)(void *), const char *name, unsigned stack,
                       void *argument, unsigned priority, TaskHandle_t *handle) {
-    (void)task; (void)name; (void)stack; (void)argument; (void)priority;
+    (void)name; (void)stack; (void)argument; (void)priority;
+    if (task == pair_camera_task) ++pair_tasks;
+    if (task == reconnect_task && pair_on_create) {
+        pair_on_create = false;
+        assert(camera_controller_request_pairing() == ESP_ERR_INVALID_STATE);
+    }
+    if (fail_create) return 0;
     if (handle) *handle = (void *)1;
     return pdPASS;
 }
@@ -66,7 +80,7 @@ int nvs_set_blob(nvs_handle_t h, const char *key, const void *value, size_t leng
 int nvs_get_blob(nvs_handle_t h, const char *key, void *value, size_t *length) {
     (void)h; (void)key; (void)value; (void)length; return ESP_FAIL;
 }
-int nvs_commit(nvs_handle_t h) { (void)h; return ESP_OK; }
+int nvs_commit(nvs_handle_t h) { (void)h; return profile_error; }
 void nvs_close(nvs_handle_t h) { (void)h; }
 connect_state_t connect_logic_get_state(void) { return link; }
 int connect_logic_ble_init(void) { ++ble_init_count; return 0; }
@@ -123,7 +137,7 @@ void dji_nano_get_state(camera_controller_state_t *state) { *state = nano; }
 
 static void run_worker(dji_rs_sdk_connect_result_t failure, bool active) {
     s_selected = CAMERA_PROTOCOL_DJI_RSDK; s_rs_saved = true;
-    s_initialized = true; s_command_busy = false; s_pair_queued = false;
+    s_initialized = true; s_command_busy = false; s_dji_worker = DJI_IDLE;
     s_phase = CAMERA_PHASE_IDLE; link = BLE_INIT_COMPLETE;
     s_ble_profile.connection_status.is_connected = false;
     attempts = sleeps = 0; first_result = failure; maintenance = active;
@@ -140,6 +154,7 @@ int main(void) {
     assert(camera_controller_init() == ESP_OK);
     assert(rs_init == 1 && action_init == 1 && ble_init_count == 1);
     /* Fast failures wait for the one-second interval; slow scans add no delay. */
+    start_reconnect();
     reconnect_task(NULL);
     assert(action_attempts == 3 && action_started[0] == 0 &&
            action_started[1] == 1000 && action_started[2] == 2250);
@@ -150,8 +165,30 @@ int main(void) {
     re_pair_during_delay = true;
     start_reconnect();
     reconnect_task(NULL);
-    assert(manual_pair && action_attempts == 1 && !s_reconnect_task && !s_pair_queued &&
+    assert(manual_pair && action_attempts == 1 && s_dji_worker == DJI_IDLE && !pair_tasks &&
            !s_command_busy && s_phase == CAMERA_PHASE_ACTION2_SESSION);
+    /* A failed allocation cannot accept a handoff or erase a pending STOP. */
+    assert(connect_logic_ble_disconnect() == 0);
+    saved_pending = true; saved_remaining = 4;
+    pair_on_create = fail_create = true;
+    start_reconnect();
+    assert(s_dji_worker == DJI_IDLE && !pair_tasks && saved_pending);
+    assert(camera_controller_request_pairing() == ESP_ERR_NO_MEM);
+    assert(s_dji_worker == DJI_IDLE && saved_pending && saved_remaining == 4);
+    fail_create = false;
+    pair_tasks = 0;
+    /* Once the worker has released ownership, even before vTaskDelete returns,
+     * a new request must launch its own task and clear command_pending. */
+    assert(connect_logic_ble_disconnect() == 0);
+    action_attempts = 3;
+    pair_on_delete = true;
+    start_reconnect();
+    reconnect_task(NULL);
+    assert(s_dji_worker == DJI_PAIR_QUEUED && pair_tasks == 1);
+    assert(camera_controller_request_pairing() == ESP_ERR_INVALID_STATE);
+    pair_camera_task(NULL);
+    camera_controller_get_state(&state);
+    assert(!state.command_pending && s_dji_worker == DJI_IDLE && s_phase == CAMERA_PHASE_ACTION2_SESSION);
     manual_pair = false;
     selected = CAMERA_PROTOCOL_DJI_RSDK;
     rs_init_result = ESP_OK;
@@ -165,6 +202,15 @@ int main(void) {
     /* Explicit manual pairing clears rejection and uses first-pair verification. */
     manual_pair = true; pair_camera(false); manual_pair = false;
     assert(attempts == 2 && s_phase == CAMERA_PHASE_READY);
+    s_ble_profile.remote_bda[0] = 42;
+    profile_error = ESP_FAIL;
+    manual_pair = true; pair_camera(false); manual_pair = false;
+    camera_controller_get_state(&state);
+    assert(state.profile_save_error && s_rs_profile[0] == 42);
+    profile_error = ESP_OK;
+    pair_camera(true);
+    camera_controller_get_state(&state);
+    assert(!state.profile_save_error && s_rs_profile[0] == 42);
     run_worker(DJI_RSDK_CONNECT_FAILED, true);
     assert(attempts == 1); /* Maintenance inhibits background R SDK reconnect. */
     assert(camera_controller_request_hilight() == ESP_ERR_INVALID_STATE);

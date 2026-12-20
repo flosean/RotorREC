@@ -27,6 +27,9 @@ static size_t s_response_size;
 static char s_token[33];
 static atomic_int_fast64_t s_activity;
 static atomic_bool s_exit_requested;
+/* In Wi-Fi mode the HTTP handler and maintenance task share s_lock. */
+static bool s_restart_pending;
+static int64_t s_idle_retry_at;
 #define TRY(call) do { esp_err_t result = (call); if (result != ESP_OK) return result; } while (0)
 
 bool ground_wifi_active(void) { return s_enabled; }
@@ -36,11 +39,18 @@ esp_err_t ground_wifi_request(bool enabled)
     TRY(nvs_open("rr_wifi", NVS_READWRITE, &handle));
     esp_err_t err = nvs_set_u8(handle, "once", enabled);
     if (err == ESP_OK) err = nvs_commit(handle);
-    nvs_close(handle); return err;
+    nvs_close(handle);
+    /* A successful mode request during Wi-Fi schedules a delayed restart.
+     * Keep its boot flag intact until management_tick performs the restart. */
+    if (err == ESP_OK && s_enabled) s_restart_pending = true;
+    return err;
 }
 esp_err_t ground_wifi_init(void)
 {
     s_enabled = false;
+    s_restart_pending = false;
+    s_idle_retry_at = 0;
+    atomic_store(&s_exit_requested, false);
     nvs_handle_t handle;
     esp_err_t err = nvs_open("rr_wifi", NVS_READONLY, &handle);
     if (err == ESP_ERR_NVS_NOT_FOUND) return ESP_OK;
@@ -81,7 +91,7 @@ esp_err_t ground_wifi_credentials(char ssid[33], char password[17])
                     extern const uint8_t name##_end[] asm("_binary_" #name "_end")
 #endif
 ASSET(index_html); ASSET(style_css); ASSET(app_mjs); ASSET(protocol_mjs); ASSET(serial_mjs); ASSET(http_mjs);
-ASSET(sha256_mjs);
+ASSET(sha256_mjs); ASSET(setup_mjs);
 static void headers(httpd_req_t *request)
 {
     httpd_resp_set_hdr(request, "Cache-Control", "no-store");
@@ -109,6 +119,7 @@ static esp_err_t asset(httpd_req_t *request)
     else SERVE("/index.html", index_html, "text/html; charset=utf-8")
     else SERVE("/style.css", style_css, "text/css")
     else SERVE("/app.mjs", app_mjs, "text/javascript")
+    else SERVE("/setup.mjs", setup_mjs, "text/javascript")
     else SERVE("/protocol.mjs", protocol_mjs, "text/javascript")
     else SERVE("/serial.mjs", serial_mjs, "text/javascript")
     else SERVE("/http.mjs", http_mjs, "text/javascript")
@@ -145,6 +156,10 @@ static esp_err_t api(httpd_req_t *request)
     if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(5000)) != pdTRUE) {
         httpd_resp_set_status(request, "503 Service Unavailable"); return httpd_resp_sendstr(request, "Busy");
     }
+    if (s_restart_pending) {
+        xSemaphoreGive(s_lock);
+        httpd_resp_set_status(request, "503 Service Unavailable"); return httpd_resp_sendstr(request, "Restarting");
+    }
     s_response_size = 0;
     for (size_t i = 0; i < received; i++) management_feed(wire[i]);
     headers(request); atomic_store(&s_activity, esp_timer_get_time());
@@ -161,8 +176,12 @@ static void maintenance_task(void *unused)
     for (;;) {
         if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(50)) == pdTRUE) {
             management_tick();
-            if (atomic_exchange(&s_exit_requested, false) || (!management_active() &&
-                esp_timer_get_time() - atomic_load(&s_activity) > 600000000)) (void)management_leave_wifi();
+            bool button = atomic_exchange(&s_exit_requested, false);
+            int64_t now = esp_timer_get_time();
+            bool idle = !management_active() && now >= s_idle_retry_at &&
+                        now - atomic_load(&s_activity) >= 600000000;
+            if (!s_restart_pending && (button || idle) && management_leave_wifi() != ESP_OK)
+                s_idle_retry_at = now + 5000000; /* Avoid retrying failed storage writes every 20 ms. */
             xSemaphoreGive(s_lock);
         }
         vTaskDelay(pdMS_TO_TICKS(20));

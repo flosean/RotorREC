@@ -391,6 +391,12 @@ static void nano_management_tests(void)
     assert(management_stop_save(true, 6) == ESP_OK);
     command(RR_SET_CAMERA); request.length = 1; request.payload[0] = 5;
     assert(transact() == ESP_ERR_INVALID_ARG && saved_camera == 3 && saved_stop);
+    command(RR_SET_CAMERA); request.length = 1; request.payload[0] = 3;
+    assert(transact() == ESP_OK && saved_camera == 3 && saved_stop);
+    fail_set = ESP_FAIL;
+    command(RR_SET_CAMERA); request.length = 1; request.payload[0] = 4;
+    assert(transact() == ESP_FAIL && saved_camera == 3 && saved_stop);
+    fail_set = ESP_OK;
     command(RR_SET_CAMERA); request.length = 1; request.payload[0] = 4;
     assert(transact() == ESP_OK && saved_camera == 4 && !saved_stop);
     assert(management_camera() == CAMERA_PROTOCOL_GOPRO);
@@ -516,7 +522,14 @@ int main(void)
     assert(strstr((char *)s_reply.payload + 4, "\"preset\":null,\"hilights\":null"));
     assert(strstr((char *)s_reply.payload + 4, "\"total_capacity\":null,\"battery_mv\":null"));
     assert(strstr((char *)s_reply.payload + 4, "\"battery_temp_c10\":null,\"battery_ma\":null,\"starting\":0"));
+    camera.profile_save_error = true;
+    camera.command_pending = true;
     command(RR_INFO); assert(transact() == ESP_OK && s_reply.length < RR_PAYLOAD_MAX);
+    assert(strstr((char *)s_reply.payload + 4, "\"camera_busy\":1"));
+    camera.command_pending = false;
+    command(RR_INFO); assert(transact() == ESP_OK);
+    assert(strstr((char *)s_reply.payload + 4, "\"camera_busy\":0"));
+    assert(strstr((char *)s_reply.payload + 4, "\"profile_save_error\":1"));
     assert(strstr((char *)s_reply.payload + 4, "\"telemetry_version\":1"));
     assert(strstr((char *)s_reply.payload + 4, "\"action2_controls\":1"));
     nano_management_tests();

@@ -82,7 +82,7 @@ export class FlightSetup {
       }
     }
     this.uncertain = true;
-    throw new Error('No response from the flight controller. The outcome is unknown. Power-cycle it and read it again.');
+    throw new Error('No response from the flight controller. Check the USB connection.');
   }
   async identity() {
     const api = await this.request(MSP.API), variant = decoder.decode(await this.request(MSP.VARIANT));
@@ -129,16 +129,26 @@ export class FlightSetup {
     if (before.api !== snapshot.api || before.profile !== snapshot.profile ||
         JSON.stringify(before.positions) !== JSON.stringify(snapshot.positions) ||
         JSON.stringify(before.canvas) !== JSON.stringify(snapshot.canvas)) throw new Error('The flight controller configuration changed. Read it again and review the new preview.');
-    for (let i = 0; i < 4; i++) {
-      if (proposed[i] === before.positions[i]) continue;
-      await this.groundState();
-      await this.request(MSP.SET_OSD, Uint8Array.of(81 + i, proposed[i] & 255, proposed[i] >> 8, 1));
+    if (proposed.every((position, i) => position === before.positions[i])) return before;
+    let attempted = false;
+    try {
+      for (let i = 0; i < 4; i++) {
+        if (proposed[i] === before.positions[i]) continue;
+        await this.groundState();
+        attempted = true;
+        await this.request(MSP.SET_OSD, Uint8Array.of(81 + i, proposed[i] & 255, proposed[i] >> 8, 1));
+      }
+      const verify = parseOsd(await this.request(MSP.OSD));
+      if (JSON.stringify(verify.positions) !== JSON.stringify(proposed)) throw new Error('The OSD positions did not match the preview. Save was skipped.');
+      await this.groundState(); await this.request(MSP.SAVE);
+      const saved = await this.read();
+      if (JSON.stringify(saved.positions) !== JSON.stringify(proposed)) throw new Error('The saved OSD positions did not match the preview.');
+      return saved;
+    } catch (error) {
+      if (!attempted) throw error;
+      // Even a definite rejection can leave earlier rows changed in RAM.
+      this.uncertain = true;
+      throw new Error(`${error.message}\nChanges may be incomplete. Once safely disarmed, power-cycle the flight controller and read it again to check what was saved.`, {cause: error});
     }
-    const verify = parseOsd(await this.request(MSP.OSD));
-    if (JSON.stringify(verify.positions) !== JSON.stringify(proposed)) throw new Error('The OSD positions did not match the preview. Changes were not saved. Power-cycle the flight controller to restore its saved settings.');
-    await this.groundState(); await this.request(MSP.SAVE);
-    const saved = await this.read();
-    if (JSON.stringify(saved.positions) !== JSON.stringify(proposed)) throw new Error('The saved OSD positions did not match the preview. Check the flight controller settings.');
-    return saved;
   }
 }

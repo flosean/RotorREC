@@ -97,8 +97,12 @@ C3 builds exclude display dependencies. The C3-Zero wrapper delegates to the `c3
 ### Configuration tools
 
 - The Python CLI and Tk interface validate settings and packages before opening the serial port. A dialog retains the selected device while its action is pending.
-- The web configurator shares one protocol implementation across USB and Wi-Fi. Saving a section preserves unrelated drafts. Disconnect clears device telemetry and credentials. Wi-Fi entry shows the credentials needed to reconnect.
-- Betaflight OSD placement uses the same coordinates for preview and overlap checks. Placement on the FC is independent of the four text templates stored on RotorREC.
+- The web configurator shares one protocol implementation across USB and Wi-Fi. The optional INFO fields `profile_save_error` and `camera_busy` report target storage failures and the firmware's maintenance gate. The receiver rechecks that gate when handling a command. A cached page state cannot authorize a write.
+- [setup.mjs](../tools/web-configurator/setup.mjs) decides which controls apply to the active adapter, mode and firmware. It also builds the illustrative OSD preview. [app.mjs](../tools/web-configurator/app.mjs) manages the session and separates status refreshes from loading saved settings. Disconnect clears telemetry and credentials except for the explicit Wi-Fi handoff.
+- The standalone desktop pages use the same source modules via an import map. [build_configurator.py](../tools/build_configurator.py) collects the dependencies for each page. The ESP serves the main page and its modules directly. The separate Betaflight tool requires desktop USB.
+- Betaflight OSD placement uses the same coordinates for preview and overlap checks. Placement on the FC is independent of the four text templates stored on RotorREC. An unchanged preview cannot trigger an EEPROM save.
+
+See the [setup and reliability review](setup-review.md) for the implementation choices, remaining risks and bench checks.
 
 ### `components/dji_camera_sdk`
 

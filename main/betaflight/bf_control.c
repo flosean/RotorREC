@@ -121,6 +121,7 @@ void bf_automation_manual(bf_automation_t *p, uint32_t now, bool target)
 {
     /* The physical/manual command already went to the camera. Keep its intent,
      * but do not let an ARM start undo an intentional manual stop. */
+    p->user.pending = false;
     p->intent_valid = !target;
     p->target = target;
     p->stop_delay_active = false;
@@ -180,7 +181,14 @@ bf_record_action_t bf_automation_step(bf_automation_t *p, uint32_t now,
 {
     if (s->record_mode == RR_RECORD_OFF || s->link_paused) return BF_RECORD_NONE;
     if (s->record_mode == RR_RECORD_USER) {
+        bool was_high = p->user.stable;
         bf_record_action_t action = bf_record_policy_step(&p->user, now, valid && !mode->failsafe, mode->active, c);
+        /* A new high edge supersedes even a durable STOP while the camera
+         * is unavailable or already recording. A high boot level is not an edge. */
+        if (!was_high && p->user.stable) {
+            p->intent_valid = false;
+            p->stop_delay_active = false;
+        }
         if (action != BF_RECORD_NONE) {
             p->intent_valid = action == BF_RECORD_STOP;
             p->target = action == BF_RECORD_START;
@@ -188,6 +196,8 @@ bf_record_action_t bf_automation_step(bf_automation_t *p, uint32_t now,
             p->attempted = true; p->attempted_ms = now;
             return action;
         }
+        /* Do not retry the previous STOP while a new high edge is settling. */
+        if (p->user.low_seen && p->user.candidate && !p->user.stable) return BF_RECORD_NONE;
     }
     bool arm_mode = s->record_mode == RR_RECORD_ARM || s->record_mode == RR_RECORD_COMBI;
     if (!valid || mode->failsafe || (arm_mode && !mode->arm_valid)) {

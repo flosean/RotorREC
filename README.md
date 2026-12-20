@@ -1,8 +1,10 @@
 # RotorREC
 
+**[Open the configurator](https://flosean.github.io/RotorREC/)** · [Offline configurator](https://github.com/flosean/RotorREC/releases/download/v1.3.0/RotorREC-1.3.0-configurator.zip) · [Firmware downloads](https://github.com/flosean/RotorREC/releases/tag/v1.3.0)
+
 Start and stop a DJI or GoPro camera from your Betaflight radio. See the camera's recording status in your goggles. **`CAM REC` means the camera confirmed recording.** If a command is still pending, RotorREC shows that separately.
 
-An ESP32 connects to a spare flight controller (FC) UART and pairs with one camera over Bluetooth Low Energy (BLE). It writes camera status to the Betaflight on-screen display (OSD). [RotorREC 1.2.0](https://github.com/flosean/RotorREC/releases/tag/v1.2.0) defaults to DJI Action 2, a USER1 switch and two OSD lines. Both board images include all camera adapters.
+An ESP32 connects to a spare flight controller (FC) UART and pairs with one camera over Bluetooth Low Energy (BLE). It writes camera status to the Betaflight on-screen display (OSD). [RotorREC 1.3.0](https://github.com/flosean/RotorREC/releases/tag/v1.3.0) defaults to DJI Action 2, a USER1 switch and two OSD lines. Both board images include all camera adapters.
 
 | Where to start | Guide |
 | --- | --- |
@@ -39,26 +41,26 @@ The C3-Zero uses GPIO18 and GPIO19 for USB. Use GPIO0 and GPIO1 for its FC conne
 
 ### Download firmware
 
-Select the file for your board and installation type. The [release page](https://github.com/flosean/RotorREC/releases/tag/v1.2.0) includes checksums and [third-party notices](https://github.com/flosean/RotorREC/releases/download/v1.2.0/RotorREC-1.2.0-notices.zip).
+Select the file for your board and installation type. The [release page](https://github.com/flosean/RotorREC/releases/tag/v1.3.0) includes checksums and [third-party notices](https://github.com/flosean/RotorREC/releases/download/v1.3.0/RotorREC-1.3.0-notices.zip).
 
 | Board | New board or 1.0 | Existing dual-slot firmware |
 | --- | --- | --- |
-| C3-Zero | [C3 USB installer](https://github.com/flosean/RotorREC/releases/download/v1.2.0/RotorREC-1.2.0-c3-usb.zip) | [C3 update](https://github.com/flosean/RotorREC/releases/download/v1.2.0/RotorREC-1.2.0-c3-update.zip) |
-| C6-LCD-1.47 | [C6 USB installer](https://github.com/flosean/RotorREC/releases/download/v1.2.0/RotorREC-1.2.0-c6-usb.zip) | [C6 update](https://github.com/flosean/RotorREC/releases/download/v1.2.0/RotorREC-1.2.0-c6-update.zip) |
+| C3-Zero | [C3 USB installer](https://github.com/flosean/RotorREC/releases/download/v1.3.0/RotorREC-1.3.0-c3-usb.zip) | [C3 update](https://github.com/flosean/RotorREC/releases/download/v1.3.0/RotorREC-1.3.0-c3-update.zip) |
+| C6-LCD-1.47 | [C6 USB installer](https://github.com/flosean/RotorREC/releases/download/v1.3.0/RotorREC-1.3.0-c6-usb.zip) | [C6 update](https://github.com/flosean/RotorREC/releases/download/v1.3.0/RotorREC-1.3.0-c6-update.zip) |
 
-Extract a USB package and follow `INSTALL.md`. Leave an update ZIP intact for the configurator. See [release packages](docs/build-and-flash.md#release-packages) for details. For the desktop configurator, extract the [1.2.0 source archive](https://github.com/flosean/RotorREC/archive/refs/tags/v1.2.0.zip) and open a terminal in its top-level folder.
+Extract a USB package and follow `INSTALL.md`. Leave an update ZIP intact for the configurator. See [release packages](docs/build-and-flash.md#release-packages) for details.
 
 ### Build from source (optional)
 
 Open an ESP-IDF v5.5.5 PowerShell terminal. Replace `COMxx` with the ESP32 port. For the C3-Zero, replace `c6` with `c3`.
 
 ```powershell
-git clone --branch v1.2.0 https://github.com/flosean/RotorREC.git
+git clone --branch v1.3.0 https://github.com/flosean/RotorREC.git
 cd RotorREC
 .\tools\passthrough.ps1 -Board c6 -IdfArguments @('-p','COMxx','flash','monitor')
 ```
 
-Check the boot log for `RotorREC 1.2.0`. Press **Ctrl+]** to close the monitor. The [build guide](docs/build-and-flash.md) includes commands for other shells.
+Check the boot log for `RotorREC 1.3.0`. Press **Ctrl+]** to close the monitor. The [build guide](docs/build-and-flash.md) includes commands for other shells.
 
 ### Set up Betaflight
 
@@ -70,16 +72,14 @@ Use Betaflight 2025.12 or later with MSP API 1.47 or later in the 1.x series. Co
 
 ## Connect and pair
 
-Keep the FC disarmed and make sure the ESP32 has power. Some flight controllers leave peripherals unpowered on USB. From the repository root, start the [web configurator](tools/web-configurator/README.md) with Python 3.
+Keep the FC disarmed and make sure the ESP32 has power. Some flight controllers leave peripherals unpowered on USB.
 
-```sh
-python -m http.server 8000 --bind 127.0.0.1 --directory tools/web-configurator
-```
+Open the [RotorREC configurator](https://flosean.github.io/RotorREC/) in desktop Chrome or Edge. For offline use, extract the [desktop ZIP](https://github.com/flosean/RotorREC/releases/download/v1.3.0/RotorREC-1.3.0-configurator.zip) and open `index.html`. Keep both HTML files together. The desktop ZIP cannot be flashed to a module.
 
-1. Open [the configurator](http://127.0.0.1:8000/) in desktop Chrome or Edge. Enter the wired UART number, click **Select port and connect** and choose the **FC** serial port.
+1. Under **Device**, enter the wired UART number, click **Select port and connect** and choose the **FC** serial port.
 2. Choose **Camera model or protocol**. If you changed it, select **Save camera and restart** and wait for verification.
 3. Allow a saved camera to reconnect automatically. For a new pairing, put only the intended camera in pairing mode. **On GoPro, a new search clears the saved GoPro pairing.** Click **Pair camera** and follow the prompt on the camera.
-4. Select **Disconnect**. **Fully power-cycle the FC** to exit serial passthrough and restore radio control and the OSD. Disconnect every supply keeping the FC powered, including USB.
+4. On **Device**, select **Disconnect**. **Fully power-cycle the FC** to exit serial passthrough and restore radio control and the OSD. Disconnect every supply keeping the FC powered, including USB.
 
 ## Check your first recording
 

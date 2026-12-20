@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.3.0](https://github.com/flosean/RotorREC/releases/tag/v1.3.0) - 2026-12-20
+
+- Open the [RotorREC configurator](https://flosean.github.io/RotorREC/) from desktop Chrome or Edge, or use the standalone offline ZIP. Device, Recording, OSD and Tools now have separate pages that retain drafts.
+- Preview OSD templates and clipping, choose fields from presets and position two or four Custom Messages in Betaflight. Preview changes before writing.
+- Validate UART selection before requesting a port. Preserve keyboard focus during status refresh and show pairing codes across pages.
+- Ask for confirmation before replacing a saved GoPro pairing. CLI scripts must use `pair --confirm` when GoPro is active.
+- Report camera profile storage failures and preserve pending stops when a pairing request cannot start. Handle new USER switch requests after a failed stop and retry Wi-Fi exit after a failed handoff.
+
+For first installation or migration from 1.0, use the [board-specific USB installer](docs/build-and-flash.md#release-packages). Check the [verification log](docs/verification-status.md) before flying.
+
 ## [1.2.0](https://github.com/flosean/RotorREC/releases/tag/v1.2.0) - 2026-12-16
 
 **Upgrading from 1.0.0 requires a full USB installation on the ESP32.** Use the [USB package for your board](docs/build-and-flash.md#release-packages). Existing dual-slot installations can use the matching update ZIP.

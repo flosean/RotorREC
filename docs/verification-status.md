@@ -1,6 +1,22 @@
 # RotorREC verification status
 
-Updated 2026-12-16. [RotorREC 1.2.0](https://github.com/flosean/RotorREC/releases/tag/v1.2.0) is the current release. Hardware testing is incomplete.
+Updated 2026-12-20. [RotorREC 1.3.0](https://github.com/flosean/RotorREC/releases/tag/v1.3.0) is a software-tested release. Hardware verification is incomplete.
+
+## 2026-12-20 RotorREC 1.3.0 release
+
+The C3 and C6 builds used ESP-IDF v5.5.5, fresh build directories and the documented board defaults. These hashes identify the application binaries. For the six ZIP files, use [SHA256SUMS.txt](https://github.com/flosean/RotorREC/releases/download/v1.3.0/SHA256SUMS.txt). See the [setup review](setup-review.md) for design decisions and remaining checks.
+
+| Board | Application size | Free slot space | Application SHA-256 |
+| --- | ---: | ---: | --- |
+| C3-Zero | 1,590,000 bytes | 22% | `4dc9561d1a2d86138d03af82c3702fa59f4c302afc3e777784619505c6de143d` |
+| C6-LCD-1.47 | 2,059,120 bytes | 50% | `f54bd2b4ba1ddce7d4c514e097e048a84547f9f9c7931ec34a4761ea5e0d6f6c` |
+
+- Both the Python manager and the browser package reader verified each board's update ZIP. Each USB installer's application matched the update image. The bootloader, flash arguments, chip identifiers, partition layout and initial OTA data passed offline checks.
+- All eight embedded web assets matched the source in both applications. The standalone HTML files matched the offline ZIP. Chrome and Edge each passed 59 USB and 17 Betaflight simulated checks on the bundled desktop pages and the local copy of the published website.
+- All 18 native test programs, 37 Python manager tests, one hidden Tk regression and 33 Node tests passed. Native checks include a failed STOP followed by a new USER edge, Action 2 handoff and task allocation failure, DJI target storage failures and Wi-Fi exit retries. GoPro worker behavior still requires a bench check.
+- Chrome simulations passed 59 USB, 56 Wi-Fi and 17 Betaflight UI checks. These include navigating with drafts, displaying a pairing code across pages and returning to an active firmware update to cancel it. The source page fit 320, 390, 768 and 1360 pixel viewports. Both standalone pages loaded from disk in Chrome and Edge with Web Serial available. The main page also passed back and forward navigation checks. Picker cancellation was simulated and no physical port was opened.
+
+**The 1.3.0 images have not been flashed or flight-tested.** Verify pairing, recording and playback, stop recovery, the live OSD, physical USB passthrough, Wi-Fi maintenance and rollback on the bench. Earlier hardware observations below apply only to the builds identified there.
 
 ## 2026-12-16 RotorREC 1.2.0 release
 

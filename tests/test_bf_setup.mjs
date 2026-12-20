@@ -52,6 +52,12 @@ test('explicit OSD install checks disarmed state before each write and save, the
   for (let i = 0; i < fc.calls.length; i++) if ([MSP.SET_OSD, MSP.SAVE].includes(fc.calls[i].command))
     assert.equal(fc.calls[i - 1].command, MSP.STATUS);
 });
+test('unchanged rows skip both OSD writes and EEPROM save', async () => {
+  const fc = new Flight(), before = await fc.read();
+  const rows = before.positions.map(raw => unpackPosition(raw, before.profile));
+  assert.deepEqual(await fc.apply(before, rows), before);
+  assert.ok(!fc.calls.some(c => [MSP.SET_OSD, MSP.SAVE].includes(c.command)));
+});
 test('armed, failsafe, stale proposals and overlapping rows do not write', async () => {
   const rows = Array.from({length: 4}, (_, y) => ({x: 1, y, enabled: true}));
   for (const mode of ['armed', 'failsafe', 'rxFailsafe', 'stale', 'overlap']) {
@@ -89,7 +95,19 @@ test('unknown protocol and unterminated mode maps are rejected before writes', a
 test('an ARM change during application prevents remaining writes and EEPROM save', async () => {
   const fc = new Flight(), before = await fc.read(), request = fc.request.bind(fc);
   fc.request = async (command, payload) => { const result = await request(command, payload); if (command === MSP.SET_OSD) fc.armed = true; return result; };
-  await assert.rejects(fc.apply(before, Array.from({length: 4}, (_, y) => ({x: 1, y, enabled: true}))));
+  await assert.rejects(fc.apply(before, Array.from({length: 4}, (_, y) => ({x: 1, y, enabled: true}))), /power-cycle/);
+  assert.equal(fc.uncertain, true);
   assert.equal(fc.calls.filter(c => c.command === MSP.SET_OSD).length, 1);
   assert.equal(fc.saved, undefined);
+});
+test('lost SAVE reply warns that persistence is unconfirmed and stops verification', async () => {
+  const fc = new Flight(), before = await fc.read(), request = fc.request.bind(fc);
+  fc.request = async (command, payload) => {
+    const result = await request(command, payload);
+    if (command === MSP.SAVE) throw Error('USB removed');
+    return result;
+  };
+  await assert.rejects(fc.apply(before, Array.from({length: 4}, (_, y) => ({x: 1, y, enabled: true}))), /USB removed.*power-cycle/s);
+  assert.equal(fc.uncertain, true);
+  assert.equal(fc.calls.at(-1).command, MSP.SAVE);
 });

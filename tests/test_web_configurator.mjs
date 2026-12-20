@@ -6,6 +6,49 @@ import { SerialTransport } from '../tools/web-configurator/serial.mjs';
 import { HttpTransport } from '../tools/web-configurator/http.mjs';
 import { sha256Fallback, sha256 } from '../tools/web-configurator/sha256.mjs';
 import { createHash, randomBytes } from 'node:crypto';
+import { settingsPolicy, pairingBlock, sampleLayout } from '../tools/web-configurator/setup.mjs';
+
+test('model controls and mode options follow active firmware and selection', () => {
+  const info = {camera: 3, control_raw: 0x01400328, gopro_controls: 1};
+  for (const mode of [0, 1, 2, 3, 4]) {
+    const options = settingsPolicy(info, 3, mode, true);
+    assert.equal(options.delay, [1, 3].includes(mode));
+    assert.equal(options.tag, mode !== 4);
+    assert.equal(options.user, ![1, 4].includes(mode));
+    assert.equal(settingsPolicy(info, 3, mode, false).delay, false);
+  }
+  for (const camera of [1, 2, 4]) {
+    assert.equal(settingsPolicy(info, camera, 0, true).changed, true);
+    assert.equal(settingsPolicy({...info, camera}, camera, 0, true).gopro, false);
+  }
+  assert.equal(settingsPolicy({camera: 2}, 2, 1, true).automatic, false);
+});
+
+test('pending pause, Wi-Fi and busy state take priority over a new pairing', () => {
+  const info = {camera: 2, phase: 7, recording_valid: 1, settings_raw: 0x01000050};
+  assert.equal(pairingBlock(info, 2), '');
+  assert.match(pairingBlock({...info, wifi_active: 1}, 2), /Exit Wi-Fi/);
+  assert.match(pairingBlock({...info, saved_settings_raw: 0x01000058, wifi_active: 1}, 2), /Link Pause/);
+  assert.match(pairingBlock({...info, camera_busy: 1}, 2), /standby/);
+  assert.match(pairingBlock({...info, recording: 1}, 2), /standby/);
+  assert.match(pairingBlock({...info, recording_valid: 0}, 2), /standby/);
+  assert.match(pairingBlock(info, 3), /Save the camera/);
+});
+
+test('sample templates separate two-line defaults, storage labels, clipping and validation', () => {
+  const rows = ['', '', '', ''];
+  assert.equal(sampleLayout(rows, 2, 2, false)[1].text, 'CAM BAT 83%');
+  for (const [camera, label] of [[2, 'MEM'], [3, 'SD'], [4, 'INT']]) {
+    const preview = sampleLayout(rows, 4, camera, true);
+    assert.equal(preview[1].text, 'B83% R12:34');
+    assert.equal(preview[3].text, label + ' 8240MB');
+  }
+  const preview = sampleLayout(['{state} {elapsed}', '{voltage}', '{typo}', '{battery}'], 4, 2, false);
+  assert.equal(preview[0].clipped, true);
+  assert.match(preview[1].error, /Update/);
+  assert.match(preview[2].error, /valid OSD/);
+  assert.equal(preview[3].text, 'B83%');
+});
 
 const text = new TextEncoder();
 test('reset verifies the saved request and restart except for a Wi-Fi factory reset', async () => {

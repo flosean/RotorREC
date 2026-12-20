@@ -49,7 +49,7 @@ let selectedCamera = 2, offset = 0, committed = false, cancelled = false, device
 const port = {
   async open() {
     this.readable = new ReadableStream({ start: controller => { this.controller = controller; } });
-    this.writable = new WritableStream({ write: wire => {
+    this.writable = new WritableStream({ write: async wire => {
       const [packet] = new Parser().feed(wire); if (!packet) throw Error('Invalid host packet');
       requests.push(packet.command);
       if (packet.command === CMD.HELLO) { deviceSession = packet.session; deviceSequence = -1; }
@@ -66,7 +66,7 @@ const port = {
       if (packet.command === CMD.BEGIN) { offset = 0; committed = false; cancelled = false; }
       if (packet.command === CMD.DATA) {
         if (data.getUint32(0, true) !== offset) throw Error('Wrong update offset'); offset += packet.payload.length - 4;
-        if (cancelOnData) { cancelOnData = false; document.querySelector('iframe').contentDocument.getElementById('cancel').click(); }
+        if (cancelOnData) { await cancelOnData(); cancelOnData = null; }
       }
       if (packet.command === CMD.END) { if (offset !== image.length) throw Error('Incomplete update'); committed = true; }
       if (packet.command === CMD.ABORT) cancelled = true;
@@ -105,10 +105,18 @@ try {
   doc.open(); doc.write(source.replace('<head>', '<head><base href="/tools/web-configurator/">')
     .replace(/<script type="module" src="(?:\.\/)?app.mjs"><\/script>/, '')); doc.close();
   const win = frame.contentWindow;
+  win.history.replaceState({}, '', '/tools/web-configurator/');
+  async function navigate(id) {
+    doc.querySelector('nav a[href="#' + id + '"]').click();
+    await until(() => !doc.getElementById(id).hidden);
+  }
+  let confirmPair = false;
+  win.confirm = message => confirmPair && message.includes('GoPro');
   if (wifiTest) {
     frame.style.width = '390px';
     delete win.DecompressionStream; // Settings and stored ZIPs do not need deflate support.
     win.history.replaceState({}, '', '/tools/web-configurator/?transport=wifi');
+    doc.querySelector('base').href = win.location.href;
     await port.open(); const writer = port.writable.getWriter(), reader = port.readable.getReader();
     win.fetch = async (url, options) => {
       if (url === '/session') return Response.json({token: 'a'.repeat(32)});
@@ -117,7 +125,13 @@ try {
       return new Response((await reader.read()).value);
     };
   }
-  Object.defineProperty(win.navigator, 'serial', { value: { requestPort: async () => port, addEventListener() {} }, configurable: true });
+  let picks = 0, backgroundPoll;
+  const schedule = win.setTimeout.bind(win);
+  win.setTimeout = (callback, delay, ...args) => {
+    if (delay === 8000) { backgroundPoll = callback; return 0; }
+    return schedule(callback, delay, ...args);
+  };
+  Object.defineProperty(win.navigator, 'serial', { value: { requestPort: async () => { picks++; return port; }, addEventListener() {} }, configurable: true });
   const script = doc.createElement('script'); script.type = 'module';
   script.textContent = "import './app.mjs'; window.testLoaded = true;"; doc.body.append(script);
   await until(() => win.testLoaded);
@@ -128,6 +142,17 @@ try {
     $('package').dispatchEvent(new win.Event('change')); await until(() => !$('package').disabled);
   }
   check($('flash').disabled && $('camera-controls').disabled, 'disconnected actions disabled');
+  check($('camera-section').hidden && $('recording').hidden && $('layout').hidden && $('tools').hidden,
+    'device page starts with connection only');
+  await navigate('recording');
+  check(!$('gate').hidden && $('connection').hidden && doc.querySelector('nav [aria-current]').hash === '#recording',
+    'offline settings include a route back to Device');
+  $('gate').querySelector('a').click(); await until(() => !$('connection').hidden);
+  if (!wifiTest) {
+    $('uart').value = '21'; await click('connect');
+    check(picks === 0, 'invalid UART blocked before opening the USB picker');
+    $('uart').value = '';
+  }
   $('direct').checked = true; await click('connect');
   check(!$('disconnect').disabled && $('camera').value === '2', 'connect reads actual camera and status');
   if (wifiTest) check(win.getComputedStyle($('direct').closest('label')).display === 'none' &&
@@ -137,6 +162,28 @@ try {
   check($('nano-option').disabled && !$('nano-update').hidden, 'older firmware keeps Nano disabled and offers an update hint');
   check($('action2-auto-video').disabled && !$('action2-update').hidden && $('action2-tokens').hidden,
     'older firmware does not expose Action 2 controls or extended templates');
+  check($('automatic').hidden && $('gopro-auto-wake').closest('label').hidden && $('hilight-user').closest('label').hidden,
+    'USER mode and DJI hide irrelevant controls');
+  $('layout-0').value = 'TEST'; $('led').value = '25';
+  check(!$('camera-section').hidden && $('gate').hidden, 'device shows camera after connection');
+  await navigate('layout');
+  $('layout-0').focus(); await backgroundPoll();
+  check(doc.activeElement === $('layout-0'), 'background status refresh preserves keyboard focus');
+  await navigate('connection');
+  await click('refresh');
+  await navigate('layout');
+  check($('layout-0').value === 'TEST' && $('led').value === '25', 'manual status refresh preserves draft settings and templates');
+  $('led').value = '5';
+  $('preset-0').value = 'Battery + time'; $('preset-0').dispatchEvent(new win.Event('change'));
+  check($('layout-0').value === '{battery} {remaining}' && $('osd-preview').textContent === 'B83% R12:34\nCAM BAT 83%', 'preset changes draft and previews the two-line defaults');
+  $('layout-0').value = '0123456789abcdef{state}'; $('layout-0').dispatchEvent(new win.Event('input'));
+  check($('clip-hint').textContent.includes('16') && $('osd-preview').textContent.startsWith('0123456789abcdef\n'), 'sample warns when a line is clipped');
+  const beforeLayout = requests.length;
+  $('layout-0').value = '{bad}'; await click('save-layout');
+  check(requests.length === beforeLayout && !$('disconnect').disabled && $('clip-hint').textContent.includes('Line 1'),
+    'bad template shows the row and preserves the session without writing');
+  await click('reset-layout');
+  await navigate('connection');
   state.nano_capable = state.action2_controls = 1;
   extraTelemetry = {mode: 'PHOTO', starting: 1, total_capacity: 32000, battery_mv: 3980, battery_temp_c10: -25, battery_ma: -123, warnings: 4096};
   await click('refresh');
@@ -147,6 +194,7 @@ try {
   check(['PHOTO', '4K 60', 'Free space 0 MB', 'Total capacity 32000 MB', '3980 mV', 'Battery temperature -2.5 °C', '-123 mA'].every(v => telemetry.includes(v)) &&
     !telemetry.includes('SD') && $('device-status').textContent.includes('Waiting for camera confirmation'), 'signed battery telemetry, neutral storage label and unconfirmed recording start');
   extraTelemetry = {starting: 0, total_capacity: null, battery_mv: null, battery_temp_c10: null, battery_ma: 0};
+  await navigate('recording');
   $('action2-auto-video').checked = true; await click('save-settings');
   check(state.settings_raw === 0x01080050 && $('action2-auto-video').checked && $('result').textContent.includes('verified after restart'),
     'Action 2 selection survives verified restart');
@@ -154,10 +202,15 @@ try {
     'missing battery and capacity fields clear without hiding zero');
   extraTelemetry = {};
   check(!$('nano-option').disabled && $('camera').value === '2', 'Nano support never changes the active protocol automatically');
+  await navigate('connection');
   $('camera').value = '4'; $('camera').dispatchEvent(new win.Event('change'));
   check($('pair').disabled && !$('nano-hint').hidden && $('nano-hint').textContent.includes('Wake the Osmo Nano manually') &&
     $('nano-hint').textContent.includes('Vision Dock'), 'Nano requires save before pairing and shows manual wake and Dock hints');
   $('layout-0').value = 'TEST {state}'; $('led').value = '25';
+  await navigate('recording');
+  check(!$('gate').hidden && $('settings-controls').disabled && $('gate').textContent.includes('camera'),
+    'a pending camera selection explains how to unlock recording');
+  await navigate('connection');
   state.phase = 4; await click('save-camera');
   check($('led').value === '25' && $('layout-0').value === 'TEST {state}', 'camera restart preserves other drafts');
   check(state.camera === 4 && $('camera').value === '4' && $('phase').textContent.includes('Osmo Nano') &&
@@ -166,46 +219,90 @@ try {
     'Nano reports internal storage and its own full warning');
   state.phase = 3; state.pairing_code = 47; await click('refresh');
   check(!$('pair-code').hidden && $('pair-code').textContent.includes('0047'), 'Nano verification preserves four digits');
-  state.phase = 7; $('camera').value = '3'; await click('save-camera');
+  await navigate('layout');
+  check($('pair-code').getClientRects().length === 1, 'pairing code remains visible across pages');
+  await navigate('connection');
+  state.phase = 7; $('camera').value = '3'; $('camera').dispatchEvent(new win.Event('change')); await click('save-camera');
   check(state.camera === 3 && $('result').textContent.includes('verified after restart') && $('action2-auto-video').disabled && $('action2-option').hidden,
     'camera saved and verified after reboot, Action 2 option hidden on GoPro');
+  await navigate('recording');
   $('user').value = '42'; $('osd').value = '4'; $('led').value = '25'; $('low-battery').value = '20';
+  $('record-mode').value = '3'; $('record-mode').dispatchEvent(new win.Event('change'));
   const beforeInvalid = requests.length;
   $('stop-delay').value = ''; await click('save-settings');
   $('stop-delay').value = '31'; await click('save-settings');
   check(requests.length === beforeInvalid && !$('disconnect').disabled, 'blank and out-of-range delay do not write zero or disconnect');
+  $('stop-delay').value = '';
+  $('auto-stop').checked = false; $('auto-stop').dispatchEvent(new win.Event('change'));
+  await click('save-settings');
+  check(!$('disconnect').disabled && decodeControl(state.control_raw).stop_delay_seconds === 5, 'hidden blank delay keeps the saved value without disconnecting');
   $('stop-delay').value = '12';
   $('hilight-user').value = '3'; await click('save-settings');
-  check($('result').textContent.includes('different USER') && state.settings_raw === 0x01080050, 'conflicting HiLight binding blocked');
+  check($('result').textContent.includes('different USER') && !(state.settings_raw & (7 << 20)), 'conflicting HiLight binding blocked');
   $('hilight-user').value = '2'; $('gopro-auto-wake').checked = false;
   $('record-mode').value = '3'; $('auto-stop').checked = false;
   await click('save-settings');
   check(state.settings_raw === encodeSettings({ action2_auto_video: true, gopro_auto_wake: false, hilight_user: 2, user_mode_id: 42, osd_lines: 4, led_percent: 25, low_battery_percent: 20, link_paused: false, owns_extra_lines: true }), 'GoPro settings preserve the Action 2 preference');
   check(decodeControl(state.control_raw).record_mode === 3 && decodeControl(state.control_raw).stop_delay_seconds === 12 &&
     !decodeControl(state.control_raw).auto_stop, 'recording mode, delay and automation saved and verified');
+  await navigate('connection');
   state.record_result = 4; await click('refresh');
   check($('device-status').textContent.includes('has not stopped'), 'failed STOP remains explicit in the real GUI');
   state.record_result = 0;
+  state.camera_busy = 1; await click('refresh');
+  check($('save-settings').disabled && $('save-layout').disabled && !$('settings-controls').disabled &&
+    $('pending').textContent.includes('standby'), 'a busy camera blocks restarts without locking drafts');
+  state.camera_busy = 0; await click('refresh');
+  await navigate('layout');
   $('layout-0').value = '{state}'; $('layout-1').value = '{voltage} {bat_temp} {current} {total}';
   $('layout-2').value = 'CAM {format}'; $('layout-3').value = '{preset} {tags} {eis}';
   await click('save-layout');
   check(state.osd_layout[1] === '{voltage} {bat_temp} {current} {total}' && state.osd_layout[2] === 'CAM {format}' &&
     $('result').textContent.includes('verified after restart'), 'OSD templates save and verify after restart');
+  await navigate('connection');
   if (wifiTest) check($('pair').disabled && $('uart').disabled, 'Wi-Fi disables BLE pairing and serial controls');
-  else { await click('pair'); check($('result').textContent.includes('Camera paired and connected'), 'pairing waits for confirmed state'); }
+  else {
+    const beforePair = requests.length;
+    await click('pair');
+    check(requests.length === beforePair, 'declining a destructive GoPro search sends no command');
+    confirmPair = true;
+    state.profile_save_error = 1;
+    await click('pair');
+    check($('result').className === 'error' && $('result').textContent.includes('Could not save') && !$('disconnect').disabled,
+      'a live connection cannot mask a profile write failure');
+    state.profile_save_error = 0;
+    await click('pair'); check($('result').textContent.includes('Camera paired and connected'), 'pairing waits for confirmed state'); }
+  await navigate('tools');
   check($('reset-device').disabled, 'reset requires explicit deletion confirmation');
   $('reset-confirm').checked = true; $('reset-confirm').dispatchEvent(new win.Event('change'));
   await click('reset-device');
   check(state.reset_pending === 0 && (state.settings_raw & 8) && $('result').textContent.includes('Pairings cleared and restart verified'), 'pairing removal verifies reboot and Link Pause');
+  check($('pair').disabled && $('pair-hint').textContent.includes('Link Pause') && $('advanced').open,
+    'after clearing pairings, show Link Pause before any Wi-Fi pairing advice');
+  $('firmware-section').open = true;
   await selectFile(new File(['invalid'], 'bad.zip'));
   check(!$('disconnect').disabled && $('flash').disabled, 'invalid local package preserves device connection');
   await selectFile(file); check(!$('flash').disabled && $('package-info').textContent.includes('SHA-256'), 'valid ZIP enables flash after validation');
+  state.capacity = 1024; await click('refresh');
+  check($('flash').disabled && $('package-error').textContent.includes('capacity') && !$('disconnect').disabled,
+    'incompatible package is blocked before starting an update and remains local');
+  state.capacity = 0x1f0000; await click('refresh');
   await click('flash');
   check(committed && offset === image.length && $('result').textContent.includes('fingerprint'), 'GUI update verifies reboot and fingerprint');
   // Cancel after the first stop-and-wait request begins, before committing.
-  cancelOnData = true; await click('flash');
+  cancelOnData = async () => {
+    await navigate('recording');
+    check(!$('update-link').hidden, 'active update has a shortcut on other pages');
+    $('firmware-section').open = false;
+    $('update-link').click();
+    await until(() => !$('tools').hidden && $('firmware-section').open);
+    check(!$('cancel').disabled && $('update-link').hidden, 'update shortcut returns to cancellation controls');
+    $('cancel').click();
+  };
+  await click('flash');
   check(!committed && cancelled && $('result').textContent.includes('Update canceled'), 'GUI cancellation aborts before END');
   check(requests.at(-1) === CMD.EXIT, 'confirmed cancellation releases the management session for immediate reconnect');
+  await navigate('connection');
   $('direct').checked = true; await click('connect');
   if (!wifiTest) {
     port.controller.error(new Error('simulated USB removal'));
@@ -214,6 +311,7 @@ try {
       'USB failure clears stale telemetry and preflight hints');
     $('direct').checked = true; await click('connect');
   }
+  await navigate('tools');
   await click('wifi-info');
   check($('wifi-credentials').textContent.includes('test-only') && !$('log').textContent.includes('test-only'), 'credentials stay outside the activity log');
   if (wifiTest) check(doc.documentElement.scrollWidth <= doc.documentElement.clientWidth,
@@ -228,11 +326,25 @@ try {
   } else {
     await click('wifi-info'); await click('wifi-enter');
     check(!$('connect').disabled && $('wifi-credentials').textContent.includes('test-only'), 'explicit Wi-Fi handoff retains hotspot details until reconnect');
+    check(!$('direct').checked, 'automatic passthrough selection cleared for next session');
+    $('direct').checked = true;
     await click('connect');
-    check(!$('wifi-credentials').textContent && $('wifi-enter').disabled, 'a new session cannot reuse previous credentials');
+    check(!$('disconnect').disabled && !$('wifi-credentials').textContent && $('wifi-enter').disabled, 'a new session cannot reuse previous credentials');
   }
   await click('disconnect');
   check(requests.at(-1) === CMD.EXIT && !$('connect').disabled, 'disconnect sends EXIT and releases port');
+  if (wifiTest) {
+    await click('connect');
+    const start = win.Date.now();
+    win.Date.now = () => start + 590000;
+    win.document.dispatchEvent(new win.Event('input'));
+    win.Date.now = () => start + 605000;
+    await backgroundPoll();
+    check(!$('disconnect').disabled, 'editing resets the Wi-Fi idle period');
+    win.Date.now = () => start + 1190001;
+    await backgroundPoll();
+    check(requests.at(-1) === CMD.RUN && !$('connect').disabled, 'polling alone does not keep Wi-Fi maintenance active');
+  }
   report('ALL UI CHECKS PASSED (simulated hardware)');
   document.title = 'PASS — RotorREC browser UI regression';
 } catch (error) { report('FAIL ' + error.stack); document.title = 'FAIL — RotorREC browser UI regression'; }
