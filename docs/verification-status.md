@@ -6,6 +6,13 @@ Updated 2026-12-26. [QuadREC 1.5.2](https://github.com/flosean/QuadREC/releases/
 
 Clean ESP-IDF v5.5.5 builds produced a 1,663,696-byte C3-Zero application and a 2,133,056-byte C6-LCD application. Each USB application matched its update ZIP byte for byte. The board configuration, partition table and flash arguments matched 1.5.1. The 1.5.0 and 1.5.1 web and Python updaters completed simulated transfers of both 1.5.2 images through the reboot request. All 82 Node tests passed against sites built with each of the 1.5.1 and 1.5.2 release asset sets. The Mini R1 and R4 builds were verified locally.
 
+All seven [published release files](https://github.com/flosean/QuadREC/releases/tag/v1.5.2) were downloaded again after publication and matched the local files byte for byte. The verified SHA-256 values below refer to the application inside each USB and update ZIP. Check the ZIP itself against [SHA256SUMS.txt](https://github.com/flosean/QuadREC/releases/download/v1.5.2/SHA256SUMS.txt).
+
+| Board | Application SHA-256 |
+| --- | --- |
+| C3-Zero | `52e8fb8cf669a2b53d8a4969beb3b72ae48ca260a22f18117fff2c883aadc46e` |
+| C6-LCD | `be1d3943570f27ead227f539603ca86176dbdfb1106e802fe267072e6ce04039` |
+
 The comparison starts from the local 1.5.1 development tree with the earlier GATT registration check and management changes already applied. These measurements cover individual stages. They cannot be added together to predict power-on time.
 
 | Test | Before | After |
