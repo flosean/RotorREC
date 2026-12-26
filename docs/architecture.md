@@ -62,6 +62,7 @@ C3 builds exclude display dependencies. The C3-Zero wrapper delegates to the `c3
 - Unknown/photo/pre-record/playback states block shutter requests. Snapshot freshness and recording validity are separate, so valid battery telemetry remains available.
 - BLE disconnect callbacks only invalidate the session. The controller worker reconnects saved targets and repeats protocol setup; failed approval/setup requires manual pairing. BOOT and USER share the asynchronous recording request.
 - Converts DJI enums and frames to the shared `camera_snapshot_t`.
+- A stale R SDK snapshot puts the public camera state into Waiting for status. The worker [retries the subscription](camera-settings.md#wake-results-and-status-recovery) under the same command and picker locks used by pairing. It checks the saved address and type before touching the radio. Subscription writes never count as fresh reports.
 - Does not process Action 2 legacy frames.
 
 ### `main/camera/dji/dji_action2.*`
@@ -88,7 +89,7 @@ C3 builds exclude display dependencies. The C3-Zero wrapper delegates to the `c3
 
 - `protocol.c` is a portable, bounded CRC32 framing parser. One session and one request in flight; exact request replays return the cached response without repeating side effects.
 - `management.c` owns NVS selection and ESP-IDF OTA transactions. It accepts only a compatible app image, writes the inactive slot, verifies SHA-256 and IDF image validity, then selects it for boot.
-- The `bf_bridge` task owns UART1. During [direction detection](betaflight-setup.md#automatic-uart-direction) it releases both outputs, samples weak pulls and discards stale input at route changes. If the samples are ambiguous it listens for a complete CRC-checked management HELLO on one pin at a time. A partial frame extends that window by up to 60 ms. After a confirmed direction, polling and disconnected waits service management frames without switching or flushing the input. Active management suppresses MSP and USER control.
+- The `bf_bridge` task owns UART1. During [direction detection](betaflight-setup.md#automatic-uart-direction) it releases both outputs, samples weak pulls and discards stale input at route changes. In Auto, ambiguous samples trigger passive listening for a complete CRC-checked management HELLO on one pin at a time. A partial frame extends that window by up to 60 ms. A fixed direction can resolve three stable both-high samples. It is stored separately in `rotorrec/uart_dir` and loaded at boot. After a confirmed direction, polling and disconnected waits service management frames without switching or flushing the input. Active management suppresses MSP and USER control.
 - Startup has a 20-second restart guard. After two seconds of main-loop operation, NVS/UART health gates pending-image confirmation. Camera presence is not required.
 - Management failure never erases all NVS. DJI SDK initialization returns storage errors rather than silently clearing profiles.
 - `settings.c` validates both words of `settings_v2`. Older `settings_v1` data inherits control defaults. Current settings are immutable for the boot; committed settings are reported separately until restart. Missing keys retain compile-time USER selection and display defaults. Invalid stored formats block camera startup and leave profiles intact.

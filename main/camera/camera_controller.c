@@ -55,10 +55,84 @@ static atomic_bool s_rs_save_error;
 static uint8_t s_rs_profile[7];
 static atomic_bool s_wake_enabled;
 static int64_t s_next_wake_us;
+enum { WAKE_OFF, WAKE_NO_PEER, WAKE_WAIT, WAKE_AWAKE, WAKE_TIMEOUT, WAKE_NO_STATUS,
+       WAKE_ASLEEP, WAKE_UNKNOWN, WAKE_RADIO_ERROR, WAKE_LINK_ERROR, WAKE_CANCELLED, WAKE_PAUSED,
+       WAKE_UNCONFIRMED };
+static atomic_int s_wake_result;
+static atomic_bool s_wake_connected;
+static void finish_wake(int result)
+{
+    if (atomic_exchange(&s_wake_enabled, false)) s_wake_result = result;
+}
+
+const char *camera_controller_wake_status(void)
+{
+    if (s_selected != CAMERA_PROTOCOL_DJI_RSDK) return "";
+    switch (s_wake_result) {
+    case WAKE_NO_PEER: return "No saved camera";
+    case WAKE_WAIT: return dji_wake_broadcast_count() ? "Broadcast sent, awaiting status" : "Waiting for camera";
+    case WAKE_AWAKE: return dji_wake_broadcast_count() ? "Awake confirmed after broadcast" : "Already awake";
+    case WAKE_TIMEOUT: return "Timed out without a camera connection";
+    case WAKE_NO_STATUS: return "Timed out without fresh camera status";
+    case WAKE_ASLEEP: return "Timed out, camera still asleep";
+    case WAKE_UNKNOWN: return "Power state unconfirmed";
+    case WAKE_RADIO_ERROR: return "Broadcast failed or stop unconfirmed";
+    case WAKE_LINK_ERROR: return "Target or handshake failed";
+    case WAKE_CANCELLED: return "Cancelled by setup or pairing";
+    case WAKE_PAUSED: return "Link paused";
+    case WAKE_UNCONFIRMED: return "Timed out before awake confirmation";
+    default: return "Disabled at startup";
+    }
+}
+
+enum { STATUS_IDLE, STATUS_RETRY, STATUS_SEND_FAILED, STATUS_RECONNECT,
+       STATUS_DISCONNECT_FAILED, STATUS_COOLDOWN, STATUS_RESTORED, STATUS_RECONNECTED };
+static atomic_int s_recovery;
+/* Written only under command ownership, including pairing. */
+static unsigned s_subscriptions;
+static int64_t s_next_subscription, s_reconnect_after;
+static bool s_rebuilding;
+
+static bool recovery_pending(void)
+{
+    int result = s_recovery;
+    return result != STATUS_IDLE && result != STATUS_RESTORED && result != STATUS_RECONNECTED;
+}
+
+const char *camera_controller_recovery_status(void)
+{
+    if (s_selected != CAMERA_PROTOCOL_DJI_RSDK) return "";
+    switch (s_recovery) {
+    case STATUS_RETRY: return "Resubscribed, waiting for status";
+    case STATUS_SEND_FAILED: return "Subscription send failed";
+    case STATUS_RECONNECT: return "Reconnecting, waiting for status";
+    case STATUS_DISCONNECT_FAILED: return "Disconnect failed, waiting to retry";
+    case STATUS_COOLDOWN: return "No fresh status, reconnect cooldown";
+    case STATUS_RESTORED: return "Fresh status after subscription retry";
+    case STATUS_RECONNECTED: return "Fresh status after reconnect";
+    default: return "No recovery attempted";
+    }
+}
+
+static void observe_wake(const camera_snapshot_t *snapshot)
+{
+    if (esp_timer_get_time() >= 30000000) {
+        if (snapshot && snapshot->valid)
+            finish_wake(snapshot->sleeping ? WAKE_ASLEEP : WAKE_UNCONFIRMED);
+        else finish_wake(s_wake_connected ? WAKE_NO_STATUS : WAKE_TIMEOUT);
+    } else if (snapshot && snapshot->valid && (snapshot->power_on || snapshot->recording)) {
+        finish_wake(snapshot->power_on ? WAKE_AWAKE : WAKE_UNKNOWN);
+    }
+}
 
 void camera_controller_cancel_wake(void)
 {
-    s_wake_enabled = false;
+    if (!s_wake_enabled) return;
+    camera_snapshot_t snapshot = {0};
+    if (s_phase == CAMERA_PHASE_READY && connect_logic_get_state() == PROTOCOL_CONNECTED)
+        dji_rs_sdk_get_snapshot(&snapshot);
+    observe_wake(&snapshot);
+    finish_wake(WAKE_CANCELLED);
 }
 
 static bool take_command(void)
@@ -252,16 +326,19 @@ static void start_reconnect(void)
 static bool boot_wake_allowed(void)
 {
     if (!s_wake_enabled) return false;
-    if (esp_timer_get_time() >= 30000000 || management_active() || picker_used() ||
+    if (management_active() || picker_used() ||
         s_selected != CAMERA_PROTOCOL_DJI_RSDK || !s_rs_saved || s_rs_save_error ||
         management_settings()->link_paused) {
-        s_wake_enabled = false;
+        camera_controller_cancel_wake();
         return false;
     }
-    if (!s_ble_profile.connection_status.is_connected) return true;
+    if (!s_ble_profile.connection_status.is_connected) {
+        observe_wake(NULL);
+        return s_wake_enabled;
+    }
     camera_snapshot_t snapshot = {0};
     dji_rs_sdk_get_snapshot(&snapshot);
-    if (snapshot.valid && (!snapshot.sleeping || snapshot.recording)) s_wake_enabled = false;
+    observe_wake(&snapshot);
     return s_wake_enabled && snapshot.valid && snapshot.sleeping && !snapshot.recording;
 }
 
@@ -271,7 +348,7 @@ static void try_boot_wake(void)
     if (!boot_wake_allowed() || now < s_next_wake_us || now > 27500000) return;
     s_next_wake_us = now + 8000000;
     if (!dji_wake_broadcast(s_rs_profile, boot_wake_allowed)) {
-        s_wake_enabled = false;
+        finish_wake(WAKE_RADIO_ERROR);
         ESP_LOGW(TAG, "DJI wake unavailable. Continuing normal reconnection");
     }
 }
@@ -293,7 +370,12 @@ static void pair_camera(bool use_saved)
         return;
     }
     bool targeted = pick == PICK_SELECTED;
-    if (explicit_pair || targeted || !use_saved) s_wake_enabled = false;
+    if (explicit_pair || targeted || !use_saved) {
+        camera_controller_cancel_wake();
+        s_recovery = STATUS_IDLE;
+        s_rebuilding = false;
+        s_reconnect_after = 0;
+    }
     s_last_command_result = 0;
     s_protocol = CAMERA_PROTOCOL_NONE;
 
@@ -320,7 +402,7 @@ static void pair_camera(bool use_saved)
             ? CAMERA_PHASE_GATT_MISMATCH
             : CAMERA_PHASE_SCAN_FAILED;
         if (wrong_peer) {
-            s_wake_enabled = false;
+            finish_wake(WAKE_LINK_ERROR);
             connect_logic_ble_disconnect();
         } else if (remembered && connected != 0 && !s_ble_profile.connection_status.is_connected &&
                    connect_logic_get_state() == BLE_INIT_COMPLETE && ble_reconnect_target_absent()) {
@@ -339,7 +421,7 @@ static void pair_camera(bool use_saved)
         s_pairing_code = (uint16_t)(esp_random() % 10000);
         s_phase = CAMERA_PHASE_VERIFYING;
         dji_rs_sdk_connect_result_t result = dji_rs_sdk_connect(s_pairing_code, remembered);
-        if (result != DJI_RSDK_CONNECT_READY) s_wake_enabled = false;
+        if (result != DJI_RSDK_CONNECT_READY) finish_wake(WAKE_LINK_ERROR);
         if (targeted && result == DJI_RSDK_CONNECT_READY) {
             /* Subscription acknowledgement alone does not prove that status is arriving. */
             camera_snapshot_t snapshot = {0};
@@ -358,6 +440,14 @@ static void pair_camera(bool use_saved)
                   result == DJI_RSDK_CONNECT_SUBSCRIBE_FAILED ? CAMERA_PHASE_SUBSCRIBE_FAILED :
                   CAMERA_PHASE_SCAN_FAILED;
         if (result == DJI_RSDK_CONNECT_READY) {
+            s_wake_connected = true;
+            /* A natural disconnect can also interrupt a subscription retry. */
+            if (recovery_pending()) {
+                s_rebuilding = true;
+                s_recovery = STATUS_RECONNECT;
+            }
+            s_subscriptions = 0;
+            s_next_subscription = esp_timer_get_time() + 5000000;
             ble_diagnostics_t diagnostics;
             ble_get_diagnostics(&diagnostics);
             uint8_t profile[7];
@@ -418,6 +508,56 @@ static void pair_camera_task(void *argument)
     vTaskDelete(NULL);
 }
 
+/* A transport connection does not imply live camera status. Never use a
+ * shutter command as a probe. A fresh push is the only success signal. */
+static void recover_status(void)
+{
+    if (s_selected != CAMERA_PROTOCOL_DJI_RSDK || s_phase != CAMERA_PHASE_READY ||
+        s_dji_worker != DJI_IDLE || management_settings()->link_paused ||
+        connect_logic_get_state() != PROTOCOL_CONNECTED) return;
+    camera_snapshot_t snapshot;
+    dji_rs_sdk_get_snapshot(&snapshot);
+    /* During setup keep observing an outstanding retry, without sending anything. */
+    if (snapshot.valid ? !recovery_pending() : management_active()) return;
+    if (!take_command()) return;
+    if (picker_link_begin(false, NULL) != PICK_NORMAL) {
+        s_command_busy = false;
+        return;
+    }
+    ble_diagnostics_t peer;
+    ble_get_diagnostics(&peer);
+    if (s_phase != CAMERA_PHASE_READY || s_dji_worker != DJI_IDLE ||
+        !s_rs_saved || s_rs_save_error || !s_ble_profile.connection_status.is_connected ||
+        connect_logic_get_state() != PROTOCOL_CONNECTED || peer.address_type != s_rs_profile[6] ||
+        memcmp(s_ble_profile.remote_bda, s_rs_profile, 6)) goto done;
+    int64_t now = esp_timer_get_time();
+    dji_rs_sdk_get_snapshot(&snapshot);
+    if (snapshot.valid) {
+        if (!recovery_pending()) goto done;
+        s_recovery = s_rebuilding ? STATUS_RECONNECTED : STATUS_RESTORED;
+        s_subscriptions = 0;
+        s_rebuilding = false;
+    } else if (!management_active() && now >= s_next_subscription) {
+        if (s_subscriptions < 2) {
+            ++s_subscriptions;
+            s_next_subscription = now + 3000000;
+            s_recovery = dji_rs_sdk_resubscribe() ? STATUS_RETRY : STATUS_SEND_FAILED;
+        } else if (now < s_reconnect_after) {
+            if (s_recovery != STATUS_DISCONNECT_FAILED) s_recovery = STATUS_COOLDOWN;
+        } else {
+            s_reconnect_after = now + 60000000;
+            if (connect_logic_ble_disconnect() == 0) {
+                s_rebuilding = true;
+                s_recovery = STATUS_RECONNECT;
+                s_phase = CAMERA_PHASE_RECONNECTING;
+            } else s_recovery = STATUS_DISCONNECT_FAILED;
+        }
+    }
+done:
+    picker_link_end();
+    s_command_busy = false;
+}
+
 static void auto_connect_task(void *argument)
 {
     (void)argument;
@@ -429,7 +569,7 @@ static void auto_connect_task(void *argument)
         vTaskDelete(NULL);
         return;
     }
-    if (management_active()) s_wake_enabled = false;
+    if (management_active()) camera_controller_cancel_wake();
     if (s_dji_worker == DJI_IDLE && !management_active() && (s_rs_saved || !picker_used()))
         pair_camera(s_rs_saved);
     /* The BLE callback only invalidates the link. Restore the full R SDK session
@@ -437,7 +577,8 @@ static void auto_connect_task(void *argument)
     while (s_selected == CAMERA_PROTOCOL_DJI_RSDK) {
         vTaskDelay(pdMS_TO_TICKS(1000));
         dji_wake_retry_stop();
-        if (s_wake_enabled && management_active()) s_wake_enabled = false;
+        if (s_wake_enabled && (management_active() || esp_timer_get_time() >= 30000000))
+            camera_controller_cancel_wake();
         if (s_wake_enabled && s_phase == CAMERA_PHASE_READY && boot_wake_allowed() &&
             connect_logic_get_state() == PROTOCOL_CONNECTED && take_command()) {
             uint8_t unused[7];
@@ -447,6 +588,7 @@ static void auto_connect_task(void *argument)
             }
             s_command_busy = false;
         }
+        recover_status();
         if (s_rs_saved && !s_command_busy && s_dji_worker == DJI_IDLE && !management_active() &&
             s_phase != CAMERA_PHASE_PAIR_REJECTED &&
             connect_logic_get_state() == BLE_INIT_COMPLETE) {
@@ -469,6 +611,10 @@ static esp_err_t init_dji(void)
     if (s_selected == CAMERA_PROTOCOL_DJI_ACTION2) dji_action2_load_profile();
     else {
         s_rs_saved = s_wake_enabled = false;
+        s_wake_connected = false;
+        s_recovery = STATUS_IDLE;
+        s_rebuilding = false;
+        s_reconnect_after = 0;
         s_next_wake_us = 0;
         nvs_handle_t handle;
         if (nvs_open("dji_rsdk", NVS_READONLY, &handle) == ESP_OK) {
@@ -481,6 +627,7 @@ static esp_err_t init_dji(void)
                 size == sizeof(approved) && !memcmp(approved, s_rs_profile, size);
             nvs_close(handle);
         }
+        s_wake_result = !s_rs_saved ? WAKE_NO_PEER : s_wake_enabled ? WAKE_WAIT : WAKE_OFF;
     }
     return ESP_OK;
 }
@@ -490,6 +637,8 @@ esp_err_t camera_controller_init(void)
     s_selected = management_camera();
     /* Paused links keep their saved profiles and skip BLE entirely. */
     if (management_settings()->link_paused) {
+        s_wake_enabled = false;
+        s_wake_result = WAKE_PAUSED;
         s_initialized = false;
         return ESP_OK;
     }
@@ -650,13 +799,12 @@ static void get_raw_state(camera_controller_state_t *state)
     if (state->protocol == CAMERA_PROTOCOL_DJI_RSDK) {
         state->profile_save_error = s_rs_save_error;
         dji_rs_sdk_get_snapshot(&state->snapshot);
-        if (s_wake_enabled && link == PROTOCOL_CONNECTED && state->snapshot.valid &&
-            (!state->snapshot.sleeping || state->snapshot.recording))
-            camera_controller_cancel_wake();
+        if (s_wake_enabled && link == PROTOCOL_CONNECTED && s_phase == CAMERA_PHASE_READY)
+            observe_wake(&state->snapshot);
         state->recording = state->snapshot.recording;
         state->recording_valid = state->snapshot.recording_valid && link == PROTOCOL_CONNECTED;
         state->battery_valid = state->snapshot.valid && state->snapshot.battery <= 100;
-        if (link != PROTOCOL_CONNECTED && state->phase == CAMERA_PHASE_READY) {
+        if ((link != PROTOCOL_CONNECTED || !state->snapshot.valid) && state->phase == CAMERA_PHASE_READY) {
             state->phase = CAMERA_PHASE_WAITING_STATUS;
         }
     }

@@ -11,6 +11,7 @@ static rr_settings_t settings;
 static connect_state_t link;
 static dji_rs_sdk_connect_result_t first_result;
 static unsigned attempts, sleeps;
+static unsigned worker_ticks = 3;
 static unsigned rs_init, action_init, ble_init_count, action_attempts;
 static esp_err_t rs_init_result;
 static TickType_t action_started[3];
@@ -18,12 +19,16 @@ static bool maintenance, manual_pair, re_pair_during_delay;
 static bool live_status;
 static bool profile_present, wake_saved, wrong_type, missing, sleeping, recording_now;
 static unsigned wake_count;
+static unsigned subscriptions, shutters;
+static bool fail_subscription, fail_radio, fail_disconnect;
+unsigned dji_wake_broadcast_count(void) { return wake_count; }
 static const uint8_t saved_peer[7] = {0x18,0x23,0x17,0x0a,0x01,0xfe,0};
 static bool scan_error;
 bool ble_reconnect_target_absent(void) { return missing && !scan_error; }
 void dji_wake_retry_stop(void) {}
 bool dji_wake_broadcast(const uint8_t peer[7], bool (*allowed)(void)) {
     assert(allowed() && !memcmp(peer, saved_peer, 7) && s_command_busy);
+    if (fail_radio) return false;
     ++wake_count;
     return true;
 }
@@ -61,7 +66,7 @@ void vTaskDelay(TickType_t ticks) {
                               first_result == DJI_RSDK_CONNECT_SUBSCRIBE_FAILED ? CAMERA_PHASE_SUBSCRIBE_FAILED :
                               CAMERA_PHASE_SCAN_FAILED));
         }
-        if (++sleeps >= 3) longjmp(worker_done, 1);
+        if (++sleeps >= worker_ticks) longjmp(worker_done, 1);
     }
 }
 void vTaskDelete(TaskHandle_t task) {
@@ -119,6 +124,7 @@ int connect_logic_ble_connect(bool remembered) {
     link = BLE_CONNECTED; s_ble_profile.connection_status.is_connected = true; return 0;
 }
 int connect_logic_ble_disconnect(void) {
+    if (fail_disconnect) return -1;
     link = BLE_INIT_COMPLETE; s_ble_profile.connection_status.is_connected = false; return 0;
 }
 esp_err_t dji_rs_sdk_init(void) { ++rs_init; return rs_init_result; }
@@ -129,9 +135,14 @@ dji_rs_sdk_connect_result_t dji_rs_sdk_connect(uint16_t code, bool remembered) {
     if (attempts == 1 && first_result != DJI_RSDK_CONNECT_READY) return first_result;
     link = PROTOCOL_CONNECTED; return DJI_RSDK_CONNECT_READY;
 }
-int dji_rs_sdk_set_recording(bool recording) { (void)recording; return 0; }
+bool dji_rs_sdk_resubscribe(void) {
+    assert(s_command_busy && !maintenance && link == PROTOCOL_CONNECTED && !live_status);
+    ++subscriptions;
+    return !fail_subscription;
+}
+int dji_rs_sdk_set_recording(bool recording) { (void)recording; ++shutters; return 0; }
 void dji_rs_sdk_get_snapshot(camera_snapshot_t *snapshot) {
-    *snapshot = (camera_snapshot_t){.valid = live_status, .sleeping = sleeping, .recording = recording_now};
+    *snapshot = (camera_snapshot_t){.valid = live_status, .sleeping = sleeping, .power_on = !sleeping, .recording = recording_now};
 }
 void dji_action2_init(dji_action2_disconnect_callback_t callback) { ++action_init; assert(callback == action2_disconnected); }
 void dji_action2_load_profile(void) {}
@@ -197,6 +208,12 @@ static void test_wake_worker(void)
     tick = 17000; pair_camera(true); assert(wake_count == 3);
     tick = 25000; pair_camera(true); assert(wake_count == 4);
     tick = 33000; pair_camera(true); assert(wake_count == 4 && !s_wake_enabled);
+    assert(s_wake_result == WAKE_TIMEOUT);
+    camera_controller_cancel_wake(); assert(s_wake_result == WAKE_TIMEOUT);
+    tick = 1000; fail_radio = true;
+    assert(camera_controller_init() == ESP_OK);
+    pair_camera(true); assert(s_wake_result == WAKE_RADIO_ERROR);
+    fail_radio = false;
     tick = 1000;
     assert(camera_controller_init() == ESP_OK);
     maintenance = true;
@@ -228,6 +245,58 @@ static void test_wake_worker(void)
     camera_controller_state_t awake;
     camera_controller_get_state(&awake);
     assert(!s_wake_enabled);
+    assert(strstr(camera_controller_wake_status(), "confirmed after broadcast"));
+    live_status = false; tick = 0;
+    assert(camera_controller_init() == ESP_OK);
+    pair_camera(true);
+    tick = 30000; camera_controller_cancel_wake();
+    assert(s_wake_result == WAKE_NO_STATUS);
+    camera_controller_get_state(&awake);
+    assert(awake.phase == CAMERA_PHASE_WAITING_STATUS && !awake.recording_valid);
+    maintenance = true; recover_status(); maintenance = false;
+    s_command_busy = true; recover_status(); s_command_busy = false;
+    wrong_type = true; recover_status(); wrong_type = false;
+    assert(!subscriptions && !s_command_busy);
+    recover_status(); assert(subscriptions == 1 && s_recovery == STATUS_RETRY);
+    tick += 2999; recover_status(); assert(subscriptions == 1);
+    maintenance = live_status = true; recover_status();
+    assert(s_recovery == STATUS_RESTORED && s_wake_result == WAKE_NO_STATUS);
+    maintenance = false;
+    live_status = false; tick += 5000; fail_subscription = true;
+    recover_status(); assert(subscriptions == 2 && s_recovery == STATUS_SEND_FAILED);
+    fail_subscription = false;
+    tick += 3000; recover_status(); assert(subscriptions == 3);
+    tick += 3000; recover_status(); assert(link == BLE_INIT_COMPLETE && s_recovery == STATUS_RECONNECT);
+    pair_camera(true); tick += 4999; recover_status(); assert(subscriptions == 3);
+    tick++; recover_status(); tick += 3000; recover_status(); tick += 3000; recover_status();
+    assert(subscriptions == 5 && link == PROTOCOL_CONNECTED && s_recovery == STATUS_COOLDOWN);
+    live_status = true; recover_status();
+    assert(s_recovery == STATUS_RECONNECTED && !shutters && !s_command_busy && wake_count == 5);
+    tick += 60000; live_status = false; fail_disconnect = true;
+    recover_status(); tick += 3000; recover_status(); tick += 3000; recover_status();
+    assert(subscriptions == 7 && s_recovery == STATUS_DISCONNECT_FAILED && link == PROTOCOL_CONNECTED);
+    fail_disconnect = false; tick += 59999; recover_status();
+    assert(link == PROTOCOL_CONNECTED && subscriptions == 7);
+    tick++; recover_status(); assert(link == BLE_INIT_COMPLETE);
+    pair_camera(true); live_status = true; recover_status();
+    assert(s_recovery == STATUS_RECONNECTED && !shutters && !s_command_busy);
+    tick = 0; wake_count = 0;
+    assert(camera_controller_init() == ESP_OK);
+    pair_camera(true); camera_controller_get_state(&awake);
+    assert(!strcmp(camera_controller_wake_status(), "Already awake"));
+    assert(camera_controller_init() == ESP_OK);
+    pair_camera(true); sleeping = true; tick = 30000; camera_controller_cancel_wake();
+    assert(s_wake_result == WAKE_ASLEEP);
+    sleeping = false;
+    /* Run the actual worker through a silent but connected session, two
+     * subscription retries and the saved-peer reconnect. */
+    tick = 0; worker_ticks = 13; subscriptions = 0;
+    live_status = wake_saved = false;
+    assert(camera_controller_init() == ESP_OK);
+    run_worker(DJI_RSDK_CONNECT_READY, false);
+    assert(attempts == 2 && subscriptions == 2 && !shutters && !wake_count);
+    assert(link == PROTOCOL_CONNECTED && s_recovery == STATUS_RECONNECT && !s_command_busy);
+    worker_ticks = 3;
     settings.link_paused = true;
     assert(camera_controller_init() == ESP_OK && !s_initialized);
     settings.link_paused = false;

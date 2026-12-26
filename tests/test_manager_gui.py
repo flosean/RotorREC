@@ -33,6 +33,8 @@ class ManagerGuiTests(unittest.TestCase):
             value = {"camera": 3, "settings_raw": m.encode_settings(dict(user_mode_id=42, osd_lines=4,
                 led_percent=25, low_battery_percent=20, link_paused=False, owns_extra_lines=True))}
             if len(calls) >= 3:
+                value["diagnostics"] = dict(wait="No sample", uart_direction=0,
+                    saved_uart_direction=m.UART_DIRECTIONS.index(getattr(args, "direction", "auto")))
                 value.update(gopro_controls=1, action2_controls=1, nano_capable=1, control_raw=0x01400328, reset_capable=1, reset_pending=0,
                     osd_layout_version=1, saved_osd_layout=['{state}', '', '', ''])
             if args.action in ("camera", "settings"):
@@ -88,6 +90,7 @@ class ManagerGuiTests(unittest.TestCase):
             pump_until(lambda: str(port.cget("state")) == "normal")
             self.assertEqual([w.get() for w in (user, osd, led, battery)], ["3", "4", "25", "20"])
             self.assertEqual(camera.get(), "gopro")
+            self.assertTrue(buttons["UART direction"].instate(["disabled"]))
             for control in combos[6:]:
                 self.assertEqual(str(control.cget("state")), "disabled") # old firmware cannot accept new controls
             self.assertTrue(root.getvar(direct.cget("variable")))
@@ -196,6 +199,10 @@ class ManagerGuiTests(unittest.TestCase):
             wake.invoke()
             pump_until(lambda: str(port.cget("state")) == "normal")
             self.assertEqual(calls[-1].wake, "off")
+            with patch("tkinter.simpledialog.askstring", return_value="reversed"):
+                buttons["UART direction"].invoke()
+            pump_until(lambda: str(port.cget("state")) == "normal")
+            self.assertEqual((calls[-1].action, calls[-1].direction), ("uart-direction", "reversed"))
             entered.clear()
             release.clear()
             with patch("tkinter.filedialog.askopenfilename", return_value="fake.zip"):

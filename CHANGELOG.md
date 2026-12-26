@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.4.1](https://github.com/flosean/RotorREC/releases/tag/v1.4.1) - 2026-12-26
+
+- Add a [manual UART direction](docs/betaflight-setup.md#manual-direction) for flight controllers that hold both lines high. Auto remains the default. Save the direction over USB or Wi-Fi and power-cycle to apply it.
+- Recover missing DJI R SDK status by retrying the subscription, then reconnecting the saved camera if needed. Shutter control remains unavailable until valid recording status returns.
+- Show startup wake broadcasts, the camera's reported power state and the outcome of status recovery in USB diagnostics. Action 2 and Nano still require manual wake.
+
 ## [1.4.0](https://github.com/flosean/RotorREC/releases/tag/v1.4.0) - 2026-12-26
 
 - Show what the controller was waiting for before setup. Keep the last stop, start restriction, automatic retry and confirmed recording separately in USB diagnostics. Include raw Nano timer bytes for bench comparison while retaining manual wake and the existing timer interpretation.

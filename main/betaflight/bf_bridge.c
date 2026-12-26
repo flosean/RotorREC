@@ -45,6 +45,7 @@ static int pair_levels(void)
     return gpio_get_level(DEFAULT_TX) | (gpio_get_level(DEFAULT_RX) << 1);
 }
 
+enum { BOTH_HIGH = -2 };
 static int sense_rx(void)
 {
     int previous = 0;
@@ -59,11 +60,12 @@ static int sense_rx(void)
         bool stable = levels == pair_levels();
         if (gpio_set_pull_mode(DEFAULT_TX, GPIO_PULLUP_ONLY) != ESP_OK ||
             gpio_set_pull_mode(DEFAULT_RX, GPIO_PULLUP_ONLY) != ESP_OK) return -1;
-        if (!stable || (levels != 1 && levels != 2) || (i && previous != levels)) return -1;
+        if (!stable || !levels || (i && previous != levels)) return -1;
         previous = levels;
         vTaskDelay(1);
     }
     if (pair_levels() != 3) return -1;
+    if (previous == 3) return BOTH_HIGH;
     return previous == 1 ? DEFAULT_TX : DEFAULT_RX;
 }
 
@@ -100,6 +102,13 @@ static bool route_uart(int *listen_pin, int *selected_rx)
     if (uart_wait_tx_done(BF_UART, pdMS_TO_TICKS(150)) != ESP_OK || release_pair() != ESP_OK)
         return false;
     int rx = sense_rx();
+    uint32_t uart_mode = management_uart_direction();
+    if (uart_mode != RR_UART_AUTO) {
+        int fixed = uart_mode == RR_UART_STANDARD ? DEFAULT_RX : DEFAULT_TX;
+        /* Only override a stable tie. Never drive a detected peer TX or a low line. */
+        if (rx != BOTH_HIGH && rx != fixed) return false;
+        rx = fixed;
+    }
     uint8_t hello[20];
     bool passive = rx < 0;
     if (passive) {

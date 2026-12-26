@@ -63,14 +63,17 @@ int main(void)
     assert(dji_rs_sdk_connect(1234, true) == DJI_RSDK_CONNECT_FAILED);
     connect_result = 0; subscribe_result = -1;
     assert(dji_rs_sdk_connect(1234, true) == DJI_RSDK_CONNECT_SUBSCRIBE_FAILED);
+    assert(!dji_rs_sdk_resubscribe());
     subscribe_result = 0;
+    link = 0; assert(!dji_rs_sdk_resubscribe());
+    link = PROTOCOL_CONNECTED; assert(dji_rs_sdk_resubscribe() && !record_commands);
     camera_status_push_command_frame report = {.camera_mode = CAMERA_MODE_NORMAL,
         .camera_status = CAMERA_STATUS_PHOTO_OR_RECORDING, .camera_bat_percentage = 85,
         .video_resolution = VIDEO_RESOLUTION_4K_16_9, .fps_idx = FPS_60,
         .record_time = 12, .remain_time = 90, .remain_capacity = 128000};
     camera_snapshot_t snapshot;
     camera_status_callback(&report); dji_rs_sdk_get_snapshot(&snapshot);
-    assert(snapshot.valid && snapshot.recording && snapshot.record_time_valid && snapshot.remain_time_valid &&
+    assert(snapshot.valid && snapshot.power_on && snapshot.recording && snapshot.record_time_valid && snapshot.remain_time_valid &&
         snapshot.remain_capacity_valid && snapshot.parameters_valid);
     assert(snapshot.record_time == 12 && snapshot.remain_time == 90 && snapshot.remain_capacity == 128000);
     assert(!strcmp(snapshot.parameters, "4K 16:9 60"));
@@ -94,6 +97,17 @@ int main(void)
     camera_status_callback(&report);
     clock_ms = 5000; dji_rs_sdk_get_snapshot(&snapshot);
     assert(!snapshot.valid && !snapshot.remain_time_valid && !snapshot.remain_capacity_valid);
+    assert(!snapshot.power_on && dji_rs_sdk_resubscribe());
+    dji_rs_sdk_get_snapshot(&snapshot);
+    assert(!snapshot.valid && !snapshot.recording_valid && dji_rs_sdk_set_recording(false) == -1);
+    assert(record_commands == 5);
+    report.power_mode = 3;
+    camera_status_callback(&report); dji_rs_sdk_get_snapshot(&snapshot);
+    assert(snapshot.valid && snapshot.sleeping && !snapshot.power_on && !snapshot.recording_valid);
+    report.power_mode = 255;
+    camera_status_callback(&report); dji_rs_sdk_get_snapshot(&snapshot);
+    assert(snapshot.valid && !snapshot.sleeping && !snapshot.power_on && !snapshot.recording_valid);
+    report.power_mode = 0;
     camera_status_callback(&report); link = 0; dji_rs_sdk_get_snapshot(&snapshot);
     assert(!snapshot.valid && !snapshot.parameters_valid);
     link = PROTOCOL_CONNECTED;

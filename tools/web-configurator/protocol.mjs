@@ -2,7 +2,7 @@ import {sha256} from './sha256.mjs';
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true });
 export const CMD = Object.freeze({ HELLO: 1, INFO: 2, CAMERA: 3, PAIR: 4, BEGIN: 5, DATA: 6, END: 7, ABORT: 8, REBOOT: 9, EXIT: 10, SETTINGS: 11, TELEMETRY: 12, OSD_LAYOUT: 13, SET_OSD_LAYOUT: 14, WIFI_INFO: 15, WIFI_ENTER: 16, RUN: 17, RESET: 18,
-  SCAN: 19, NEARBY: 20, CHOOSE: 21, CANCEL_SCAN: 22, DJI_WAKE: 23, DIAGNOSTICS: 24 });
+  SCAN: 19, NEARBY: 20, CHOOSE: 21, CANCEL_SCAN: 22, DJI_WAKE: 23, DIAGNOSTICS: 24, UART_DIRECTION: 25 });
 export const BOARDS = Object.freeze({ rotorrec_esp32c3: 5, rotorrec_c3_mini_r1: 5, rotorrec_c3_mini_r4: 5, rotorrec_esp32c6: 13 });
 export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const view = bytes => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -197,6 +197,16 @@ export class Client {
       value.osd_layout = decodeLayout(layouts.subarray(0, 257)); value.saved_osd_layout = decodeLayout(layouts.subarray(257));
     }
     return value;
+  }
+  async setUartDirection(current, direction) {
+    if (![direction, current.diagnostics?.uart_direction, current.diagnostics?.saved_uart_direction]
+      .every(n => [0, 1, 2].includes(n))) throw new Error('UART direction unavailable or invalid.');
+    await this.request(CMD.UART_DIRECTION, Uint8Array.of(direction));
+    const saved = await this.info();
+    if (saved.diagnostics?.saved_uart_direction !== direction ||
+        saved.diagnostics.uart_direction !== current.diagnostics.uart_direction)
+      throw new Error('Could not verify UART direction. Refresh status before restarting.');
+    return saved;
   }
   async setDjiWake(current, enabled) {
     const peer = current.wake_peer;

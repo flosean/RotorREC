@@ -9,6 +9,23 @@ import { sha256Fallback, sha256 } from '../tools/web-configurator/sha256.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { settingsPolicy, pairingBlock, sampleLayout, controlHistory } from '../tools/web-configurator/setup.mjs';
 
+test('module UART direction requires firmware support and readback before restart', async () => {
+  const client = new Client({}), writes = [];
+  client.request = async (cmd, data) => writes.push([cmd, ...data]);
+  const current = {diagnostics: {uart_direction: 1, saved_uart_direction: 1}};
+  await assert.rejects(client.setUartDirection({}, 0), /unavailable/);
+  for (const bad of [3, -1, 1.5, '2', null]) await assert.rejects(client.setUartDirection(current, bad), /invalid/);
+  assert.equal(writes.length, 0);
+  for (const mode of [0, 1, 2]) {
+    client.info = async () => ({diagnostics: {uart_direction: 1, saved_uart_direction: mode}});
+    await client.setUartDirection(current, mode);
+  }
+  assert.deepEqual(writes, [[25, 0], [25, 1], [25, 2]]);
+  await assert.rejects(client.setUartDirection(current, 0), /verify/);
+  client.info = async () => ({diagnostics: {uart_direction: 2, saved_uart_direction: 2}});
+  await assert.rejects(client.setUartDirection(current, 2), /verify/);
+});
+
 test('DJI wake writes only for a saved R SDK peer and checks the exact readback', async () => {
   const client = new Client({});
   const current = {camera: 1, wake_peer: '1823170A01FE01', dji_wake: 0};

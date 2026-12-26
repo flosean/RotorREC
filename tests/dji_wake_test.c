@@ -86,6 +86,7 @@ int main(void)
     assert(!dji_wake_broadcast(invalid, allowed) && !configs);
     now = UINT32_MAX - 500;
     assert(dji_wake_broadcast(peer, allowed) && ended - began == 2000 && stops == 1);
+    assert(dji_wake_broadcast_count() == 1);
     assert(dji_wake_broadcast(peer, allowed) && starts == 2 && stops == 2);
     reset(); cancel = true;
     assert(dji_wake_broadcast(peer, allowed) && ended == 300 && stops == 1);

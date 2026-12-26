@@ -16,7 +16,7 @@ For a blank ESP32, version 1.0 or recovery, use the [online installer via ESP32 
 
 Remove the propellers, keep the flight controller (FC) disarmed and wait for the camera to finish saving. In Betaflight Configurator, enable MSP at 115200 on the UART wired to RotorREC. Close Betaflight Configurator and any serial monitor. Check that RotorREC has power. Some FCs leave peripherals unpowered when connected by USB.
 
-Open the [online configurator](https://flosean.github.io/RotorREC/) in Chrome or Edge. For offline use, extract the [desktop ZIP](https://github.com/flosean/RotorREC/releases/download/v1.4.0/RotorREC-1.4.0-configurator.zip) and open its **index.html** in Chrome or Edge. Keep **bf-setup.html** beside it. You can build the ZIP and the two standalone pages with `python tools/build_configurator.py` from this checkout. The output is in `build-configurator/`. Never use this ZIP as a firmware update.
+Open the [online configurator](https://flosean.github.io/RotorREC/) in Chrome or Edge. For offline use, extract the [desktop ZIP](https://github.com/flosean/RotorREC/releases/download/v1.4.1/RotorREC-1.4.1-configurator.zip) and open its **index.html** in Chrome or Edge. Keep **bf-setup.html** beside it. You can build the ZIP and the two standalone pages with `python tools/build_configurator.py` from this checkout. The output is in `build-configurator/`. Never use this ZIP as a firmware update.
 
 For the unbundled source files, start a local server with Python 3 from the repository root.
 
@@ -87,6 +87,12 @@ Switching to two lines keeps the drafts for lines 3 and 4. **Load defaults** cle
 
 The Action 2 temperature reading comes from the battery sensor. It cannot tell you whether the camera body is overheating. Battery current is experimental. Free space and total capacity refer to the active storage medium, which can be internal storage or a card.
 
+## Module UART direction
+
+On 1.4.1, leave **Device → Module UART direction** on **Auto** unless both lines stay high and detection fails. Save your Wi-Fi details first. Check the [board pin table](../../docs/betaflight-setup.md#automatic-uart-direction) before choosing **Standard** or **Reversed**. Select **Save direction**, check the next startup setting, exit setup and power-cycle. If passthrough stops working, enter Wi-Fi with BOOT and restore Auto. This selection only affects the two module signal pins.
+
+For DJI R SDK, read **Tools → Control history** over USB to see startup broadcast count, wake result and status recovery separately. Entering Wi-Fi starts a new boot with the camera link off.
+
 ## Use Wi-Fi on a phone
 
 1. While connected over USB, select **Show Wi-Fi details** and save the network name and random password. In Wi-Fi mode, the C6 also shows these on its LCD and the C3 prints them to the ESP USB console.
@@ -135,7 +141,7 @@ The detector reads AUX1–14, mode ranges, linked modes and live mode flags. It 
 
 ## Position the Betaflight OSD
 
-Disconnect the module management session and power-cycle the FC to leave passthrough. Open **Betaflight AUX and OSD setup** on the desktop page. This [separate tool](bf-setup.html) supports Betaflight MSP APIs 1.47, 1.48 and 1.49. For Betaflight 2026.12.2 (API 1.49), use the 1.4.0 configurator. The original v1.3.0 ZIP only accepts 1.47 and 1.48. This desktop change requires no module firmware update.
+Disconnect the module management session and power-cycle the FC to leave passthrough. Open **Betaflight AUX and OSD setup** on the desktop page. This [separate tool](bf-setup.html) supports Betaflight MSP APIs 1.47, 1.48 and 1.49. For Betaflight 2026.12.2 (API 1.49), use the 1.4.0 or later configurator. The original v1.3.0 ZIP only accepts 1.47 and 1.48. This desktop change requires no module firmware update.
 
 1. Choose **Connect and read flight controller** and select the FC USB port. Review the active profile, canvas and USER ranges. Configure ports and switch assignments in Betaflight Configurator.
 2. Choose **Place two lines at the top left** for the default layout. This preserves the current entries for lines 3 and 4. For extended output choose **Place four lines at the top left**. You can also enter positions manually. Coordinates start at zero. Each line needs 16 columns and enabled lines cannot overlap one another.

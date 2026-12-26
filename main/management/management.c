@@ -27,6 +27,8 @@ static rr_settings_t s_settings, s_saved_settings;
 static rr_osd_layout_t s_layout, s_saved_layout;
 static atomic_bool s_resume_requested;
 static esp_err_t s_storage;
+static uint32_t s_uart_direction, s_saved_uart_direction;
+uint32_t management_uart_direction(void) { return s_uart_direction; }
 static atomic_int s_stop_storage;
 static uint64_t s_stop_saved;
 static bool s_stop_loaded;
@@ -275,11 +277,19 @@ esp_err_t management_init(void)
     s_storage = rr_reset_apply(CONFIG_BF_CAM_USER_MODE_ID);
     if (s_storage != ESP_OK) return s_storage;
     s_camera = CAMERA_PROTOCOL_DJI_ACTION2;
+    s_uart_direction = s_saved_uart_direction = RR_UART_AUTO;
     nvs_handle_t handle;
     esp_err_t err = nvs_open("rotorrec", NVS_READONLY, &handle);
     if (err == ESP_ERR_NVS_NOT_FOUND) return ESP_OK;
     if (err != ESP_OK) return s_storage = err;
     uint32_t setting = 0;
+    err = nvs_get_u32(handle, "uart_dir", &setting);
+    if (err == ESP_OK && setting <= RR_UART_REVERSED)
+        s_uart_direction = s_saved_uart_direction = setting;
+    else if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND) {
+        nvs_close(handle);
+        return s_storage = err;
+    }
     err = nvs_get_u32(handle, "camera_v1", &setting);
     if (err == ESP_OK && valid_camera(setting))
         s_camera = (camera_protocol_t)setting;
@@ -599,12 +609,16 @@ static esp_err_t diagnostics(void)
         history.wait ? history.wait : "No flight controller status observed this boot";
     int n = snprintf((char *)s_reply.payload + 4, RR_PAYLOAD_MAX - 4,
         "{\"wait\":\"%s\",\"sample_age_s\":%s,\"stop\":\"%s\",\"stop_age_s\":%s,"
-        "\"blocked\":\"%s\",\"blocked_age_s\":%s,\"rec_age_s\":%s,\"retry_age_s\":%s%s}",
+        "\"blocked\":\"%s\",\"blocked_age_s\":%s,\"rec_age_s\":%s,\"retry_age_s\":%s,"
+        "\"uart_direction\":%u,\"saved_uart_direction\":%u,"
+        "\"wake_broadcasts\":%u,\"wake_result\":\"%s\",\"status_recovery\":\"%s\"%s}",
         wait, json_number(age[0], history.sample, (now-history.sample)/1000000),
         history.stop_result ? history.stop_result : "", json_number(age[1], history.stop, (now-history.stop)/1000000),
         history.last_block ? history.last_block : "", json_number(age[2], history.blocked, (now-history.blocked)/1000000),
         json_number(age[3], history.confirmed, (now-history.confirmed)/1000000),
-        json_number(age[4], history.retry, (now-history.retry)/1000000), nano);
+        json_number(age[4], history.retry, (now-history.retry)/1000000),
+        (unsigned)s_uart_direction, (unsigned)s_saved_uart_direction,
+        dji_wake_broadcast_count(), camera_controller_wake_status(), camera_controller_recovery_status(), nano);
     return json_reply(n);
 }
 
@@ -680,7 +694,7 @@ static esp_err_t execute(const rr_packet_t *p)
         p->command != RR_OSD_LAYOUT) return ESP_ERR_INVALID_STATE;
     if (p->command != RR_SET_CAMERA && p->command != RR_SET_SETTINGS &&
         p->command != RR_SET_OSD_LAYOUT && p->command != RR_RESET && p->command != RR_BEGIN && p->command != RR_DATA &&
-        p->command != RR_CHOOSE && p->command != RR_DJI_WAKE && p->length)
+        p->command != RR_CHOOSE && p->command != RR_DJI_WAKE && p->command != RR_SET_UART_DIRECTION && p->length)
         return ESP_ERR_INVALID_SIZE;
     if (picker_busy() && p->command != RR_HELLO && p->command != RR_INFO && p->command != RR_DIAGNOSTICS &&
         p->command != RR_TELEMETRY && p->command != RR_OSD_LAYOUT && p->command != RR_EXIT &&
@@ -702,6 +716,19 @@ static esp_err_t execute(const rr_packet_t *p)
     }
     case RR_TELEMETRY: return telemetry();
     case RR_DIAGNOSTICS: return diagnostics();
+    case RR_SET_UART_DIRECTION: {
+        if (p->length != 1) return ESP_ERR_INVALID_SIZE;
+        if (p->payload[0] > RR_UART_REVERSED) return ESP_ERR_INVALID_ARG;
+        if (s_committed || s_storage != ESP_OK || camera_busy()) return ESP_ERR_INVALID_STATE;
+        nvs_handle_t h;
+        esp_err_t err = nvs_open("rotorrec", NVS_READWRITE, &h);
+        if (err != ESP_OK) return err;
+        err = nvs_set_u32(h, "uart_dir", p->payload[0]);
+        if (err == ESP_OK) err = nvs_commit(h);
+        nvs_close(h);
+        if (err == ESP_OK) s_saved_uart_direction = p->payload[0];
+        return err;
+    }
     case RR_RESET:
         if (p->length != 1) return ESP_ERR_INVALID_SIZE;
         if (s_committed || camera_busy()) return ESP_ERR_INVALID_STATE;

@@ -157,6 +157,8 @@ void management_tick(void) {
     }
 }
 bool management_active(void) { return f.active; }
+static uint32_t direction;
+uint32_t management_uart_direction(void) { return direction; }
 bool management_take_control_reset(void) { bool reset = f.reset; f.reset = false; return reset; }
 void management_feed(uint8_t byte) {
     rr_packet_t packet;
@@ -280,6 +282,15 @@ int main(void) {
     for (unsigned b = 0; b < 3; ++b) for (int swapped = 0; swapped <= 1; ++swapped) {
         pin_a = pins[b][0]; pin_b = pins[b][1];
         int peer = swapped ? pin_a : pin_b;
+        direction = swapped ? RR_UART_REVERSED : RR_UART_STANDARD;
+        reset(peer); f.ambiguous = true; run_for(2700);
+        assert(f.confirms && f.osd && f.starts && !f.listens);
+        reset(peer); f.stuck_low = true; run_for(900); assert(!f.switches);
+        reset(peer); f.fail_pull = true; run_for(900); assert(!f.switches);
+        reset(peer); f.powered_at = INT64_MAX; run_for(900); assert(!f.switches);
+        direction = swapped ? RR_UART_STANDARD : RR_UART_REVERSED;
+        reset(peer); run_for(1500); assert(!f.switches && !f.listens && f.ticks);
+        direction = RR_UART_AUTO;
         for (int minor = 47; minor <= 49; ++minor) {
             reset(peer); f.minor = minor; run_for(2700);
             assert(f.switches == 1 && f.confirms == 1 && f.osd && f.starts == 1 && f.stops == 1);

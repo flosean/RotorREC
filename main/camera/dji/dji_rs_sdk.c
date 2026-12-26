@@ -106,6 +106,7 @@ static void camera_status_callback(void *data)
                      s_mode == CAMERA_MODE_PANORAMIC_SUPERNIGHT_360 ||
                      s_mode == CAMERA_MODE_SINGLE_LENS_SUPERNIGHT_360;
         s_snapshot.sleeping = status->power_mode == 3;
+        s_snapshot.power_on = status->power_mode == 0;
         s_snapshot.pre_recording = video && status->camera_status == CAMERA_STATUS_PRE_RECORDING;
         s_snapshot.preset_valid = status->user_mode <= 5;
         s_snapshot.preset = status->user_mode;
@@ -198,10 +199,16 @@ dji_rs_sdk_connect_result_t dji_rs_sdk_connect(uint16_t pairing_code, bool remem
     }
 
     if (!command_logic_check_version()) return DJI_RSDK_CONNECT_FAILED;
-    if (subscript_camera_status(PUSH_MODE_PERIODIC_WITH_STATE_CHANGE, PUSH_FREQ_2HZ) != 0) {
+    if (!dji_rs_sdk_resubscribe()) {
         return DJI_RSDK_CONNECT_SUBSCRIBE_FAILED;
     }
     return DJI_RSDK_CONNECT_READY;
+}
+
+bool dji_rs_sdk_resubscribe(void)
+{
+    return connect_logic_get_state() == PROTOCOL_CONNECTED &&
+           subscript_camera_status(PUSH_MODE_PERIODIC_WITH_STATE_CHANGE, PUSH_FREQ_2HZ) == 0;
 }
 
 int dji_rs_sdk_set_recording(bool recording)
@@ -257,7 +264,7 @@ void dji_rs_sdk_get_snapshot(camera_snapshot_t *snapshot)
     if (!snapshot->valid) {
         snapshot->recording_valid = snapshot->mode_valid = snapshot->preset_valid = false;
         snapshot->eis[0] = 0;
-        snapshot->sleeping = snapshot->pre_recording = false;
+        snapshot->power_on = snapshot->sleeping = snapshot->pre_recording = false;
         snapshot->record_time_valid = snapshot->remain_time_valid = false;
         snapshot->remain_capacity_valid = snapshot->parameters_valid = false;
     }

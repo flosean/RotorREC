@@ -6,7 +6,7 @@
 
 In the default USER mode, activating **USER1** requests a start and deactivating it requests a stop. Select USER1–4 in RotorREC and set the AUX channel, direction and range in Betaflight Modes.
 
-RotorREC v1.4.0 also supports ARM, Button, Combi and Off. ARM and Combi use the flight controller's armed state. You can enable automatic start and stop independently and delay stopping by 0–30 seconds after disarm. Rearming cancels the delay. See [camera settings](camera-settings.md) for details.
+RotorREC v1.4.1 also supports ARM, Button, Combi and Off. ARM and Combi use the flight controller's armed state. You can enable automatic start and stop independently and delay stopping by 0–30 seconds after disarm. Rearming cancels the delay. See [camera settings](camera-settings.md) for details.
 
 After startup, UART loss, RXLOSS, or FAILSAFE recovery, hold USER1 inactive for at least 200 ms before activating control. This initial inactive position does not stop an existing recording. During normal operation, each stable mode change produces one explicit start or stop request; a failed request does not cause repeated toggling.
 
@@ -31,7 +31,7 @@ Connect GND to GND. C3 GPIO18/19 are USB pins and must not use the C6 wiring. Se
 
 ## Automatic UART direction
 
-RotorREC 1.4.0 checks the two module signal pins on every boot. It keeps the board's pin pair and 115200 baud. Select the wired FC UART number as before. This feature cannot detect a different port, a different baud rate, inversion, or incorrect power or ground wiring.
+RotorREC 1.4.1 checks the two module signal pins on every boot. It keeps the board's pin pair and 115200 baud. Select the wired FC UART number as before. This feature cannot detect a different port, a different baud rate, inversion, or incorrect power or ground wiring.
 
 | Module | Standard TX / RX | Swapped TX / RX |
 | --- | --- | --- |
@@ -41,7 +41,18 @@ RotorREC 1.4.0 checks the two module signal pins on every boot. It keeps the boa
 
 RotorREC starts with both pins as inputs and checks how they respond to weak pull resistors. Three consistent samples select a candidate. Camera automation and OSD still require a supported MSP API and a Betaflight identity. The module keeps the selected direction after a successful handshake through link loss and maintenance. It checks again at the next boot. Disconnect power before changing wires.
 
-If both lines stay high, the module keeps listening and waits for clearer readings or a valid RotorREC management HELLO. A silent FC with strong pull-ups on both pins may never establish MSP on its own. This can affect correctly wired boards too. A USB passthrough connection can identify the direction for that boot. Always check that the OSD and switch work after a normal cold start without the configurator. If that fails, use standard wiring and a known working fixed-direction build.
+In Auto, if both lines stay high, the module listens for a valid RotorREC management HELLO and keeps checking the pins. A USB passthrough connection can identify the direction for that boot. A silent FC with strong pull-ups on both pins may still fail to establish MSP at the next cold start.
+
+### Manual direction
+
+Starting with 1.4.1, use a fixed direction only if Auto fails after a normal cold start. Check the actual wiring against the table. When both pins stay high, the module cannot tell if your choice is wrong. A wrong choice can connect two outputs and prevent communication.
+
+1. Save your [module Wi-Fi credentials](../tools/web-configurator/README.md#use-wi-fi-on-a-phone). Connect over USB or module Wi-Fi.
+2. Open **Device → Module UART direction**. Choose **Standard** or **Reversed** (the Swapped column). Select **Save direction**. Check the setting shown for the next startup. This leaves the active connection unchanged.
+3. Exit setup and fully power-cycle the FC and module. Verify OSD updates and the switch without opening passthrough. **Tools → Control history** can then show the actual TX/RX pins and whether Betaflight was identified.
+4. If passthrough fails, stop recording and keep the FC disarmed. After normal startup hold BOOT for at least 8 seconds and release to enter Wi-Fi maintenance. Restore **Auto**, save and exit Wi-Fi. The existing camera and maintenance checks still apply.
+
+Fixed modes use only the board's original pin pair. A conflicting detected transmitter, unstable samples or a stuck-low line prevent transmission. The module never tries the opposite direction in a fixed mode. Factory reset restores Auto. Clearing camera pairings preserves this setting.
 
 The desktop and web managers show **Module UART** in the control history on supported firmware. **Management only** means no Betaflight identity has been confirmed this boot. **Betaflight identified this boot** records an earlier handshake. Check the FC input age for freshness.
 

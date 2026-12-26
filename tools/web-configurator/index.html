@@ -135,6 +135,15 @@
         <details><summary>Camera telemetry</summary><p id="camera-telemetry" class="hint"></p></details>
         <p id="preflight-status" class="hint"></p>
         <p id="flight-observation" class="hint" hidden></p>
+        <details id="uart-options" hidden>
+          <summary>Module UART direction</summary>
+          <p id="uart-state" class="hint"></p>
+          <div class="connection-row">
+            <label>Direction at next startup<select id="uart-direction" autocomplete="off"><option value="0">Auto</option><option value="1">Standard</option><option value="2">Reversed</option></select></label>
+            <button type="button" id="save-uart">Save direction</button>
+          </div>
+          <p class="hint">Use Auto unless detection fails. Standard uses the board’s marked TX and RX pins. Reversed swaps them. If USB passthrough fails, use module Wi-Fi to restore Auto.</p>
+        </details>
       </div>
     </section>
     <section id="camera-section" class="card" hidden>
@@ -142,6 +151,7 @@
       <fieldset id="camera-controls" disabled><legend class="sr-only">Camera protocol</legend><div class="connection-row"><label>Camera model or protocol<select id="camera" name="camera" autocomplete="off"><option value="2">DJI Action 2</option><option value="1">DJI Action 4 / 5 Pro / 6 / Osmo 360 (R SDK)</option><option value="3">GoPro (Open GoPro BLE)</option><option id="nano-option" value="4" disabled>DJI Osmo Nano (experimental)</option></select></label><button id="save-camera" class="primary">Save camera and restart</button><button id="pair">Pair camera</button></div></fieldset>
       <p id="pair-hint" class="hint" role="status"></p>
       <div id="dji-wake" hidden>
+        <p class="hint" id="wake-result" hidden></p>
         <div class="status-row wake-row"><span id="dji-wake-state"></span><button id="set-dji-wake" type="button">Enable auto wake</button></div>
         <p class="hint">Experimental. When enabled, RotorREC tries to wake this camera during the first 30 seconds of each normal startup. Requires a recent connection and no more than 30 minutes of sleep. Check the camera before flying.</p>
       </div>

@@ -13,6 +13,8 @@ camera_protocol_t management_camera(void);
 const rr_settings_t *management_settings(void);
 const rr_osd_layout_t *management_osd_layout(void);
 bool management_active(void);
+enum { RR_UART_AUTO, RR_UART_STANDARD, RR_UART_REVERSED };
+uint32_t management_uart_direction(void);
 bool management_healthy(void);
 bool management_take_control_reset(void);
 /* Called exclusively by the existing UART owner (bf_bridge task). */

@@ -20,6 +20,8 @@ RESET = 18
 SCAN, NEARBY, CHOOSE, CANCEL_SCAN = range(19, 23)
 DJI_WAKE = 23
 DIAGNOSTICS = 24
+SET_UART_DIRECTION = 25
+UART_DIRECTIONS = ("auto", "standard", "reversed")
 OSD_TOKENS = "{state} {battery} {elapsed} {remaining} {format} {space} {mode} {preset} {tags} {eis}"
 ACTION2_TOKENS = "{voltage} {bat_temp} {current} {total}"
 OSD_TOKEN = re.compile("|".join(map(re.escape, OSD_TOKENS.split() + ACTION2_TOKENS.split())))
@@ -245,6 +247,14 @@ def describe_status(value):
                 result += f"\nLast issue this boot | {observed(issue, 'issue')} {history.get('issue_warning', '')}".rstrip()
     diag = value.get("diagnostics")
     if diag:
+        if supports_direction(value):
+            active = UART_DIRECTIONS[diag["uart_direction"]]
+            saved = UART_DIRECTIONS[diag["saved_uart_direction"]]
+            result += f"\nModule UART | Active setting {active} | Next startup {saved}"
+        if diag.get("wake_result"):
+            result += f"\nDJI wake this boot | {diag['wake_result']} | Broadcasts sent {diag['wake_broadcasts']}"
+        if diag.get("status_recovery"):
+            result += "\nDJI status recovery | " + diag["status_recovery"]
         def observation(key, label):
             seconds = diag.get(key + "_age_s")
             return f"{label} ({seconds} s ago)" if seconds is not None else "no sample"
@@ -658,6 +668,24 @@ def nearby(client):
     return report
 
 
+def supports_direction(info):
+    diag = info.get("diagnostics") or {}
+    return all(type(diag.get(key)) is int and diag[key] in range(len(UART_DIRECTIONS))
+               for key in ("uart_direction", "saved_uart_direction"))
+
+
+def set_uart_direction(client, current, direction):
+    if not supports_direction(current) or direction not in UART_DIRECTIONS:
+        raise ValueError("UART direction unavailable or invalid")
+    mode = UART_DIRECTIONS.index(direction)
+    client.request(SET_UART_DIRECTION, bytes([mode]))
+    saved = client.info()
+    if (not supports_direction(saved) or saved["diagnostics"]["saved_uart_direction"] != mode
+            or saved["diagnostics"]["uart_direction"] != current["diagnostics"]["uart_direction"]):
+        raise ValueError("Could not verify UART direction. Refresh status before restarting.")
+    return saved
+
+
 def set_dji_wake(client, current, peer, enabled):
     if (current.get("camera") != CAMERAS["dji-rsdk"] or current.get("dji_wake") not in (0, 1)
             or not isinstance(enabled, bool) or not isinstance(peer, str)
@@ -786,6 +814,9 @@ def run_device(args, log=print, entered=lambda: None, cancelled=lambda: False):
                 log(json.dumps(value))
             else:
                 raise TimeoutError("Pairing not confirmed; check the camera approval screen and device status")
+        elif args.action == "uart-direction":
+            value = set_uart_direction(client, value, args.direction)
+            log("UART direction saved. Power-cycle to apply. Use module Wi-Fi to restore Auto if passthrough fails.")
         elif args.action == "dji-wake":
             value = set_dji_wake(client, value, args.peer.upper(), args.wake == "on")
         elif args.action == "settings":
@@ -814,7 +845,7 @@ def gui():
     import queue
     import threading
     import tkinter as tk
-    from tkinter import filedialog, messagebox, ttk
+    from tkinter import filedialog, messagebox, simpledialog, ttk
     from serial.tools import list_ports
     root = tk.Tk()
     root.title("RotorREC — camera & firmware")
@@ -916,6 +947,9 @@ def gui():
         for group in (buttons, settings_buttons, reset_buttons):
             for button in group.winfo_children():
                 button.configure(state="disabled" if busy else "normal")
+        direction_button.configure(state="disabled" if busy or not supports_direction(last_info) or
+                                   last_info.get("camera_busy") or last_info.get("storage_error") or
+                                   last_info.get("reset_pending") else "normal")
         wake_button.configure(state="disabled" if busy or last_info.get("camera") != CAMERAS["dji-rsdk"] or
                               last_info.get("dji_wake") not in (0, 1) or not last_info.get("wake_peer") or
                               last_info.get("camera_busy") or last_info.get("profile_save_error") or
@@ -951,6 +985,16 @@ def gui():
                 return
             args = argparse.Namespace(action=action, port=port.get().strip(), uart=int(uart_text) if uart_text else None,
                                       direct=direct.get(), camera=camera.get(), file=file)
+            if action == "uart-direction":
+                choice = simpledialog.askstring("Module UART direction",
+                    "Enter auto, standard or reversed for next startup.\n"
+                    "Check wiring first. Use module Wi-Fi to restore auto if passthrough fails.",
+                    initialvalue=UART_DIRECTIONS[last_info["diagnostics"]["saved_uart_direction"]], parent=root)
+                if choice is None:
+                    return
+                args.direction = choice.strip().lower()
+                if args.direction not in UART_DIRECTIONS:
+                    raise ValueError("Enter auto, standard or reversed")
             if action == "dji-wake":
                 if camera.get() != "dji-rsdk" or not last_info.get("wake_peer"):
                     raise ValueError("Read status and select the saved DJI R SDK camera first")
@@ -1026,6 +1070,8 @@ def gui():
     cancel_button = ttk.Button(buttons, text="Cancel update", command=cancel.set)
     cancel_button.pack(side="left", padx=3)
     settings_buttons = ttk.Frame(frame); settings_buttons.pack(fill="x", pady=6, before=output)
+    direction_button = ttk.Button(settings_buttons, text="UART direction", command=lambda: start("uart-direction"))
+    direction_button.pack(side="left", padx=3)
     for label, action in [("Save settings & restart", "settings"), ("Pause camera link", "pause"),
                           ("Resume camera link", "resume")]:
         ttk.Button(settings_buttons, text=label, command=lambda a=action: start(a)).pack(side="left", padx=3)
@@ -1138,6 +1184,8 @@ def main():
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("gui")
     commands.add_parser("info")
+    direction = commands.add_parser("uart-direction", help="Set module TX/RX routing for next startup")
+    direction.add_argument("direction", choices=UART_DIRECTIONS)
     commands.add_parser("scan", help="List nearby cameras matching the active protocol")
     wake = commands.add_parser("dji-wake", help="Set experimental startup wake for a saved R SDK camera")
     wake.add_argument("wake", choices=("on", "off"))

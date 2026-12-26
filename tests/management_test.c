@@ -12,6 +12,7 @@ static unsigned writes, switches, restarts, aborts, pairs, commits;
 static esp_err_t fail_write, fail_end, fail_switch, fail_commit;
 static esp_err_t fail_set, fail_open, fail_get;
 static uint32_t saved_camera, saved_settings, staged_camera, staged_settings;
+static uint32_t saved_dir, staged_dir;
 static uint64_t saved_v2, staged_v2;
 static uint64_t saved_stop, staged_stop;
 static uint8_t rs_target[7], rs_wake[7], staged_wake[7];
@@ -20,6 +21,9 @@ static bool wifi_active, wifi_requested;
 static uint32_t reset_pending;
 static unsigned wake_cancels;
 void camera_controller_cancel_wake(void) { ++wake_cancels; }
+unsigned dji_wake_broadcast_count(void) { return 2; }
+const char *camera_controller_wake_status(void) { return "Timed out without fresh camera status"; }
+const char *camera_controller_recovery_status(void) { return "Fresh status after subscription retry"; }
 uint32_t rr_reset_pending(void) { return reset_pending; }
 esp_err_t rr_reset_apply(uint8_t user) { (void)user; reset_pending = 0; return ESP_OK; }
 esp_err_t rr_reset_request(uint8_t scope) {
@@ -65,6 +69,7 @@ esp_err_t nvs_open(const char *name, int mode, nvs_handle_t *handle) {
     if (fail_open) return fail_open;
     if (mode == NVS_READWRITE) {
         staged_camera = saved_camera; staged_settings = saved_settings; staged_v2 = saved_v2;
+        staged_dir = saved_dir;
         staged_stop = saved_stop;
         staged_layout = saved_layout;
     }
@@ -73,6 +78,7 @@ esp_err_t nvs_open(const char *name, int mode, nvs_handle_t *handle) {
 esp_err_t nvs_get_u32(nvs_handle_t h, const char *name, uint32_t *value) {
     (void)h;
     if (fail_get) return fail_get;
+    if (!strcmp(name, "uart_dir")) { *value = saved_dir; return saved_dir ? ESP_OK : ESP_ERR_NVS_NOT_FOUND; }
     assert(!strcmp(name, "camera_v1") || !strcmp(name, "settings_v1"));
     *value = !strcmp(name, "camera_v1") ? saved_camera : saved_settings;
     return *value ? ESP_OK : ESP_ERR_NVS_NOT_FOUND;
@@ -81,6 +87,7 @@ esp_err_t nvs_set_u32(nvs_handle_t h, const char *name, uint32_t value) {
     (void)h;
     if (fail_set) return fail_set;
     if (!strcmp(name, "camera_v1")) staged_camera = value;
+    else if (!strcmp(name, "uart_dir")) staged_dir = value;
     else { assert(!strcmp(name, "settings_v1")); staged_settings = value; }
     return ESP_OK;
 }
@@ -92,6 +99,7 @@ esp_err_t nvs_commit(nvs_handle_t h) {
     (void)h; ++commits;
     if (!fail_commit) {
         saved_camera = staged_camera; saved_settings = staged_settings; saved_v2 = staged_v2;
+        saved_dir = staged_dir;
         saved_stop = staged_stop;
         saved_layout = staged_layout;
     }
@@ -741,6 +749,38 @@ static void wake_settings_test(void)
 
 int main(void)
 {
+    reset();
+    assert(RR_SET_UART_DIRECTION == 25 && management_uart_direction() == RR_UART_AUTO);
+    command(RR_SET_UART_DIRECTION); assert(transact() == ESP_ERR_INVALID_SIZE);
+    command(RR_SET_UART_DIRECTION); request.length = 1; request.payload[0] = 3;
+    assert(transact() == ESP_ERR_INVALID_ARG);
+    command(RR_SET_UART_DIRECTION); request.length = 1; request.payload[0] = 2;
+    fail_commit = ESP_FAIL; assert(transact() == ESP_FAIL && !s_saved_uart_direction);
+    fail_commit = 0;
+    camera.command_pending = true;
+    command(RR_SET_UART_DIRECTION); request.length = 1; request.payload[0] = 2;
+    assert(transact() == ESP_ERR_INVALID_STATE);
+    camera.command_pending = false;
+    s_committed = true;
+    command(RR_SET_UART_DIRECTION); request.length = 1; request.payload[0] = 2;
+    assert(transact() == ESP_ERR_INVALID_STATE && !saved_dir);
+    s_committed = false;
+    command(RR_SET_UART_DIRECTION); request.length = 1; request.payload[0] = 2;
+    assert(transact() == ESP_OK && !management_uart_direction());
+    command(RR_DIAGNOSTICS); assert(transact() == ESP_OK);
+    assert(strstr((char *)s_reply.payload+4, "\"uart_direction\":0,\"saved_uart_direction\":2") &&
+           strstr((char *)s_reply.payload+4, "\"wake_broadcasts\":2") &&
+           strstr((char *)s_reply.payload+4, "Fresh status after subscription retry"));
+    reset(); assert(management_uart_direction() == RR_UART_REVERSED);
+    wifi_active = true;
+    command(RR_SET_UART_DIRECTION); request.length = 1; request.payload[0] = 1;
+    assert(transact() == ESP_OK && management_uart_direction() == RR_UART_REVERSED);
+    reset(); assert(management_uart_direction() == RR_UART_STANDARD);
+    wifi_active = true;
+    command(RR_SET_UART_DIRECTION); request.length = 1; request.payload[0] = 0;
+    assert(transact() == ESP_OK && !saved_dir);
+    reset(); assert(!management_uart_direction());
+    saved_dir = UINT32_MAX; reset(); assert(!management_uart_direction()); saved_dir = 0;
     wake_settings_test();
     picker_tests();
     _Static_assert(sizeof(esp_app_desc_t) == 256, "app descriptor layout");

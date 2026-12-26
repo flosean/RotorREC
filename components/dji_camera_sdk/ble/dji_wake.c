@@ -11,6 +11,8 @@
 enum { IDLE, CONFIGURING, CONFIGURED, STARTING, ON_AIR, STOPPING, FAILED, DISABLED };
 static atomic_int radio;
 static atomic_bool stop_pending;
+static atomic_uint broadcasts;
+unsigned dji_wake_broadcast_count(void) { return broadcasts; }
 
 void dji_wake_retry_stop(void)
 {
@@ -74,6 +76,7 @@ bool dji_wake_broadcast(const uint8_t peer[7], bool (*allowed)(void))
         return false;
     }
     bool started = wait_for(STARTING, ON_AIR);
+    if (started) atomic_fetch_add(&broadcasts, 1);
     TickType_t start = xTaskGetTickCount();
     while (started && allowed() && (TickType_t)(xTaskGetTickCount() - start) < pdMS_TO_TICKS(2000))
         vTaskDelay(pdMS_TO_TICKS(20));

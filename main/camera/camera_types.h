@@ -41,6 +41,7 @@ typedef struct {
     bool preset_valid;
     bool hilights_valid;
     bool sleeping;
+    bool power_on; /* R SDK explicitly reported normal power mode. */
     bool pre_recording;
     bool starting; /* Action 2 02/70 transitional 0x41, before actual REC. */
     bool photo_mode;

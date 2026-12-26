@@ -1,6 +1,6 @@
 # Set up and use RotorREC
 
-This guide covers installation, recording, maintenance and recovery for RotorREC v1.4.0. Start on the bench with the **propellers removed**. Keep the camera in view so you can check its recording indicator and play back a test clip. The [verification log](verification-status.md) separates hardware observations from software tests.
+This guide covers installation, recording, maintenance and recovery for RotorREC v1.4.1. Start on the bench with the **propellers removed**. Keep the camera in view so you can check its recording indicator and play back a test clip. The [verification log](verification-status.md) separates hardware observations from software tests.
 
 ## 1. Check your equipment and wiring
 
@@ -25,7 +25,7 @@ The Python option `--direct` means the FC is already forwarding the module's UAR
 
 ## 2. Install the ESP32 firmware
 
-Choose your board's [v1.4.0 release package](build-and-flash.md#release-packages). For a blank board or an upgrade from 1.0, extract the USB ZIP and follow its `INSTALL.md`. If the module already uses the dual-slot layout from 1.1 or later, use the intact update ZIP through the [manager](passthrough.md#update-packages).
+Choose your board's [v1.4.1 release package](build-and-flash.md#release-packages). For a blank board or an upgrade from 1.0, extract the USB ZIP and follow its `INSTALL.md`. If the module already uses the dual-slot layout from 1.1 or later, use the intact update ZIP through the [manager](passthrough.md#update-packages).
 
 To build and flash from source instead, open an initialized ESP-IDF v5.5.5 PowerShell terminal in the project root. Replace `COMxx` with the ESP32 port. For the LCD board, use `-Board c6` in both commands.
 
@@ -36,7 +36,7 @@ To build and flash from source instead, open an initialized ESP-IDF v5.5.5 Power
 
 A blank board or an upgrade from 1.0 requires a full `flash`. It writes the bootloader, partition table, OTA metadata and application. An app `.bin` or update ZIP alone cannot migrate a single-slot installation. A normal flash preserves nonvolatile storage (NVS), including saved pairings. Avoid `erase-flash` during routine updates.
 
-Check that verification succeeds, the log shows `RotorREC 1.4.0` and the expected UART pins, and the board starts without a reboot loop. Look for the C3 status LED or C6 display. A failed camera scan is expected when no camera is available.
+Check that verification succeeds, the log shows `RotorREC 1.4.1` and the expected UART pins, and the board starts without a reboot loop. Look for the C3 status LED or C6 display. A failed camera scan is expected when no camera is available.
 
 If automatic download mode fails, hold BOOT, press and release RESET, then release BOOT. Check the port again in case it changed. Use Ctrl+] to leave the monitor. See [building and flashing](build-and-flash.md).
 

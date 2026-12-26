@@ -8,6 +8,8 @@
 esp_err_t camera_controller_init(void);
 void camera_controller_start(void);
 void camera_controller_cancel_wake(void);
+const char *camera_controller_wake_status(void);
+const char *camera_controller_recovery_status(void);
 void camera_controller_short_press(void);
 /* Nonblocking: ESP_OK means accepted, not camera-confirmed. */
 esp_err_t camera_controller_request_recording(bool recording);

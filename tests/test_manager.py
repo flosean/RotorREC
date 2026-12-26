@@ -95,6 +95,26 @@ class UpdatePort:
 
 
 class Checks(unittest.TestCase):
+    def test_uart_direction_capability_and_readback(self):
+        client = Mock()
+        current = dict(diagnostics=dict(uart_direction=1, saved_uart_direction=1, wait="No sample"))
+        for info, choice in [({}, "auto"), (current, "gpio0"), (dict(diagnostics={}), "standard")]:
+            with self.assertRaises(ValueError):
+                m.set_uart_direction(client, info, choice)
+        client.request.assert_not_called()
+        for mode, choice in enumerate(m.UART_DIRECTIONS):
+            client.info.return_value = dict(diagnostics=dict(current["diagnostics"], saved_uart_direction=mode))
+            self.assertEqual(m.set_uart_direction(client, current, choice), client.info.return_value)
+            client.request.assert_called_with(25, bytes([mode]))
+        client.info.return_value = current
+        with self.assertRaisesRegex(ValueError, "verify"):
+            m.set_uart_direction(client, current, "auto")
+        current["diagnostics"].update(wake_result="Already awake", wake_broadcasts=0,
+                                      status_recovery="Fresh status after reconnect")
+        report = m.describe_status(dict(current, camera=1))
+        for text in ("Next startup standard", "Already awake", "Broadcasts sent 0", "Fresh status after reconnect"):
+            self.assertIn(text, report)
+
     def test_settings_help_and_range_errors_are_readable(self):
         args = ["rotorrec_manager.py", "--port", "FAKE", "settings"]
         with patch("sys.argv", args + ["--help"]), patch("sys.stdout", new_callable=io.StringIO) as output:

@@ -1,6 +1,21 @@
 # RotorREC verification status
 
-Updated 2026-12-26. [RotorREC 1.4.0](https://github.com/flosean/RotorREC/releases/tag/v1.4.0) is a software-tested release. Hardware verification is incomplete.
+Updated 2026-12-26. [RotorREC 1.4.1](https://github.com/flosean/RotorREC/releases/tag/v1.4.1) is a software-tested release. Hardware verification is incomplete.
+
+## 2026-12-26 Release 1.4.1
+
+- Clean ESP-IDF v5.5.5 builds produced a 1,635,792-byte C3-Zero application and a 2,105,360-byte C6-LCD-1.47 application. Both identify as 1.4.1. The board configurations, partition tables and flash arguments match 1.4.0. The Mini R1 and R4 builds remain local tests.
+- Python and JavaScript readers agreed on both update manifests. Both USB installers contain the same application bytes as the corresponding update ZIP. The six archives passed SHA-256 checks. Verification also covered bootloaders, OTA data, flash offsets, embedded web files and notices.
+- All 21 native programs and 46 Python tests passed again. All 78 Node tests passed using the 1.4.1 release files with a local build of the hosted installer. The offline configurator matched the browser-tested pages.
+- No release image was flashed or flown. The hardware checks below remain open.
+
+## 1.4.1 local development builds
+
+- The [UART simulation](../tests/uart_direction_test.c) covers three board pin pairs in both directions, both-high ties, conflicts, missing power, stuck-low lines and failed pulls. [Management tests](../tests/management_test.c) cover unsupported values, blocked writes, commit failure, separate active and saved settings, simulated restarts and restoration of Auto via Wi-Fi.
+- The [DJI controller](../tests/camera_controller_test.c) and [R SDK adapter](../tests/dji_rs_sdk_test.c) tests cover a connected but silent camera, unsuccessful subscription writes, delayed reports, disconnect failure and reconnect cooldown. Fresh status can end recovery during setup. No shutter is used to test the connection. Wake cases include already awake, advertising failure, continued sleep, missing status and an earlier timeout preserved after recovery.
+- All 21 native programs, 46 Python tests, one Tk test and 78 Node tests passed. Installer tests used existing 1.4.0 release assets. Chrome and Edge each passed 109 simulated USB checks on the source and offline pages, 93 Wi-Fi checks on the source page and 28 setup checks per Betaflight API (1.47, 1.48, 1.49) on both page types. Additional local simulations passed 47 GoPro, 46 DJI GATT and 28 DJI scan cases.
+- ESP-IDF v5.5.5 built C3-Zero (1,635,792 bytes), C6-LCD-1.47 (2,105,360 bytes), Mini R1 (1,635,808 bytes) and Mini R4 (1,632,000 bytes). The Python and JavaScript update readers verified the four local 1.4.1 test packages against the compiled images. Embedded configuration pages and scripts matched the source files.
+- No hardware was flashed. Bench checks still needed include fixed direction with actual FC pull-ups, cold boot and Wi-Fi recovery, DJI radio timing and camera status loss during recording. Check the camera display and saved clips on each model.
 
 ## 2026-12-26 Release 1.4.0
 

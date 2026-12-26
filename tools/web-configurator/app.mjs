@@ -113,6 +113,7 @@ function showField(id, visible) {
   $(id).closest('label').hidden = !visible;
   $(id).disabled = !visible;
 }
+const directions = ['Auto', 'Standard', 'Reversed'];
 function renderControls() {
   const unavailable = busy || !client;
   const readOnly = !current || (busy && busy !== 'poll') || !!current?.storage_error || !!current?.reset_pending;
@@ -132,6 +133,12 @@ function renderControls() {
   $('nano-update').hidden = !current || !$('nano-option').disabled;
   $('nano-hint').hidden = !current || selected !== NANO;
   const locked = !!busy || !!current?.camera_busy;
+  const diag = current?.diagnostics;
+  const hasDirection = [diag?.uart_direction, diag?.saved_uart_direction].every(n => [0, 1, 2].includes(n));
+  $('uart-options').hidden = !hasDirection;
+  $('uart-direction').disabled = readOnly || !hasDirection || !!current?.camera_busy;
+  $('save-uart').disabled = readOnly || locked || !hasDirection ||
+    Number($('uart-direction').value) === diag?.saved_uart_direction;
   const wake = current?.camera === 1 && selected === 1 && [0, 1].includes(current.dji_wake);
   $('dji-wake').hidden = !wake;
   if (wake) {
@@ -207,6 +214,13 @@ function showInfo(value, populate) {
   const nano = value.camera === NANO, action2 = value.camera === ACTION2;
   const telemetry = value.telemetry;
   const d = value.diagnostics;
+  if (populate === 'all' || populate === 'uart' || $('uart-options').hidden)
+    $('uart-direction').value = String(d?.saved_uart_direction ?? 0);
+  $('uart-state').textContent = d ? (value.wifi_active ? 'UART inactive in Wi-Fi setup' :
+    'Active setting · ' + directions[d.uart_direction]) + ' · Next startup · ' + directions[d.saved_uart_direction] : '';
+  $('wake-result').hidden = !d?.wake_result;
+  $('wake-result').textContent = d?.wake_result ?
+    'This startup · ' + d.wake_result + ' · Broadcasts sent · ' + d.wake_broadcasts : '';
   $('flight-observation').hidden = !d?.wait;
   $('flight-observation').textContent = !d?.wait ? '' : Number.isInteger(d.sample_age_s) ?
     'Before setup · ' + d.sample_age_s + ' s ago · ' + d.wait + '. See Tools for control history.' : d.wait;
@@ -370,6 +384,15 @@ $('save-camera').addEventListener('click', () => run(async () => {
   const camera = Number($('camera').value); await client.request(CMD.CAMERA, Uint8Array.of(camera));
   showInfo(await client.reboot({ camera }), 'camera'); result('Camera selection saved and verified after restart.', 'success');
 }));
+$('uart-direction').addEventListener('change', renderControls);
+$('save-uart').addEventListener('click', () => {
+  const direction = Number($('uart-direction').value);
+  if (direction && !confirm('Use ' + directions[direction] + ' UART direction at next startup? Check the wiring first. An incorrect choice can stop USB passthrough. Use module Wi-Fi to restore Auto.')) return;
+  run(async () => {
+    showInfo(await client.setUartDirection(current, direction), 'uart');
+    result('UART direction saved and verified. Power-cycle the module to apply it, then check the Betaflight connection.', 'success');
+  });
+});
 $('set-dji-wake').addEventListener('click', () => run(async () => {
   const enabled = !current.dji_wake;
   showInfo(await client.setDjiWake(current, enabled));

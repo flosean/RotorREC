@@ -20,6 +20,8 @@ const image = new Uint8Array(1536), imageView = new DataView(image.buffer), utf8
 image[0] = 0xe9; imageView.setUint16(12, 5, true); imageView.setUint32(32, 0xabcd5432, true);
 image.set(utf8.encode('1.2.0-ui-test'), 48); image.set(utf8.encode('rotorrec_esp32c3'), 80); image.fill(0x35, 176, 208);
 const metadata = await imageMetadata(image);
+const directionDiag = {uart_direction: 0, saved_uart_direction: 0, wake_broadcasts: 2,
+  wake_result: 'Timed out without fresh camera status', status_recovery: 'Fresh status after reconnect'};
 // ZIP_STORED fixture, independently assembled to exercise the app's file-input path.
 function zipFile(entries) {
   const local = [], central = []; let offset = 0, directoryLength = 0;
@@ -77,6 +79,10 @@ const port = {
       deviceSequence = packet.sequence;
       const data = new DataView(packet.payload.buffer, packet.payload.byteOffset, packet.payload.byteLength);
       if (packet.command === CMD.CAMERA) selectedCamera = packet.payload[0];
+      if (packet.command === CMD.UART_DIRECTION) {
+        if (packet.payload.length !== 1 || packet.payload[0] > 2) throw Error('Invalid UART setting');
+        directionDiag.saved_uart_direction = packet.payload[0];
+      }
       if (packet.command === CMD.DJI_WAKE) {
         if (state.camera !== 1 || packet.payload.length !== 8 ||
             packet.payload.slice(1).join(',') !== '24,35,23,10,1,254,1') throw Error('Wrong wake target');
@@ -110,8 +116,9 @@ const port = {
           cameras: pickerState === 'ready' ? nearby : []})) :
         packet.command === CMD.OSD_LAYOUT ? layouts :
         packet.command === CMD.DIAGNOSTICS ? utf8.encode(JSON.stringify(wifiTest ?
-          {wait: 'Wi-Fi setup. No flight data this boot', sample_age_s: null} :
-          {wait: 'Hold the USER switch low for 200 ms', sample_age_s: 23, stop: 'Stop failed', stop_age_s: 29,
+          {uart_direction: 0, saved_uart_direction: directionDiag.saved_uart_direction,
+           wait: 'Wi-Fi setup. No flight data this boot', sample_age_s: null} :
+          {...directionDiag, wait: 'Hold the USER switch low for 200 ms', sample_age_s: 23, stop: 'Stop failed', stop_age_s: 29,
            blocked: '!SD FULL', blocked_age_s: 18, rec_age_s: 32, retry_age_s: 16})) :
         packet.command === CMD.TELEMETRY ? utf8.encode(JSON.stringify({record_time: 70, record_time_estimated: 1,
           remain_time: null, remain_capacity: 0, parameters: '4K 60', warnings: state.camera === 4 ? 2048 : 3,
@@ -148,7 +155,8 @@ try {
     await until(() => !doc.getElementById(id).hidden);
   }
   let confirmPair = false;
-  win.confirm = message => confirmPair && message.includes('GoPro');
+  let confirmDirection = false;
+  win.confirm = message => message.includes('UART direction') ? confirmDirection : confirmPair && message.includes('GoPro');
   if (wifiTest) {
     frame.style.width = '390px';
     delete win.DecompressionStream; // Settings and stored ZIPs do not need deflate support.
@@ -195,6 +203,7 @@ try {
   check(!$('disconnect').disabled && $('camera').value === '2', 'connect reads actual camera and status');
   check($('control-snapshot').textContent.includes('Unavailable'), 'older firmware does not invent a control history');
   check($('flight-observation').hidden && !requests.includes(CMD.DIAGNOSTICS), 'legacy firmware skips optional diagnostics');
+  check($('uart-options').hidden && $('save-uart').disabled, 'legacy firmware hides UART direction');
   state.diag_v = 1;
   state.user_mode_id = 40;
   extraTelemetry = {history: {input: 'waiting_low', fc_age_s: 23, user: 1, armed: 0, pending: 'stop',
@@ -211,6 +220,23 @@ try {
     ['Stop failed · 29 s ago', '!SD FULL · 18 s ago', 'Camera reported recording · 32 s ago',
      'Recording still requested after 20 s · 16 s ago']).every(t => $('control-snapshot').textContent.includes(t)),
     'independent stop, blocked start, confirmed REC and retry');
+  check(!$('uart-options').hidden && $('save-uart').disabled, 'unchanged UART setting is read-only');
+  $('uart-options').open = true;
+  $('uart-direction').value = '2'; $('uart-direction').dispatchEvent(new win.Event('change'));
+  await click('refresh');
+  check($('uart-direction').value === '2' && !$('save-uart').disabled, 'draft direction survives refresh');
+  $('save-uart').click();
+  check(!requests.includes(CMD.UART_DIRECTION), 'cancelled manual direction does not write');
+  confirmDirection = true;
+  await click('save-uart');
+  check(directionDiag.saved_uart_direction === 2 && $('uart-state').textContent.includes('Reversed') &&
+    !requests.includes(CMD.REBOOT), 'manual direction verified separately without interrupting the connection');
+  $('uart-direction').value = '0'; $('uart-direction').dispatchEvent(new win.Event('change'));
+  await click('save-uart');
+  check(directionDiag.saved_uart_direction === 0 && $('save-uart').disabled, 'restore Auto and read back');
+  if (!wifiTest) check(['Broadcasts sent · 2', directionDiag.wake_result, directionDiag.status_recovery]
+    .every(t => $('control-snapshot').textContent.includes(t)), 'wake result and later recovery remain separate');
+  $('uart-options').open = false;
   delete state.diag_v;
   check(/TX GPIO1.*RX GPIO0.*Swapped.*Betaflight identified/.test($('control-snapshot').textContent),
     'UART diagnostics identify swapped module GPIOs and prior Betaflight handshake');

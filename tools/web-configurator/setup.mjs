@@ -56,6 +56,8 @@ export function controlHistory(info) {
   const d = info.diagnostics;
   const n = d?.nano_0280;
   return [
+    ...(d?.wake_result ? [['DJI wake this boot', d.wake_result + ' · Broadcasts sent · ' + d.wake_broadcasts]] : []),
+    ...(d?.status_recovery ? [['DJI status recovery', d.status_recovery]] : []),
     ...(d ? [
       ['Before setup', Number.isInteger(d.sample_age_s) ? age(d.wait, d.sample_age_s) : d.wait],
       ['Last stop request', age(d.stop, d.stop_age_s)],
