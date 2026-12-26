@@ -1,4 +1,4 @@
-"""RotorREC serial management. Only pyserial is required; GUI uses stdlib tkinter."""
+"""QuadREC serial management. Only pyserial is required; GUI uses stdlib tkinter."""
 import argparse
 import hashlib
 import json
@@ -173,7 +173,7 @@ def describe_status(value):
     phase_label = PHASES[phase] if 0 <= phase < len(PHASES) else "Unknown state"
     if nano and phase == 4:
         phase_label = "Connecting Osmo Nano"
-    result = (f"RotorREC {value.get('version', '?')} | {camera}\n"
+    result = (f"QuadREC {value.get('version', '?')} | {camera}\n"
               f"{phase_label} | {recording} | Battery: {battery}")
     if phase in (3, 5) and value.get("camera") != CAMERAS["gopro"]:
         result += f"\nPairing code: {value.get('pairing_code', 0):04d} — check the camera screen."
@@ -591,7 +591,7 @@ def msp_port(text, uart):
             ports.append((int(target[4:]), target, settings.get(baud_key), baud_key))
     matches = [p for p in ports if uart is None or p[0] == uart]
     if len(matches) != 1:
-        raise ValueError(f"Select the UART wired to RotorREC with --uart. MSP candidates: {[p[0] for p in ports]}")
+        raise ValueError(f"Select the UART wired to QuadREC with --uart. MSP candidates: {[p[0] for p in ports]}")
     return matches[0]
 
 
@@ -786,13 +786,13 @@ def run_device(args, log=print, entered=lambda: None, cancelled=lambda: False):
         if args.action == "camera":
             choice = CAMERAS[args.camera]
             if choice == CAMERAS["nano"] and value.get("nano_capable") != 1:
-                raise ValueError("Update RotorREC firmware to select DJI Osmo Nano")
+                raise ValueError("Update QuadREC firmware to select DJI Osmo Nano")
             client.request(SET_CAMERA, bytes([choice]))
             value = client.reboot(camera=choice)
         elif args.action in ("scan", "pair") and (value.get("telemetry", {}).get("picker_version") == 1
                                                 or args.action == "scan" or getattr(args, "address", None) is not None):
             if value.get("telemetry", {}).get("picker_version") != 1:
-                raise ValueError("Update RotorREC firmware to select a specific camera")
+                raise ValueError("Update QuadREC firmware to select a specific camera")
             if hasattr(args, "camera") and value.get("camera") != CAMERAS[args.camera]:
                 raise ValueError("Save the selected camera and restart before pairing")
             value = select_camera(client, args, log) or value
@@ -848,7 +848,7 @@ def gui():
     from tkinter import filedialog, messagebox, simpledialog, ttk
     from serial.tools import list_ports
     root = tk.Tk()
-    root.title("RotorREC — camera & firmware")
+    root.title("QuadREC — camera & firmware")
     root.geometry("960x760")
     frame = ttk.Frame(root, padding=12)
     frame.pack(fill="both", expand=True)
@@ -980,7 +980,7 @@ def gui():
                 raise ValueError("Choose the flight-controller port")
             if action in ("settings", "pause", "resume") and "settings_raw" not in last_info:
                 raise ValueError("Read status on this connection before changing settings")
-            file = filedialog.askopenfilename(filetypes=[("RotorREC update", "*.zip")]) if action == "update" else None
+            file = filedialog.askopenfilename(filetypes=[("QuadREC update", "*.zip")]) if action == "update" else None
             if action == "update" and not file:
                 return
             args = argparse.Namespace(action=action, port=port.get().strip(), uart=int(uart_text) if uart_text else None,
@@ -1105,7 +1105,7 @@ def gui():
         if not last_info:
             show("Read status before exporting diagnostics.")
             return
-        filename = filedialog.asksaveasfilename(defaultextension=".json", initialfile="rotorrec-diagnostics.json")
+        filename = filedialog.asksaveasfilename(defaultextension=".json", initialfile="quadrec-diagnostics.json")
         if filename:
             report = {"device": last_info, "log": output.get("1.0", "end"), "hardware_verified": False}
             try:

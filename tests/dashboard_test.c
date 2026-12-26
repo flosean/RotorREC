@@ -77,7 +77,7 @@ int main(void)
     state.phase = CAMERA_PHASE_ACTION2_SESSION; state.protocol = CAMERA_PROTOCOL_DJI_ACTION2;
     dashboard_refresh(&state, false);
     assert(strstr(s_help_label->text, "RETRY PAIRING"));
-    dashboard_wifi("RotorREC", "test-pass");
+    dashboard_wifi("QuadREC", "test-pass");
     assert(!strcmp(s_help_label->text, "HOLD BOOT TO EXIT"));
     assert(!strcmp(s_detail_label->text, "http://192.168.4.1"));
     puts("LCD text: unknown/photo, pending, busy, confirmed recording, stale and paused states passed.");

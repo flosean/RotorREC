@@ -346,7 +346,7 @@ class Checks(unittest.TestCase):
              patch.object(m, "Client") as factory:
             client = factory.return_value
             client.info.return_value = dict(camera=2)
-            with self.assertRaisesRegex(ValueError, "Update RotorREC"):
+            with self.assertRaisesRegex(ValueError, "Update QuadREC"):
                 m.run_device(args, log=lambda _: None)
             self.assertEqual(client.request.call_args.args, (m.EXIT,))
             self.assertEqual(client.request.call_count, 1)
@@ -437,7 +437,7 @@ class Checks(unittest.TestCase):
         client.info.return_value = dict(camera=3, phase=7)
         args = types.SimpleNamespace(action="pair", port="FAKE", direct=True, confirm=True, address="AA:BB:CC:DD:EE:FF/1")
         with patch.dict("sys.modules", serial=types.SimpleNamespace(Serial=lambda **kw: port)), \
-             patch.object(m, "Client", return_value=client), self.assertRaisesRegex(ValueError, "Update RotorREC"):
+             patch.object(m, "Client", return_value=client), self.assertRaisesRegex(ValueError, "Update QuadREC"):
             m.run_device(args, log=lambda _: None)
         client.request.assert_called_once_with(m.EXIT, timeout=.3, retries=1)
         port.close.assert_called_once()
@@ -641,6 +641,7 @@ class Checks(unittest.TestCase):
             binary, output = Path(folder) / "app.bin", Path(folder) / "update.zip"
             binary.write_bytes(data)
             metadata = m.make_package(binary, output)
+            self.assertEqual(metadata["product"], "RotorREC")
             self.assertEqual(m.load_package(output), (metadata, data))
             metadata["board"] = "rotorrec_esp32c6"
             with zipfile.ZipFile(output, "w") as package:

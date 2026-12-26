@@ -46,6 +46,7 @@ typedef struct {
     uint8_t all_status[2], basic_status[20], format[6], keepalive[6];
 } gopro_requests_t;
 extern const gopro_requests_t gopro_legacy, gopro_extended;
+extern const uint8_t gopro_pairing_finish[14];
 bool gopro_reply_matches(uint8_t expected, const uint8_t *data, size_t length);
 bool gopro_keepalive_ok(const uint8_t *data, size_t length);
 

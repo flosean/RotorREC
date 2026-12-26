@@ -6,7 +6,7 @@ The requirements below describe the October 2026 baseline. For current behavior 
 
 Passthrough settings and update requirements are specified in [passthrough setup](passthrough.md). Runtime selection supersedes any build-time camera choice below. All new hardware behavior remains pending validation.
 
-## RotorREC requirements
+## QuadREC requirements
 
 Updated: 2026-10-22 (1.2 user-flow software audit; hardware acceptance pending).
 
@@ -74,7 +74,7 @@ Use only the official public Open GoPro BLE specification. The runtime-selected 
 UART and OSD functionality have been tested on hardware and confirmed working by the project owner. The following requirements remain the basis for implementation and regression checks.
 
 - Target Betaflight 2025.12 or newer with MSP API 1.47 or newer.
-- Use 3.3 V UART1, 115200 baud, 8N1. Standard wiring uses GPIO18 TX/GPIO19 RX for C6 and GP0 TX/GP1 RX for C3. Cross TX/RX with an unused FC MSP UART and share ground. The update identity fixes the pin pair and baud rate. RotorREC 1.5.0 can [swap signal roles at boot](betaflight-setup.md#automatic-uart-direction).
+- Use 3.3 V UART1, 115200 baud, 8N1. Standard wiring uses GPIO18 TX/GPIO19 RX for C6 and GP0 TX/GP1 RX for C3. Cross TX/RX with an unused FC MSP UART and share ground. The update identity fixes the pin pair and baud rate. QuadREC 1.5.1 can [swap signal roles at boot](betaflight-setup.md#automatic-uart-direction).
 - Check `MSP_API_VERSION` before enabling automatic control.
 - Read `MSP_FC_VARIANT`, `MSP_BOXIDS`, and `MSP_STATUS`. AUX assignment and ranges remain in BF Modes, without a fixed raw RC channel.
 - Write native MSPv2 `MSP2_SET_TEXT (0x3007)`, types 7-10 for Custom Messages 1-4, at most 16 bytes per line.

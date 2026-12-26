@@ -1,6 +1,6 @@
-# RotorREC Configurator
+# QuadREC Configurator
 
-Pair a camera, set up recording controls and update RotorREC from a browser. The configurator runs in your browser. The online version fetches stable firmware from GitHub Pages. The offline package needs no internet connection.
+Pair a camera, set up recording controls and update QuadREC from a browser. The configurator runs in your browser. The online version fetches stable firmware from GitHub Pages. The offline package needs no internet connection.
 
 Start on **Device**. Once connected, choose your camera in **Settings**. Use **Recording** for the trigger, **OSD** to preview and edit the line count and text, and **Tools** for Wi-Fi, updates, diagnostics and resets. Switching pages keeps your drafts. Save changes on each page before disconnecting.
 
@@ -10,13 +10,13 @@ Start on **Device**. Once connected, choose your camera in **Settings**. Use **R
 | [Module Wi-Fi](#use-wi-fi-on-a-phone) on a phone or computer | Edit settings and OSD templates, update firmware or reset the module while Bluetooth and flight controller communication are suspended |
 | [Betaflight AUX and OSD setup](#find-the-recording-switch) over USB | Identify the radio switch, check USER activation and [position Custom Messages 1–4](#position-the-betaflight-osd) |
 
-For a blank ESP32, version 1.0 or recovery, use the [online installer via ESP32 USB](https://flosean.github.io/RotorREC/install.html) or the [manual USB procedure](../../docs/build-and-flash.md). The installer checks chip and capacity. You must confirm the exact Waveshare model. Normal FC updates write only the RotorREC application. Neither tool flashes Betaflight.
+For a blank ESP32, version 1.0 or recovery, use the [online installer via ESP32 USB](https://flosean.github.io/QuadREC/install.html) or the [manual USB procedure](../../docs/build-and-flash.md). The installer checks chip and capacity. You must confirm the exact Waveshare model. Normal FC updates write only the QuadREC application. Neither tool flashes Betaflight.
 
 ## Connect over USB
 
-Remove the propellers, keep the flight controller (FC) disarmed and wait for the camera to finish saving. In Betaflight Configurator, enable MSP at 115200 on the UART wired to RotorREC. Close Betaflight Configurator and any serial monitor. Check that RotorREC has power. Some FCs leave peripherals unpowered when connected by USB.
+Remove the propellers, keep the flight controller (FC) disarmed and wait for the camera to finish saving. In Betaflight Configurator, enable MSP at 115200 on the UART wired to QuadREC. Close Betaflight Configurator and any serial monitor. Check that QuadREC has power. Some FCs leave peripherals unpowered when connected by USB.
 
-Open the [online configurator](https://flosean.github.io/RotorREC/) in Chrome or Edge. For offline use, extract the [desktop ZIP](https://github.com/flosean/RotorREC/releases/download/v1.5.0/RotorREC-1.5.0-configurator.zip) and open its **index.html** in Chrome or Edge. Keep **bf-setup.html** beside it. You can build the ZIP and the two standalone pages with `python tools/build_configurator.py` from this checkout. The output is in `build-configurator/`. Never use this ZIP as a firmware update.
+Open the [online configurator](https://flosean.github.io/QuadREC/) in Chrome or Edge. For offline use, extract the [desktop ZIP](https://github.com/flosean/QuadREC/releases/download/v1.5.1/QuadREC-1.5.1-configurator.zip) and open its **index.html** in Chrome or Edge. Keep **bf-setup.html** beside it. You can build the ZIP and the two standalone pages with `python tools/build_configurator.py` from this checkout. The output is in `build-configurator/`. Never use this ZIP as a firmware update.
 
 For the unbundled source files, start a local server with Python 3 from the repository root.
 
@@ -25,7 +25,7 @@ python -m http.server 8000 --bind 127.0.0.1 --directory tools/web-configurator
 ```
 
 1. Use the online configurator, the offline package or [the local server](http://127.0.0.1:8000/) in desktop Chrome or Edge. The source page in `tools/web-configurator/` needs the server to load its modules.
-2. Enter the wired UART number in **RotorREC UART**, such as `2` for UART2. Leave it blank only when exactly one eligible hardware UART has MSP enabled.
+2. Enter the wired UART number in **QuadREC UART**, such as `2` for UART2. Leave it blank only when exactly one eligible hardware UART has MSP enabled.
 3. Click **Select port and connect** and choose the **flight controller USB port**. The configurator identifies Betaflight, reads its UART assignments, starts serial passthrough and reads the module.
 4. In **Device → Settings → Camera model or protocol**, choose the adapter. If it changed, click **Save camera and restart** and wait for verification. Allow a saved camera to reconnect first. To replace it on supported firmware, put the replacement in pairing mode and click **Find cameras** over USB. Select the matching Bluetooth address, click **Pair selected camera** and check the camera screen for approval. The list expires one minute after scanning starts. The configurator waits up to 140 seconds after selection. See [what happens on cancellation or failure](../../docs/passthrough.md#choose-a-specific-camera).
 
@@ -64,8 +64,8 @@ To let your phone control the camera, enable **Recording → Camera link → Lin
 
 ### Camera-specific controls
 
-- **DJI R SDK** has experimental startup wake on supporting firmware. It defaults to off. Pair the awake camera first. On **Device**, check the saved address and choose **Enable auto wake**. The setting takes effect on the next normal startup and clears when you replace the camera. RotorREC tries for up to 30 seconds. DJI requires a recent successful connection and no more than 30 minutes of sleep. If the camera stays asleep, wake it manually. Check recording on the camera before flying. Action 2 and Nano still require manual wake.
-- **[DJI Action 2](../../docs/action2.md)** requires video mode to record. Automatic switching to video is off by default. If enabled, RotorREC acts only on a start request when the camera reports idle photo mode. It waits for video standby before requesting recording. A `~` timer starts after a confirmed transition into recording. If the camera was already recording when it connected, the start time is unknown. The estimate clears after 5 seconds without valid status.
+- **DJI R SDK** has experimental startup wake on supporting firmware. It defaults to off. Pair the awake camera first. On **Device**, check the saved address and choose **Enable auto wake**. The setting takes effect on the next normal startup and clears when you replace the camera. QuadREC tries for up to 30 seconds. DJI requires a recent successful connection and no more than 30 minutes of sleep. If the camera stays asleep, wake it manually. Check recording on the camera before flying. Action 2 and Nano still require manual wake.
+- **[DJI Action 2](../../docs/action2.md)** requires video mode to record. Automatic switching to video is off by default. If enabled, QuadREC acts only on a start request when the camera reports idle photo mode. It waits for video standby before requesting recording. A `~` timer starts after a confirmed transition into recording. If the camera was already recording when it connected, the start time is unknown. The estimate clears after 5 seconds without valid status.
 - **[DJI Osmo Nano](../../docs/osmo-nano.md)** is experimental. Save the Nano selection and verify it after restart. A disabled option means the module needs newer firmware. Wake the camera manually. First pairing may require the Vision Dock and a four-digit code. Storage refers to the camera's internal memory.
 - **[GoPro](../../docs/gopro.md#hilight)** can use a separate momentary USER button for HiLight tags. You can disable automatic wake. That option applies to GoPro only. Cameras that lack optional telemetry queries still provide basic status where supported.
 
@@ -89,7 +89,7 @@ The Action 2 temperature reading comes from the battery sensor. It cannot tell y
 
 ## Module UART direction
 
-On 1.5.0, leave **Device → Module → Wiring guide** on **Auto** unless both lines stay high and detection fails. Save your Wi-Fi details first. Check the [board pin table](../../docs/betaflight-setup.md#automatic-uart-direction) before choosing **Standard** or **Reversed**. Select **Save direction**, check the next startup setting, exit setup and power-cycle. If passthrough stops working, enter Wi-Fi with BOOT and restore Auto. This selection only affects the two module signal pins.
+On 1.5.1, leave **Device → Module → Wiring guide** on **Auto** unless both lines stay high and detection fails. Save your Wi-Fi details first. Check the [board pin table](../../docs/betaflight-setup.md#automatic-uart-direction) before choosing **Standard** or **Reversed**. Select **Save direction**, check the next startup setting, exit setup and power-cycle. If passthrough stops working, enter Wi-Fi with BOOT and restore Auto. This selection only affects the two module signal pins.
 
 For DJI R SDK, read **Tools → Control history** over USB to see startup broadcast count, wake result and status recovery separately. Entering Wi-Fi starts a new boot with the camera link off.
 
@@ -97,7 +97,7 @@ For DJI R SDK, read **Tools → Control history** over USB to see startup broadc
 
 1. While connected over USB, select **Show Wi-Fi details** and save the network name and random password. In Wi-Fi mode, the C6 also shows these on its LCD and the C3 prints them to the ESP USB console.
 2. With the FC disarmed and recording stopped, click **Restart in Wi-Fi mode**. Alternatively, after normal startup, hold BOOT for **at least 8 seconds** and release. Holding BOOT during power-up can enter the ESP downloader. A hold of 1.2 to under 8 seconds during normal operation requests pairing or resumes a paused link.
-3. Join `RotorREC-XXXXXX`. Stay connected if your phone reports no internet access. Only one client can connect at a time. Open [the module page](http://192.168.4.1/) and select **Connect over Wi-Fi**.
+3. Join the network shown by the module. Its name starts with `QuadREC-` on 1.5.1 and `RotorREC-` on earlier versions. The suffix and password stay the same after a normal update. Stay connected if your phone reports no internet access. Only one client can connect at a time. Open [the module page](http://192.168.4.1/) and select **Connect over Wi-Fi**.
 4. Save settings, edit the layout or install an update. The module returns to Wi-Fi after a settings or update restart so the page can verify the result. Exit Wi-Fi before pairing a camera.
 5. Select **Exit Wi-Fi** or hold BOOT for at least 1.2 seconds and release. If you entered through FC passthrough, fully power-cycle the FC as well.
 
@@ -105,9 +105,9 @@ For DJI R SDK, read **Tools → Control history** over USB to see startup broadc
 
 ## Update the module
 
-On the [hosted page](https://flosean.github.io/RotorREC/), connect through the flight controller. The configurator reads the module identity and checks the latest stable firmware. Select **Update available** or open **Tools → Update RotorREC firmware**. Check the model and versions, save any unsaved edits, then choose **Update to v…** and confirm. Wait for the module to restart and the page to verify the new version and build fingerprint. Power-cycle the FC when done.
+On the [hosted page](https://flosean.github.io/QuadREC/), connect through the flight controller. The configurator reads the module identity and checks the latest stable firmware. Select **Update available** or open **Tools → Update QuadREC firmware**. Check the model and versions, save any unsaved edits, then choose **Update to v…** and confirm. Wait for the module to restart and the page to verify the new version and build fingerprint. Power-cycle the FC when done.
 
-If the hosted page still shows an earlier version after a release, check [the latest GitHub release](https://github.com/flosean/RotorREC/releases/latest). For an existing dual-slot installation, download the matching board's **update ZIP**, verify it against `SHA256SUMS.txt` and use the local update steps below. For a blank board or a migration from 1.0, follow the [USB installation guide](../../docs/build-and-flash.md#release-packages).
+If the hosted page still shows an earlier version after a release, check [the latest GitHub release](https://github.com/flosean/QuadREC/releases/latest). For an existing dual-slot installation, download the matching board's **update ZIP**, verify it against `SHA256SUMS.txt` and use the local update steps below. For a blank board or a migration from 1.0, follow the [USB installation guide](../../docs/build-and-flash.md#release-packages).
 
 The offline configurator and module hotspot also accept a local update ZIP. You can [build one for your board](../../docs/passthrough.md#update-packages) with `rotorrec_manager.py pack`. Use a trusted package. The integrity checks cannot identify its publisher.
 
@@ -130,14 +130,14 @@ Over USB, the page checks for `reset_pending=0` and storage errors after restart
 
 ## Find the recording switch
 
-Use the current desktop configurator in Chrome or Edge. This feature works over the flight controller USB port even if the board lacks Custom Message support. It requires no RotorREC firmware update. The original v1.3.0 ZIP predates this feature.
+Use the current desktop configurator in Chrome or Edge. This feature works over the flight controller USB port even if the board lacks Custom Message support. It requires no QuadREC firmware update. The original v1.3.0 ZIP predates this feature.
 
 1. Remove the propellers and keep the arm switch off. Close any serial session and power-cycle the FC to exit passthrough. Turn on the radio and make sure the receiver has power and a valid link. A mapped switch can still operate connected equipment.
 2. Open **Betaflight AUX and OSD setup**. With the recording switch off, choose **Connect and detect AUX** and select the FC USB port. If already connected, choose **Detect AUX channel**.
 3. Wait for the prompt, move only the intended switch to the recording position and hold it until asked to return to OFF. Use just two positions of a three-position switch. The detector samples for up to 20 seconds. It expects three steady readings per position and at least 250 µs of travel.
-4. **Verified** means a single USER range matches and the FC reported inactive, active and inactive again. Select that USER in RotorREC. **Suggested** gives a candidate USER and range. Check PINIO and HiLight usage, disconnect here, assign the range in Betaflight Modes, save and repeat detection. **Review required** means you should inspect the existing assignments or try another switch.
+4. **Verified** means a single USER range matches and the FC reported inactive, active and inactive again. Select that USER in QuadREC. **Suggested** gives a candidate USER and range. Check PINIO and HiLight usage, disconnect here, assign the range in Betaflight Modes, save and repeat detection. **Review required** means you should inspect the existing assignments or try another switch.
 
-The detector reads AUX1–14, mode ranges, linked modes and live mode flags. It ignores the four sticks and stops on multiple moving channels, RX loss, failsafe or arming. It cannot check transmitter mixes, PINIO wiring or RotorREC HiLight settings directly. It sends no control, assignment or save commands. Use **Cancel detection** to stop early.
+The detector reads AUX1–14, mode ranges, linked modes and live mode flags. It ignores the four sticks and stops on multiple moving channels, RX loss, failsafe or arming. It cannot check transmitter mixes, PINIO wiring or QuadREC HiLight settings directly. It sends no control, assignment or save commands. Use **Cancel detection** to stop early.
 
 ## Position the Betaflight OSD
 

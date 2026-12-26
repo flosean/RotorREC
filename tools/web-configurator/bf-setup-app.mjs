@@ -107,11 +107,11 @@ function showAux(r) {
   $('aux-uses').textContent = r.labels.length ? 'Assigned in Modes · ' + r.labels.join(' · ') : 'No direct mode ranges on AUX' + r.aux + '.';
   if (r.kind === 'verified') {
     auxStatus('AUX' + r.aux + ' verified · ' + r.user + ' followed OFF → ON → OFF.', r.kind);
-    $('aux-advice').textContent = 'Select ' + r.user + ' as the recording switch in RotorREC. Keep GoPro HiLight on a separate switch.';
+    $('aux-advice').textContent = 'Select ' + r.user + ' as the recording switch in QuadREC. Keep GoPro HiLight on a separate switch.';
   } else if (r.kind === 'suggested') {
     auxStatus('AUX' + r.aux + ' detected · Suggested mode ' + r.user + '.');
     $('aux-advice').textContent = 'Check that ' + r.user + ' is free of PINIO and HiLight duties. Disconnect here, then in Betaflight Modes assign ' +
-      r.user + ' to AUX' + r.aux + ' at ' + r.low + '–' + r.high + ' µs. Save and repeat detection to verify. Select the same USER in RotorREC.';
+      r.user + ' to AUX' + r.aux + ' at ' + r.low + '–' + r.high + ' µs. Save and repeat detection to verify. Select the same USER in QuadREC.';
   } else {
     auxStatus('AUX' + r.aux + ' detected · Review required.', r.kind);
     $('aux-advice').textContent = r.reason;
@@ -190,6 +190,6 @@ $('apply').onclick = async () => {
   });
   $('status').scrollIntoView({block: 'center'});
 };
-$('export').onclick = () => { const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob([JSON.stringify({captured_at: new Date().toISOString(), flight_controller: snapshot}, null, 2)], {type: 'application/json'})); link.download = 'rotorrec-betaflight-check.json'; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000); };
+$('export').onclick = () => { const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob([JSON.stringify({captured_at: new Date().toISOString(), flight_controller: snapshot}, null, 2)], {type: 'application/json'})); link.download = 'quadrec-betaflight-check.json'; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000); };
 window.addEventListener('beforeunload', e => { if (transport) { e.preventDefault(); e.returnValue = ''; } });
 controls();

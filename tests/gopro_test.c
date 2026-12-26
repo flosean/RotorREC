@@ -6,6 +6,11 @@
 
 static void packet_tests(void)
 {
+    assert(gopro_pairing_finish[0] == sizeof(gopro_pairing_finish) - 1);
+    assert(!memcmp(gopro_pairing_finish + 1, "\x03\x01\x08\x00\x12", 5));
+    assert(gopro_pairing_finish[6] == sizeof("QuadREC") - 1);
+    assert(!memcmp(gopro_pairing_finish + 7, "QuadREC", sizeof("QuadREC") - 1));
+
     uint8_t version[] = {0x51, 0, 1, 2, 1, 0};
     assert(gopro_api_version_supported(version, sizeof(version)));
     for (size_t i = 0; i < sizeof(version); ++i)

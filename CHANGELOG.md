@@ -1,19 +1,25 @@
 # Changelog
 
-## [1.5.0](https://github.com/flosean/RotorREC/releases/tag/v1.5.0) - 2026-12-26
+## [1.5.1](https://github.com/flosean/QuadREC/releases/tag/v1.5.1) - 2026-12-26
 
-- Redesign the [configurator](https://flosean.github.io/RotorREC/) for desktop and phone with light and dark themes, compact status views and line drawings for USB, Wi-Fi and UART wiring. The wiring guide shows the selected direction and the pins for the connected module.
+- Rename RotorREC to **QuadREC**. Bookmark the [new configurator address](https://flosean.github.io/QuadREC/). Earlier release filenames retain the RotorREC name.
+- Show QuadREC on the web and desktop tools, the C6 display, boot logs, Wi-Fi hotspot and new GoPro pairing requests. After an update, select the new hotspot name on your phone.
+- Keep the existing update format, board IDs, saved settings and camera pairings. Use the [matching update ZIP](docs/build-and-flash.md#release-packages) for a working dual-slot module.
+
+## [1.5.0](https://github.com/flosean/QuadREC/releases/tag/v1.5.0) - 2026-12-26
+
+- Redesign the [configurator](https://flosean.github.io/QuadREC/) for desktop and phone with light and dark themes, compact status views and line drawings for USB, Wi-Fi and UART wiring. The wiring guide shows the selected direction and the pins for the connected module.
 - Start pairing from **Device** and open **Settings** to change the camera protocol. Wi-Fi maintenance now makes it clear when live camera readings are unavailable.
 - Edit two or four OSD lines and their templates together. The configurator verifies both after a single restart and keeps unsaved recording changes separate. The Betaflight placement preview uses the flight controller's canvas and message positions.
-- Use the online tool immediately, download the [offline ZIP](https://github.com/flosean/RotorREC/releases/download/v1.5.0/RotorREC-1.5.0-configurator.zip) for desktop use or [update the module](docs/build-and-flash.md#release-packages) for the new Wi-Fi interface.
+- Use the online tool immediately, download the [offline ZIP](https://github.com/flosean/QuadREC/releases/download/v1.5.0/RotorREC-1.5.0-configurator.zip) for desktop use or [update the module](docs/build-and-flash.md#release-packages) for the new Wi-Fi interface.
 
-## [1.4.1](https://github.com/flosean/RotorREC/releases/tag/v1.4.1) - 2026-12-26
+## [1.4.1](https://github.com/flosean/QuadREC/releases/tag/v1.4.1) - 2026-12-26
 
 - Add a [manual UART direction](docs/betaflight-setup.md#manual-direction) for flight controllers that hold both lines high. Auto remains the default. Save the direction over USB or Wi-Fi and power-cycle to apply it.
 - Recover missing DJI R SDK status by retrying the subscription, then reconnecting the saved camera if needed. Shutter control remains unavailable until valid recording status returns.
 - Show startup wake broadcasts, the camera's reported power state and the outcome of status recovery in USB diagnostics. Action 2 and Nano still require manual wake.
 
-## [1.4.0](https://github.com/flosean/RotorREC/releases/tag/v1.4.0) - 2026-12-26
+## [1.4.0](https://github.com/flosean/QuadREC/releases/tag/v1.4.0) - 2026-12-26
 
 - Show what the controller was waiting for before setup. Keep the last stop, start restriction, automatic retry and confirmed recording separately in USB diagnostics. Include raw Nano timer bytes for bench comparison while retaining manual wake and the existing timer interpretation.
 - Add experimental [DJI R SDK startup wake](docs/camera-settings.md#dji-r-sdk-startup-wake). It defaults to off, applies only to the saved camera and stops trying after the first 30 seconds. Action 2 and Nano still require manual wake.
@@ -21,13 +27,13 @@
 - Check camera storage before starting a recording. A fresh report of zero free space or a storage fault blocks new starts and keeps STOP available for confirmed recordings.
 - Select a nearby camera by Bluetooth address over USB. Keep the saved GoPro target during discovery and report whether the replacement was saved.
 - Detect UART direction on the board's signal pins and identify a radio AUX switch in the desktop setup tool. Support Betaflight 2026.12.2 and MSP API 1.49 alongside 1.47 and 1.48.
-- Preview OSD messages for different camera states and review FC input and OSD acknowledgements. Use the [online configurator](https://flosean.github.io/RotorREC/) or the [offline ZIP](https://github.com/flosean/RotorREC/releases/download/v1.4.0/RotorREC-1.4.0-configurator.zip).
+- Preview OSD messages for different camera states and review FC input and OSD acknowledgements. Use the [online configurator](https://flosean.github.io/QuadREC/) or the [offline ZIP](https://github.com/flosean/QuadREC/releases/download/v1.4.0/RotorREC-1.4.0-configurator.zip).
 
 See the [installation guide](docs/build-and-flash.md) and [verification limits](docs/verification-status.md) before updating.
 
-## [1.3.0](https://github.com/flosean/RotorREC/releases/tag/v1.3.0) - 2026-12-20
+## [1.3.0](https://github.com/flosean/QuadREC/releases/tag/v1.3.0) - 2026-12-20
 
-- Open the [RotorREC configurator](https://flosean.github.io/RotorREC/) from desktop Chrome or Edge, or use the standalone offline ZIP. Device, Recording, OSD and Tools now have separate pages that retain drafts.
+- Open the [RotorREC configurator](https://flosean.github.io/QuadREC/) from desktop Chrome or Edge, or use the standalone offline ZIP. Device, Recording, OSD and Tools now have separate pages that retain drafts.
 - Preview OSD templates and clipping, choose fields from presets and position two or four Custom Messages in Betaflight. Preview changes before writing.
 - Validate UART selection before requesting a port. Preserve keyboard focus during status refresh and show pairing codes across pages.
 - Ask for confirmation before replacing a saved GoPro pairing. CLI scripts must use `pair --confirm` when GoPro is active.
@@ -35,7 +41,7 @@ See the [installation guide](docs/build-and-flash.md) and [verification limits](
 
 For first installation or migration from 1.0, use the [board-specific USB installer](docs/build-and-flash.md#release-packages). Check the [verification log](docs/verification-status.md) before flying.
 
-## [1.2.0](https://github.com/flosean/RotorREC/releases/tag/v1.2.0) - 2026-12-16
+## [1.2.0](https://github.com/flosean/QuadREC/releases/tag/v1.2.0) - 2026-12-16
 
 **Upgrading from 1.0.0 requires a full USB installation on the ESP32.** Use the [USB package for your board](docs/build-and-flash.md#release-packages). Existing dual-slot installations can use the matching update ZIP.
 

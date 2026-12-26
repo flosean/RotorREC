@@ -14,7 +14,7 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "tools/web-configurator"
 INSTALL = ROOT / "tools/web-installer"
-REPO = "flosean/RotorREC"
+REPO = "flosean/QuadREC"
 
 
 def check(condition, message):
@@ -26,14 +26,20 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def package_prefix(version):
+    # Older release assets keep their original filenames after the repo rename.
+    name = "RotorREC" if tuple(map(int, version.split("."))) <= (1, 5, 0) else "QuadREC"
+    return f"{name}-{version}-"
+
+
 def fetch_assets(release, folder, download):
     tag = release["tag_name"]
     check(re.fullmatch(r"v(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){2}", tag) and
           release["draft"] is False and release["prerelease"] is False and
           release["html_url"] == f"https://github.com/{REPO}/releases/tag/{tag}",
-          "Expected a published stable RotorREC release")
+          "Expected a published stable QuadREC release")
     version = tag[1:]
-    prefix = f"RotorREC-{version}-"
+    prefix = package_prefix(version)
     names = [prefix + chip + "-" + kind + ".zip" for chip in ("c3", "c6") for kind in ("usb", "update")]
     names.extend([prefix + "notices.zip", "SHA256SUMS.txt"])
     if download:
@@ -69,7 +75,7 @@ def check_table(table, capacity):
 def publish_board(files, version, chip, chip_id, size, destination):
     folder = destination / version / chip
     folder.mkdir(parents=True)
-    prefix = f"RotorREC-{version}-{chip}-"
+    prefix = package_prefix(version) + chip + "-"
     board = "rotorrec_esp32" + chip
     capacity = (size * 1024 * 1024 - 0x20000) // 2
     update = files[prefix + "update.zip"]
@@ -77,6 +83,7 @@ def publish_board(files, version, chip, chip_id, size, destination):
         check(sorted(archive.namelist()) == ["app.bin", "manifest.json"], "Unexpected update contents")
         app = entry(archive, "app.bin", capacity)
         manifest = json.loads(entry(archive, "manifest.json", 4096))
+        # Protocol v1 and existing offline updaters require the original product ID.
         expected = dict(product="RotorREC", board=board, version=version, protocol=1, layout=1, size=len(app),
                         sha256=sha(app), elf_sha256=app[176:208].hex())
         check(manifest == expected and app[48:80].split(b"\0")[0] == version.encode() and
@@ -182,9 +189,9 @@ def main():
         board, result = publish_board(files, version, chip, chip_id, size, fw)
         manifest["boards"][board] = result
     (fw / "latest.json").write_text(json.dumps(manifest), encoding="utf8")
-    (fw / "notices.zip").write_bytes(files[f"RotorREC-{version}-notices.zip"])
+    (fw / "notices.zip").write_bytes(files[package_prefix(version) + "notices.zip"])
     render_site(out)
-    print(f"Verified and staged RotorREC {version} for C3 and C6")
+    print(f"Verified and staged QuadREC {version} for C3 and C6")
 
 
 if __name__ == "__main__":

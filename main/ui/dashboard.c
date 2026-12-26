@@ -42,7 +42,7 @@ void dashboard_init(void)
     lv_obj_set_style_bg_color(screen, lv_color_hex(0x071018), 0);
 
     lv_obj_t *title = create_label(screen, 6, &lv_font_montserrat_14, 0x7ED8FF);
-    lv_label_set_text(title, "RotorREC / CAMERA CONTROL");
+    lv_label_set_text(title, "QuadREC / CAMERA CONTROL");
     s_connection_label = create_label(screen, 28, &lv_font_montserrat_20, 0xFFCC66);
     s_record_label = create_label(screen, 58, &lv_font_montserrat_20, 0xF2F5F7);
     s_spec_label = create_label(screen, 88, &lv_font_montserrat_14, 0xA9BAC5);

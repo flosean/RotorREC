@@ -1,10 +1,10 @@
 # Third-party notices
 
-The [MIT License](LICENSE) covers RotorREC's original software and accompanying documentation. Third-party code, data and dependencies retain their own licenses and notices. Links in the protocol references identify sources of information.
+The [MIT License](LICENSE) covers QuadREC's original software and accompanying documentation. Third-party code, data and dependencies retain their own licenses and notices. Links in the protocol references identify sources of information.
 
 ## Hosted USB installer
 
-GitHub Pages distributes [esptool-js](https://github.com/espressif/esptool-js) 0.7.1 (Apache-2.0) and its bundled dependencies. The [installer license file](https://flosean.github.io/RotorREC/web-installer/licenses.txt) includes the upstream notices for esptool-js, atob-lite and pako. The desktop ZIP and embedded configurator do not include this installer.
+GitHub Pages distributes [esptool-js](https://github.com/espressif/esptool-js) 0.7.1 (Apache-2.0) and its bundled dependencies. The [installer license file](https://flosean.github.io/QuadREC/web-installer/licenses.txt) includes the upstream notices for esptool-js, atob-lite and pako. The desktop ZIP and embedded configurator do not include this installer.
 
 ## Code included in the repository
 
@@ -40,7 +40,7 @@ The desktop manager imports [pySerial 3.5](https://github.com/pyserial/pyserial/
 
 These sources informed packet fields, identifiers and interoperability tests. The adapters in [main/camera](main/camera) implement their own control flow. The imported DJI code and the test packet are identified separately above.
 
-- **DJI Action 2.** [Florian Sauvé's mode and format tables](https://github.com/FLORIANSV35/MSP-control-dji-action2/blob/7050a8a9153d92dcbb06e0ff9f6fab7f09cb8b64/dji_action2/dji_action2.ino#L852-L963) informed the mode query, format display and optional switch to video. See the [MIT notices](docs/licenses/action2-mit.txt). [OpenSlate](https://github.com/myaicloud/OpenSlate/blob/348e21f11199f657def01cd2e89e9cdb3c40e95c/src/dji_camera.cpp#L683-L710) by FPVRookie documented the battery field offsets. Its [GPL and additional terms](https://github.com/myaicloud/OpenSlate/blob/348e21f11199f657def01cd2e89e9cdb3c40e95c/NOTICE) cover its own implementation. RotorREC uses the field layout and does not bundle that implementation.
+- **DJI Action 2.** [Florian Sauvé's mode and format tables](https://github.com/FLORIANSV35/MSP-control-dji-action2/blob/7050a8a9153d92dcbb06e0ff9f6fab7f09cb8b64/dji_action2/dji_action2.ino#L852-L963) informed the mode query, format display and optional switch to video. See the [MIT notices](docs/licenses/action2-mit.txt). [OpenSlate](https://github.com/myaicloud/OpenSlate/blob/348e21f11199f657def01cd2e89e9cdb3c40e95c/src/dji_camera.cpp#L683-L710) by FPVRookie documented the battery field offsets. Its [GPL and additional terms](https://github.com/myaicloud/OpenSlate/blob/348e21f11199f657def01cd2e89e9cdb3c40e95c/NOTICE) cover its own implementation. QuadREC uses the field layout and does not bundle that implementation.
 - **DJI Osmo Nano.** The [Nano protocol notes](docs/osmo-nano.md#protocol-references) credit GarminOsmoNano, Osmosis, DJI-ESP32-Remote and Action Multicam Remote for advertisement, session and camera-state observations.
 - **GoPro.** The [Open GoPro BLE specification](https://gopro.github.io/OpenGoPro/docs/) defines the interface. The GoPro SDK and its example applications are not bundled.
 - **Betaflight.** The [MSP and mode references](docs/betaflight-setup.md#reference-sources) document communication with separately installed flight controller firmware.
@@ -48,6 +48,6 @@ These sources informed packet fields, identifiers and interoperability tests. Th
 ## Before distributing firmware
 
 1. Identify the exact target, SDK version, linked components and assets in the build. Review the linker map and the matching SDK component notices, including any prebuilt radio libraries.
-2. Include [RotorREC's MIT license and copyright notice](LICENSE) and the [DJI notice](components/dji_camera_sdk/LICENSE) for all targets. For C6 also include the Waveshare, Espressif, LVGL and font notices above.
+2. Include [QuadREC's MIT license and copyright notice](LICENSE) and the [DJI notice](components/dji_camera_sdk/LICENSE) for all targets. For C6 also include the Waveshare, Espressif, LVGL and font notices above.
 3. Keep the validated update ZIP unchanged. The updater expects only `manifest.json` and `app.bin`. Supply the notices alongside the ZIP or in the enclosing release package.
 4. Check the components in the final binary for any additional license texts, modification notices, attribution or source distribution requirements.

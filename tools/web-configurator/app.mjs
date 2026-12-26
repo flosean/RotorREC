@@ -338,7 +338,7 @@ function showInfo(value, populate) {
   $('device-status').textContent = value.command_pending ? 'Waiting for the camera command to finish' : value.saving ? 'Camera busy or saving' : !value.recording_valid ? 'Recording status unconfirmed' : value.recording ? 'Recording' : 'Camera idle';
   const recordResults = ['', 'Starting recording. Waiting for camera confirmation.', 'Waiting for the camera to confirm that recording has stopped.', 'Recording failed to start. Check the camera.', 'Recording has not stopped. Keep the camera powered on.', 'Recording status unknown. Check the camera.', 'Recording stopped unexpectedly. Check the camera.'];
   if (recordResults[value.record_result]) $('device-status').textContent = recordResults[value.record_result];
-  else if (value.stop_delay_remaining) $('device-status').textContent = `RotorREC will request a stop in ${value.stop_delay_remaining} s. Wait for camera confirmation.`;
+  else if (value.stop_delay_remaining) $('device-status').textContent = `QuadREC will request a stop in ${value.stop_delay_remaining} s. Wait for camera confirmation.`;
   else if (telemetry?.starting) $('device-status').textContent = recordResults[1];
   const pairing = [3, 5].includes(value.phase) && value.camera !== 3;
   $('pair-code').hidden = !pairing; $('pair-code').textContent = pairing ? `Pairing code ${String(value.pairing_code ?? 0).padStart(4, '0')} · Confirm on the camera screen.` : '';
@@ -472,7 +472,7 @@ async function connect() {
     if (!$('direct').checked) await enterPassthrough(transport, $('uart').value, log);
   }
   client = new Client(transport); showInfo(await client.info(true), 'all');
-  result(wifiPage ? 'Connected to the local Wi-Fi page. Camera and flight controller controls are disabled. Exit Wi-Fi when finished.' : 'Connected to RotorREC. Radio recording controls and the OSD are paused. Power cycle the flight controller when finished.', 'success');
+  result(wifiPage ? 'Connected to the local Wi-Fi page. Camera and flight controller controls are disabled. Exit Wi-Fi when finished.' : 'Connected to QuadREC. Radio recording controls and the OSD are paused. Power cycle the flight controller when finished.', 'success');
 }
 function updateTransportLabel() {
   if (!wifiPage) $('transport-label').textContent = $('direct').checked ? 'USB · Passthrough' : 'USB · MSP 115200';
@@ -663,7 +663,7 @@ $('package').addEventListener('change', () => run(async () => {
     if (file.size > 0x410000) throw new Error('The update package exceeds the size limit.');
     pkg = await loadPackage(new Uint8Array(await file.arrayBuffer()));
   }
-  catch (error) { $('package-info').textContent = 'Package verification failed. Select a valid RotorREC update ZIP.'; throw error; }
+  catch (error) { $('package-info').textContent = 'Package verification failed. Select a valid QuadREC update ZIP.'; throw error; }
   const m = pkg.metadata; $('package-info').textContent = `${m.board} · v${m.version} · ${(m.size / 1024).toFixed(1)} KiB · SHA-256 verified`;
   const problem = current && updateProblem(pkg, current);
   result(problem || 'Package contents, manifest and hash verified. The module is checked again before writing.', problem ? 'error' : 'success');
@@ -703,7 +703,7 @@ $('clear-log').addEventListener('click', () => { $('log').textContent = ''; });
 $('export-diagnostics').addEventListener('click', () => {
   const file = new Blob([JSON.stringify({ captured_at: new Date().toISOString(), device: current,
     log: $('log').textContent, hardware_verified: false }, null, 2)], {type: 'application/json'});
-  const link = document.createElement('a'); link.href = URL.createObjectURL(file); link.download = 'rotorrec-diagnostics.json';
+  const link = document.createElement('a'); link.href = URL.createObjectURL(file); link.download = 'quadrec-diagnostics.json';
   link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 });
 window.addEventListener('beforeunload', event => { if (busy || client) { event.preventDefault(); event.returnValue = ''; } });
@@ -723,7 +723,7 @@ if (wifiPage) {
   $('wifi-enter').hidden = true;
   $('connect').textContent = 'Connect over Wi-Fi';
   $('disconnect').textContent = 'Disconnect page';
-  $('connection-title').textContent = 'Connect to RotorREC';
+  $('connection-title').textContent = 'Connect to QuadREC';
   $('connection-description').textContent = 'Change settings and update firmware over the module’s Wi-Fi.';
   $('transport-label').textContent = 'Local Wi-Fi';
   $('uart').closest('label').hidden = true; $('direct').closest('label').hidden = true;

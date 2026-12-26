@@ -34,7 +34,7 @@ esp_err_t rr_reset_request(uint8_t scope) {
 bool ground_wifi_active(void) { return wifi_active; }
 esp_err_t ground_wifi_request(bool enabled) { wifi_requested = enabled; return ESP_OK; }
 esp_err_t ground_wifi_credentials(char ssid[33], char password[17]) {
-    strcpy(ssid, "RotorREC-TEST"); strcpy(password, "0123456789abcdef"); return ESP_OK;
+    strcpy(ssid, "QuadREC-TEST"); strcpy(password, "0123456789abcdef"); return ESP_OK;
 }
 static camera_controller_state_t camera;
 static esp_partition_t running = {4096}, spare = {4096};
@@ -375,6 +375,9 @@ static void settings_tests(void)
     saved_v2 = 0;
     reset();
     assert(rr_settings_encode(management_settings()) == 0x01000050U);
+    /* RotorREC v1 clients validate these IDs before and after a QuadREC update. */
+    assert(strstr((char *)s_reply.payload + 4, "\"product\":\"RotorREC\""));
+    assert(strstr((char *)s_reply.payload + 4, "\"board\":\"rotorrec_esp32c3\""));
     assert(strstr((char *)s_reply.payload + 4, "\"settings_raw\":16777296"));
     assert(strstr((char *)s_reply.payload + 4, "\"action2_controls\":1"));
     rr_settings_t settings = rr_settings_defaults(43);

@@ -1,6 +1,6 @@
 # Camera settings, OSD and Link Pause
 
-This guide covers RotorREC v1.5.0. The settings and recording controls have passed software tests. The [verification log](verification-status.md) and [recording test plan](recording-completion-plan.md) identify the checks that still require hardware.
+This guide covers QuadREC v1.5.1. The settings and recording controls have passed software tests. The [verification log](verification-status.md) and [recording test plan](recording-completion-plan.md) identify the checks that still require hardware.
 
 ## Save settings
 
@@ -8,7 +8,7 @@ Stop recording and wait for the camera to finish saving. Connect the [Python man
 
 In the [web configurator](../tools/web-configurator/README.md), use **Save settings and restart**. Camera selection and OSD templates have separate save buttons. A settings change preserves camera pairings.
 
-RotorREC blocks changes, restarts and updates during recording, saving, a pending command or an update in progress. A connected camera must report a known recording state. An unresolved `!REC UNKNOWN` or `!NOT STOPPED` can block maintenance even after disconnection. Reconnect and confirm the camera has stopped. The manager never sends a stop on your behalf.
+QuadREC blocks changes, restarts and updates during recording, saving, a pending command or an update in progress. A connected camera must report a known recording state. An unresolved `!REC UNKNOWN` or `!NOT STOPPED` can block maintenance even after disconnection. Reconnect and confirm the camera has stopped. The manager never sends a stop on your behalf.
 
 | Setting | Choices | Default |
 | --- | --- | --- |
@@ -35,11 +35,11 @@ For [Osmo Nano](osmo-nano.md), wake the camera manually and select normal video.
 2. While the camera is idle, check the address under **Camera** and choose **Enable auto wake**. The setting saves immediately. The desktop manager offers **Enable DJI wake** after **Read status**. Both tools read back the saved address and setting.
 3. Disconnect the configurator. Put the camera to sleep and power the module normally. Check the camera's own display and wait for fresh status before flying. If it stays asleep, wake it manually. Choose **Disable auto wake** to turn the feature off.
 
-[DJI's power mode specification](https://github.com/dji-sdk/Osmo-GPS-Controller-Demo/blob/main/docs/protocol_data_segment.md#camera-power-mode-settings-001a) requires a recent successful connection and at most 30 minutes of sleep. RotorREC cannot measure how long the camera slept while the module was off. Behavior on individual models and firmware versions still needs hardware verification. Action 2 and Nano require manual wake. GoPro has an independent setting.
+[DJI's power mode specification](https://github.com/dji-sdk/Osmo-GPS-Controller-Demo/blob/main/docs/protocol_data_segment.md#camera-power-mode-settings-001a) requires a recent successful connection and at most 30 minutes of sleep. QuadREC cannot measure how long the camera slept while the module was off. Behavior on individual models and firmware versions still needs hardware verification. Action 2 and Nano require manual wake. GoPro has an independent setting.
 
-RotorREC tries the saved connection first. A completed scan without the target, or a connected camera reporting sleep, can trigger a two-second Bluetooth broadcast. Broadcasts start at least eight seconds apart during the first 30 seconds of module uptime. Reconnecting or rearming does not restart the timer. An awake or recording report, pairing, or opening a management session cancels the remaining attempts. Link Pause keeps Bluetooth off. Normal reconnection continues after the window. Wake sends no shutter commands. Existing recording rules still require valid status and preflight checks.
+QuadREC tries the saved connection first. A completed scan without the target, or a connected camera reporting sleep, can trigger a two-second Bluetooth broadcast. Broadcasts start at least eight seconds apart during the first 30 seconds of module uptime. Reconnecting or rearming does not restart the timer. An awake or recording report, pairing, or opening a management session cancels the remaining attempts. Link Pause keeps Bluetooth off. Normal reconnection continues after the window. Wake sends no shutter commands. Existing recording rules still require valid status and preflight checks.
 
-The setting is tied to the saved Bluetooth address and its type. Replacing the target or clearing pairings removes approval. DJI's broadcast carries only the six address bytes. RotorREC skips wake after a scan that saw the same address with a different type. For the CLI, read `info` and copy the 14 hexadecimal characters of the saved peer. Replace the example port and peer below. Use `off` to disable.
+The setting is tied to the saved Bluetooth address and its type. Replacing the target or clearing pairings removes approval. DJI's broadcast carries only the six address bytes. QuadREC skips wake after a scan that saw the same address with a different type. For the CLI, read `info` and copy the 14 hexadecimal characters of the saved peer. Replace the example port and peer below. Use `off` to disable.
 
 ```text
 python tools/rotorrec_manager.py --port COM7 --direct dji-wake on --peer 1823170A01FE01
@@ -47,9 +47,9 @@ python tools/rotorrec_manager.py --port COM7 --direct dji-wake on --peer 1823170
 
 ### Wake results and status recovery
 
-On 1.5.0, open **Device → Camera** or **Tools → Control history** over USB after the startup test. Connecting during the first 30 seconds cancels remaining wake attempts. The count records Bluetooth advertising starts. Only a fresh normal-power report confirms that the camera is awake. The result distinguishes an already awake camera, a report after a broadcast, a timeout with no connection, missing status, continued sleep and a radio error. A later reconnect leaves the original wake result intact. Export diagnostics before cycling power or entering Wi-Fi.
+On 1.5.1, open **Device → Camera** or **Tools → Control history** over USB after the startup test. Connecting during the first 30 seconds cancels remaining wake attempts. The count records Bluetooth advertising starts. Only a fresh normal-power report confirms that the camera is awake. The result distinguishes an already awake camera, a report after a broadcast, a timeout with no connection, missing status, continued sleep and a radio error. A later reconnect leaves the original wake result intact. Export diagnostics before cycling power or entering Wi-Fi.
 
-If Bluetooth stays connected but the R SDK status stream goes silent for five seconds, RotorREC waits for fresh data and blocks shutter commands. It requests the status stream up to twice per connection, three seconds apart. After another three seconds of silence it tries to reconnect the saved address and address type. Recovery disconnects are limited to one per minute. Setup pauses radio recovery, but arriving reports can still confirm recovery. A valid photo or sleep report proves the stream is working and leaves recording control unavailable.
+If Bluetooth stays connected but the R SDK status stream goes silent for five seconds, QuadREC waits for fresh data and blocks shutter commands. It requests the status stream up to twice per connection, three seconds apart. After another three seconds of silence it tries to reconnect the saved address and address type. Recovery disconnects are limited to one per minute. Setup pauses radio recovery, but arriving reports can still confirm recovery. A valid photo or sleep report proves the stream is working and leaves recording control unavailable.
 
 ## Recording modes
 
@@ -63,16 +63,16 @@ If Bluetooth stays connected but the R SDK status stream goes silent for five se
 
 Hold the selected USER input inactive for at least 200 ms after startup or signal recovery. This establishes the initial position without stopping a recording already in progress. ARM and Combi can act on a valid armed state at startup. Rearming cancels a delayed stop. A manual BOOT stop takes effect without the delay.
 
-In v1.5.0, USER mode remembers a switch from active to inactive held for 200 ms even if the camera is offline. If the flight controller signal also drops or enters failsafe, RotorREC waits for 200 ms of stable input after recovery. Inactive keeps the unsent stop and active cancels it. A switch change during signal loss alone cannot create a stop. On reconnection, RotorREC checks that the camera is ready and still recording. It cannot tell whether you started a different clip on the same camera while disconnected.
+In v1.5.1, USER mode remembers a switch from active to inactive held for 200 ms even if the camera is offline. If the flight controller signal also drops or enters failsafe, QuadREC waits for 200 ms of stable input after recovery. Inactive keeps the unsent stop and active cancels it. A switch change during signal loss alone cannot create a stop. On reconnection, QuadREC checks that the camera is ready and still recording. It cannot tell whether you started a different clip on the same camera while disconnected.
 
 ### Changing batteries
 
-Wait for standby and let the camera finish saving before disconnecting power. In v1.5.0, a pending stop saved in nonvolatile storage becomes a **reminder only** after a restart or a reset of flight control during configuration. This also applies to old saved countdowns. Matching camera protocol and control settings cannot identify a particular clip.
+Wait for standby and let the camera finish saving before disconnecting power. In v1.5.1, a pending stop saved in nonvolatile storage becomes a **reminder only** after a restart or a reset of flight control during configuration. This also applies to old saved countdowns. Matching camera protocol and control settings cannot identify a particular clip.
 
-- **`!REC STILL ON`** means the camera reports recording and the previous stop is unconfirmed. RotorREC leaves the clip running. To end it, use the camera or briefly press BOOT while recording is confirmed. Verify standby on the camera. Check the recording before removing power if `!STOP NOT SAVED` appears.
+- **`!REC STILL ON`** means the camera reports recording and the previous stop is unconfirmed. QuadREC leaves the clip running. To end it, use the camera or briefly press BOOT while recording is confirmed. Verify standby on the camera. Check the recording before removing power if `!STOP NOT SAVED` appears.
 - In ARM or Combi, a valid armed state held for 200 ms takes over. An existing recording continues without another start. The next disarm follows the current automatic stop settings. In USER, establish a low position, then move high to take over and low to stop. Button and Combi accept a fresh button press after release.
-- If the camera reports standby, RotorREC clears the reminder. Missing or stale data cannot confirm a stop. During an uninterrupted countdown, a confirmed standby also cancels the old deadline so a later clip is left alone.
-- A BLE or UART interruption alone does not restart the module. An accepted stop may still be delivered after reconnection during the same session if RotorREC never saw standby. Check the camera before starting a separate clip while disconnected.
+- If the camera reports standby, QuadREC clears the reminder. Missing or stale data cannot confirm a stop. During an uninterrupted countdown, a confirmed standby also cancels the old deadline so a later clip is left alone.
+- A BLE or UART interruption alone does not restart the module. An accepted stop may still be delivered after reconnection during the same session if QuadREC never saw standby. Check the camera before starting a separate clip while disconnected.
 
 The published v1.3.0 firmware can resume saved stops automatically. Confirm standby and clear pending requests before downgrading.
 
@@ -135,7 +135,7 @@ Version 1.1 ignores 1.2 settings. Do not rely on Link Pause surviving a downgrad
 
 ## Four-line OSD
 
-Set RotorREC to four lines. In the active Betaflight OSD profile, enable and position **Custom Message 1–4**. The module leaves FC placement unchanged. Use Betaflight Configurator or the separate [desktop placement tool](../tools/web-configurator/README.md). Each line displays up to 16 ASCII characters.
+Set QuadREC to four lines. In the active Betaflight OSD profile, enable and position **Custom Message 1–4**. The module leaves FC placement unchanged. Use Betaflight Configurator or the separate [desktop placement tool](../tools/web-configurator/README.md). Each line displays up to 16 ASCII characters.
 
 | Line | Example | Default content |
 | --- | --- | --- |
@@ -148,11 +148,11 @@ The examples are independent. Action 2 reports free space and time remaining onl
 
 DJI R SDK status expires after 5 seconds, on disconnect or after a command while awaiting new data. Photo counts cannot stand in for video seconds, and slow-motion multipliers cannot supply the frame rate. GoPro falls back to basic status when optional time, space or format queries are unavailable. A confirmed zero is valid. Missing, stale and reserved values appear as unknown.
 
-**Once you enable four lines, RotorREC keeps control of lines 3 and 4.** Returning to two lines clears their text. Installations that have always used two lines leave them untouched. Link Pause clears only the lines RotorREC controls. If UART or module power fails, the FC can retain old text. See [OSD limitations](betaflight-setup.md).
+**Once you enable four lines, QuadREC keeps control of lines 3 and 4.** Returning to two lines clears their text. Installations that have always used two lines leave them untouched. Link Pause clears only the lines QuadREC controls. If UART or module power fails, the FC can retain old text. See [OSD limitations](betaflight-setup.md).
 
 ### Storage checks before recording
 
-These checks are included in v1.5.0. A fresh zero free-space reading blocks a new recording even with the low-time threshold and heads-up warnings disabled. An unsupported capacity field stays unknown. If the recording state itself goes stale, controls wait for fresh status.
+These checks are included in v1.5.1. A fresh zero free-space reading blocks a new recording even with the low-time threshold and heads-up warnings disabled. An unsupported capacity field stays unknown. If the recording state itself goes stale, controls wait for fresh status.
 
 | OSD or LCD | Meaning |
 | --- | --- |

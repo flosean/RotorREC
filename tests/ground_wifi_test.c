@@ -97,7 +97,7 @@ esp_err_t esp_wifi_set_storage(int storage) { assert(storage == WIFI_STORAGE_RAM
 esp_err_t esp_wifi_set_mode(int mode) { assert(mode == WIFI_MODE_AP); return startup(); }
 esp_err_t esp_wifi_set_config(int mode, const wifi_config_t *config) {
     assert(mode == WIFI_IF_AP && config->ap.authmode == WIFI_AUTH_WPA2_PSK && config->ap.max_connection == 1);
-    assert(config->ap.channel == 1 && config->ap.ssid_len == strlen("RotorREC-030405"));
+    assert(config->ap.channel == 1 && config->ap.ssid_len == strlen("QuadREC-030405"));
     assert(!strcmp((const char *)config->ap.password, "abababababababab")); return startup();
 }
 esp_err_t esp_wifi_start(void) { return startup(); }
@@ -139,7 +139,7 @@ int main(void) {
     commit_fail = false; assert(ground_wifi_init() == ESP_OK && ground_wifi_active() && once_value == 0);
     assert(ground_wifi_init() == ESP_OK && !ground_wifi_active());
     once_value = 2; assert(ground_wifi_init() == ESP_ERR_INVALID_STATE); once_value = 0;
-    assert(ground_wifi_credentials(ssid, password) == ESP_OK && !strcmp(ssid, "RotorREC-030405") && !strcmp(password, "abababababababab"));
+    assert(ground_wifi_credentials(ssid, password) == ESP_OK && !strcmp(ssid, "QuadREC-030405") && !strcmp(password, "abababababababab"));
     commit_fail = true; assert(ground_wifi_credentials(ssid, password) == ESP_OK); commit_fail = false; /* Existing key needs no write. */
     assert(ground_wifi_request(true) == ESP_OK && ground_wifi_init() == ESP_OK);
     assert(ground_wifi_start() == ESP_OK && registrations == 2 && reply_writer && task_entry);

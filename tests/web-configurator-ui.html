@@ -1,6 +1,6 @@
 <!doctype html>
 <meta charset="utf-8">
-<title>RotorREC browser regression (simulated device)</title>
+<title>QuadREC browser regression (simulated device)</title>
 <style>body{margin:12px;font:14px monospace}pre{white-space:pre-wrap}iframe{width:100%;height:800px;border:1px solid #aaa}</style>
 <pre id="results">Running actual configurator UI against simulated Web Serial. No hardware is accessed.</pre>
 <iframe title="Configurator under test"></iframe>
@@ -111,7 +111,7 @@ const port = {
       layouts.set(encodeLayout(state.osd_layout ?? ['', '', '', '']));
       layouts.set(encodeLayout(state.saved_osd_layout ?? ['', '', '', '']), 257);
       const json = [CMD.HELLO, CMD.INFO].includes(packet.command) ? utf8.encode(JSON.stringify({telemetry_version: 1, osd_layout_version: 1, ...state})) :
-        packet.command === CMD.WIFI_INFO ? utf8.encode(JSON.stringify({ssid: 'RotorREC-test', password: 'test-only', url: 'http://192.168.4.1'})) :
+        packet.command === CMD.WIFI_INFO ? utf8.encode(JSON.stringify({ssid: 'QuadREC-test', password: 'test-only', url: 'http://192.168.4.1'})) :
         packet.command === CMD.NEARBY ? utf8.encode(JSON.stringify({id: 987, state: pickerState,
           cameras: pickerState === 'ready' ? nearby : []})) :
         packet.command === CMD.OSD_LAYOUT ? layouts :
@@ -546,6 +546,6 @@ try {
     check(requests.at(-1) === CMD.RUN && !$('connect').disabled, 'polling alone does not keep Wi-Fi maintenance active');
   }
   report('ALL UI CHECKS PASSED (simulated hardware)');
-  document.title = 'PASS — RotorREC browser UI regression';
-} catch (error) { report('FAIL ' + error.stack); document.title = 'FAIL — RotorREC browser UI regression'; }
+  document.title = 'PASS — QuadREC browser UI regression';
+} catch (error) { report('FAIL ' + error.stack); document.title = 'FAIL — QuadREC browser UI regression'; }
 </script>

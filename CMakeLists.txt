@@ -26,7 +26,7 @@ endif()
 # Refuse stale single-app sdkconfigs: successful compilation must imply rollback support.
 if(NOT CONFIG_PARTITION_TABLE_CUSTOM OR NOT CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
    OR NOT CONFIG_BF_CAM_UART_ENABLED OR NOT CONFIG_BF_CAM_UART_BAUD EQUAL 115200)
-    message(FATAL_ERROR "RotorREC needs dual OTA partitions, rollback and UART at 115200. Use tools/passthrough.ps1 with a fresh build directory.")
+    message(FATAL_ERROR "QuadREC needs dual OTA partitions, rollback and UART at 115200. Use tools/passthrough.ps1 with a fresh build directory.")
 endif()
 if(IDF_TARGET STREQUAL "esp32c3")
     set(rr_partition_file "config/partitions-c3.csv")

@@ -1,10 +1,17 @@
-# RotorREC verification status
+# QuadREC verification status
 
-Updated 2026-12-26. [RotorREC 1.5.0](https://github.com/flosean/RotorREC/releases/tag/v1.5.0) is a software-tested release. Hardware verification is incomplete.
+Updated 2026-12-26. [QuadREC 1.5.1](https://github.com/flosean/QuadREC/releases/tag/v1.5.1) is a software-tested release. Hardware verification is incomplete.
+
+## 2026-12-26 Release 1.5.1
+
+- Clean ESP-IDF v5.5.5 builds produced a 1,654,896-byte C3-Zero application and a 2,124,448-byte C6-LCD-1.47 application. Both use the same board configuration, flash arguments and partition table as RotorREC 1.5.0. The Mini R1 and R4 builds were checked locally.
+- The Python and JavaScript clients from tag v1.5.0 loaded both QuadREC update ZIPs. Simulated transfers reproduced the full applications and requested verification of the new version and ELF fingerprint. The USB installers and update ZIPs carry identical applications for each board.
+- All 21 native test programs, 46 Python tests and one Tk test passed. Tests cover the GoPro pairing name and packet lengths, Wi-Fi credentials and the original protocol identifiers. The 79 Node tests passed against both release sets. Chrome and Edge passed simulated USB, Wi-Fi and offline tests, including Betaflight APIs 1.47, 1.48 and 1.49.
+- No hardware was flashed or flown. On the bench, check an upgrade from RotorREC, retained settings and camera pairings, the new Wi-Fi name with the saved password and a fresh GoPro pairing. Confirm recording and play back a test clip.
 
 ## 2026-12-26 Release 1.5.0
 
-- The [release tag](https://github.com/flosean/RotorREC/tree/v1.5.0) points to `3b7e43d90f688c0e45429459dc5876f5f0d2c1e0`. The sizes and SHA-256 digests of all seven GitHub assets matched the local originals. The downloaded files were byte-for-byte identical and passed package verification again.
+- The [release tag](https://github.com/flosean/QuadREC/tree/v1.5.0) points to `3b7e43d90f688c0e45429459dc5876f5f0d2c1e0`. The sizes and SHA-256 digests of all seven GitHub assets matched the local originals. The downloaded files were byte-for-byte identical and passed package verification again.
 - Clean ESP-IDF v5.5.5 builds produced a 1,654,960-byte C3-Zero application and a 2,124,512-byte C6-LCD-1.47 application. Both identify as 1.5.0. Their board configurations, partition tables and flash arguments match 1.4.1.
 - Python and JavaScript read the same update manifests. Both USB installers contain exactly the same applications as the corresponding update ZIPs. All eight embedded web files match the source on both boards. Package checks also covered SHA-256, bootloaders, OTA data, flash offsets, the offline pages and license notices.
 - All 21 native programs, 46 Python tests, one Tk test and 79 Node tests passed. The installer tests used the 1.5.0 release packages. Chrome and Edge passed simulated USB and Wi-Fi sessions. Both browsers also passed the offline USB tests and the offline Betaflight setup tests for MSP APIs 1.47, 1.48 and 1.49.
@@ -13,7 +20,7 @@ Updated 2026-12-26. [RotorREC 1.5.0](https://github.com/flosean/RotorREC/release
 
 ## 2026-12-26 Release 1.4.1
 
-- The [release tag](https://github.com/flosean/RotorREC/tree/v1.4.1) points to `de3bc35986759eb2c6ed56f0ac42c102aa0f4d75`. All seven GitHub assets matched the local sizes and SHA-256 digests. The downloaded files were byte-for-byte identical and passed the package checks again.
+- The [release tag](https://github.com/flosean/QuadREC/tree/v1.4.1) points to `de3bc35986759eb2c6ed56f0ac42c102aa0f4d75`. All seven GitHub assets matched the local sizes and SHA-256 digests. The downloaded files were byte-for-byte identical and passed the package checks again.
 
 - Clean ESP-IDF v5.5.5 builds produced a 1,635,792-byte C3-Zero application and a 2,105,360-byte C6-LCD-1.47 application. Both identify as 1.4.1. The board configurations, partition tables and flash arguments match 1.4.0. The Mini R1 and R4 builds remain local tests.
 - Python and JavaScript readers agreed on both update manifests. Both USB installers contain the same application bytes as the corresponding update ZIP. The six archives passed SHA-256 checks. Verification also covered bootloaders, OTA data, flash offsets, embedded web files and notices.
@@ -30,7 +37,7 @@ Updated 2026-12-26. [RotorREC 1.5.0](https://github.com/flosean/RotorREC/release
 
 ## 2026-12-26 Release 1.4.0
 
-- The [release tag](https://github.com/flosean/RotorREC/tree/v1.4.0) points to `9750d516dabfbd06f49eecd221be6957a27687cf`. All seven GitHub assets matched the local sizes and SHA-256 digests. The downloaded archives passed a second round of package validation.
+- The [release tag](https://github.com/flosean/QuadREC/tree/v1.4.0) points to `9750d516dabfbd06f49eecd221be6957a27687cf`. All seven GitHub assets matched the local sizes and SHA-256 digests. The downloaded archives passed a second round of package validation.
 - Clean ESP-IDF v5.5.5 builds produced a 1,629,616-byte C3-Zero application and a 2,099,168-byte C6-LCD-1.47 application. Both identify as 1.4.0. The board configurations match 1.3.0. Mini R1 and R4 were checked separately and remain test builds.
 - The Python and browser update readers agreed on each manifest. Checks covered the flash arguments, partitions, image digests, embedded web files and matching application bytes in the USB and update ZIPs. All six archives passed SHA-256 verification.
 - All 21 native programs, 45 Python tests and the Tk test passed. The 77 Node tests passed with both 1.3.0 and 1.4.0 firmware assets. Chrome and Edge each passed 102 simulated USB checks on source and offline pages, 87 source Wi-Fi checks and 28 setup checks per supported MSP API on each page type.
@@ -150,7 +157,7 @@ These local test builds retain the 1.3.0 version string. The published images an
 
 ## 2026-12-20 RotorREC 1.3.0 release
 
-The C3 and C6 builds used ESP-IDF v5.5.5, fresh build directories and the documented board defaults. These hashes identify the application binaries. For the six ZIP files, use [SHA256SUMS.txt](https://github.com/flosean/RotorREC/releases/download/v1.3.0/SHA256SUMS.txt). See the [setup review](setup-review.md) for design decisions and remaining checks.
+The C3 and C6 builds used ESP-IDF v5.5.5, fresh build directories and the documented board defaults. These hashes identify the application binaries. For the six ZIP files, use [SHA256SUMS.txt](https://github.com/flosean/QuadREC/releases/download/v1.3.0/SHA256SUMS.txt). See the [setup review](setup-review.md) for design decisions and remaining checks.
 
 | Board | Application size | Free slot space | Application SHA-256 |
 | --- | ---: | ---: | --- |
@@ -166,7 +173,7 @@ The C3 and C6 builds used ESP-IDF v5.5.5, fresh build directories and the docume
 
 ## 2026-12-16 RotorREC 1.2.0 release
 
-The release images were built from fresh build directories with ESP-IDF v5.5.5 and the published board defaults. Use the [package guide](build-and-flash.md#release-packages) to select the correct installation method. The hashes below identify the application binaries inside the packages. For downloaded ZIP files, use [SHA256SUMS.txt](https://github.com/flosean/RotorREC/releases/download/v1.2.0/SHA256SUMS.txt).
+The release images were built from fresh build directories with ESP-IDF v5.5.5 and the published board defaults. Use the [package guide](build-and-flash.md#release-packages) to select the correct installation method. The hashes below identify the application binaries inside the packages. For downloaded ZIP files, use [SHA256SUMS.txt](https://github.com/flosean/QuadREC/releases/download/v1.2.0/SHA256SUMS.txt).
 
 | Board | Application size in bytes | Application SHA-256 |
 | --- | --- | --- |

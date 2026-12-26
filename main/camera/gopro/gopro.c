@@ -420,10 +420,7 @@ static bool setup_camera(void)
     if (identified == EXCHANGE_FAILED ||
         (identified == EXCHANGE_REPLIED && s_rx[0].data[1] != 0)) return false;
     if (identified == EXCHANGE_NO_REPLY) ESP_LOGI(TAG, "Client identification reply absent; continuing as official SDK does");
-    /* RequestPairingFinish: result=SUCCESS(0), phoneName="RotorREC". */
-    const uint8_t pairing[] = {14, 0x03, 0x01, 0x08, 0x00, 0x12, 8,
-                              'R','o','t','o','r','R','E','C'};
-    if (exchange(3, pairing, 3000) != EXCHANGE_REPLIED || s_rx[3].used != 4 ||
+    if (exchange(3, gopro_pairing_finish, 3000) != EXCHANGE_REPLIED || s_rx[3].used != 4 ||
         memcmp(s_rx[3].data, (uint8_t[]){0x03, 0x81, 0x08, 0x01}, 4) != 0) return false;
     /* RequestGetCameraCapabilities has an empty protobuf body. A silent
      * legacy camera must still answer the normal status query before READY. */

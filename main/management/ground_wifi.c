@@ -66,7 +66,7 @@ esp_err_t ground_wifi_credentials(char ssid[33], char password[17])
 {
     uint8_t mac[6], key[8];
     TRY(esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP));
-    snprintf(ssid, 33, "RotorREC-%02X%02X%02X", mac[3], mac[4], mac[5]);
+    snprintf(ssid, 33, "QuadREC-%02X%02X%02X", mac[3], mac[4], mac[5]);
     nvs_handle_t handle;
     TRY(nvs_open("rr_wifi", NVS_READWRITE, &handle));
     size_t size = sizeof(key);

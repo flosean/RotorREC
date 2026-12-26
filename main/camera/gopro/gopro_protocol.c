@@ -3,6 +3,11 @@
 #include <string.h>
 #include <stdio.h>
 
+/* RequestPairingFinish: BLE payload length, command, SUCCESS, phoneName. */
+const uint8_t gopro_pairing_finish[] = {
+    13, 0x03, 0x01, 0x08, 0x00, 0x12, 7, 'Q','u','a','d','R','E','C'
+};
+
 const gopro_requests_t gopro_legacy = {
     .all_status = {1, GOPRO_QUERY_STATUS},
     .basic_status = {9, GOPRO_QUERY_STATUS, GOPRO_STATUS_BUSY, GOPRO_STATUS_ENCODING,

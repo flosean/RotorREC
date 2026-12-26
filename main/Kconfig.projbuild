@@ -1,4 +1,4 @@
-menu "RotorREC serial bridge"
+menu "QuadREC serial bridge"
 
 config BF_CAM_LCD
     bool
@@ -28,7 +28,7 @@ config BF_CAM_UART_BAUD
     default 115200
 
 config BF_CAM_MINI_R4
-    bool "RotorREC C3 Mini R4 with active-high green GPIO4 and red GPIO10"
+    bool "QuadREC C3 Mini R4 with active-high green GPIO4 and red GPIO10"
     depends on IDF_TARGET_ESP32C3
     default n
 

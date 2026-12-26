@@ -1,11 +1,11 @@
 <main id="main" tabindex="-1">
   <section class="card">
-    <h1>Set up RotorREC</h1>
+    <h1>Set up QuadREC</h1>
     <p>Use desktop Chrome or Edge for USB. Keep this guide open in a second tab while you work.</p>
     <div class="notice warning"><strong>Before connecting</strong><br>Remove the propellers, keep the flight controller disarmed and wait for the camera to finish saving.</div>
     <ol>
-      <li>In Betaflight Configurator, enable MSP at 115200 on the UART wired to RotorREC. Close Betaflight Configurator and any serial monitors.</li>
-      <li>Connect the flight controller (FC) by USB and check that RotorREC has power. On <strong>Device</strong>, enter the UART number, such as 2 for UART2. Leave it blank only if a single hardware UART has MSP enabled.</li>
+      <li>In Betaflight Configurator, enable MSP at 115200 on the UART wired to QuadREC. Close Betaflight Configurator and any serial monitors.</li>
+      <li>Connect the flight controller (FC) by USB and check that QuadREC has power. On <strong>Device</strong>, enter the UART number, such as 2 for UART2. Leave it blank only if a single hardware UART has MSP enabled.</li>
       <li>Choose <strong>Select port and connect</strong>, then the FC USB port. Radio recording and OSD updates pause during setup.</li>
       <li>Open <strong>Device → Settings</strong> to choose the camera protocol. If you changed the model, save it and wait for the restart. Let a saved camera reconnect. For a new pairing, put the intended camera in pairing mode and check its address before selecting it. On older firmware, a new GoPro search can clear the previous pairing.</li>
       <li>Use <strong>Recording</strong> to select and save the trigger. In <strong>OSD</strong>, preview the line count and text, then save them together. Firmware without a layout editor keeps the line count under Recording.</li>
@@ -20,7 +20,7 @@
     <p><strong>Reconnect</strong> — If the same FC stayed powered and is still in passthrough, expand <strong>Wiring and reconnection help</strong> and select <strong>Already in passthrough mode</strong>.</p>
     <p><strong>Find the switch and position the OSD</strong> — After disconnecting and power-cycling the FC, open <a href="bf-setup.html">Betaflight AUX and OSD setup</a>. Start with the recording switch off. Follow the prompts to identify the AUX channel, then assign the USER range in Betaflight Modes. Preview OSD positions before applying them. Check your goggles afterward.</p>
     <p><strong>Use a phone</strong> — On supported firmware, open <strong>Tools → Wi-Fi maintenance</strong> over USB. Save the hotspot details before restarting in Wi-Fi mode. Join the hotspot and open <code>http://192.168.4.1/</code> on your phone. Camera and FC communication pause in Wi-Fi mode. Choose <strong>Exit Wi-Fi</strong> when finished and power-cycle the FC after USB passthrough.</p>
-    <p><strong>Install or update</strong> — For a new board or version 1.0, <a href="install.html">install directly via ESP32 USB</a>. For a dual-slot module, connect through the FC, then open <strong>Tools → Update RotorREC firmware</strong>. Check the detected board and version before confirming. Back up drafts first. Keep power connected until verification finishes. The module hotspot still uses a local update ZIP.</p>
+    <p><strong>Install or update</strong> — For a new board or version 1.0, <a href="install.html">install directly via ESP32 USB</a>. For a dual-slot module, connect through the FC, then open <strong>Tools → Update QuadREC firmware</strong>. Check the detected board and version before confirming. Back up drafts first. Keep power connected until verification finishes. The module hotspot still uses a local update ZIP.</p>
   </section>
   <footer><a href="./">Back to configurator</a><a href="LICENSE">MIT license</a><a href="web-installer/licenses.txt">Installer credits</a><a href="firmware/notices.zip">Firmware notices</a></footer>
 </main>

@@ -1,8 +1,8 @@
 # Betaflight passthrough: camera selection and firmware updates
 
-Connect the computer to the **flight controller (FC) USB port** and select that port in the manager. Betaflight serial passthrough sends settings and firmware to RotorREC over its existing UART1 wiring. The manager works without BOOT or EN wiring and leaves the ESP ROM downloader unused.
+Connect the computer to the **flight controller (FC) USB port** and select that port in the manager. Betaflight serial passthrough sends settings and firmware to QuadREC over its existing UART1 wiring. The manager works without BOOT or EN wiring and leaves the ESP ROM downloader unused.
 
-RotorREC v1.5.0 supports saved USER assignments, recording modes, delayed stops, OSD templates, C3 LED brightness, battery and telemetry warnings, Link Pause and reset operations. See [camera settings](camera-settings.md) for commands and restart checks. If you already have the dual-slot layout from 1.1 or later, go straight to [update packages](#update-packages).
+QuadREC v1.5.1 supports saved USER assignments, recording modes, delayed stops, OSD templates, C3 LED brightness, battery and telemetry warnings, Link Pause and reset operations. See [camera settings](camera-settings.md) for commands and restart checks. If you already have the dual-slot layout from 1.1 or later, go straight to [update packages](#update-packages).
 
 The Python manager offers a wired GUI and CLI. [Wi-Fi maintenance](../tools/web-configurator/README.md#use-wi-fi-on-a-phone) uses the same update package. Camera and FC control are suspended in Wi-Fi mode.
 
@@ -30,7 +30,7 @@ Use common ground and an FC UART with MSP enabled at 115200. Some FCs do not sup
 
 ## Open the Chrome configurator
 
-Open the [hosted configurator](https://flosean.github.io/RotorREC/) in desktop Chrome or Edge, or use the [offline ZIP](https://github.com/flosean/RotorREC/releases/download/v1.5.0/RotorREC-1.5.0-configurator.zip). To run the source locally, start a static server from the repository root.
+Open the [hosted configurator](https://flosean.github.io/QuadREC/) in desktop Chrome or Edge, or use the [offline ZIP](https://github.com/flosean/QuadREC/releases/download/v1.5.1/QuadREC-1.5.1-configurator.zip). To run the source locally, start a static server from the repository root.
 
 ```sh
 python -m http.server 8000 --bind 127.0.0.1 --directory tools/web-configurator
@@ -38,7 +38,7 @@ python -m http.server 8000 --bind 127.0.0.1 --directory tools/web-configurator
 
 For a local server, open `http://127.0.0.1:8000`. In the configurator, select the FC serial port and the wired UART, then connect. A blank UART selects only a single eligible MSP UART. The browser handles the same camera selection, pairing, USER/OSD/LED/battery/Link Pause settings and update ZIPs as the Python manager. See the [browser guide](../tools/web-configurator/README.md) for reconnect, cancellation and test instructions. A hosted copy requires HTTPS. The ESP USB console is not this management port.
 
-The 1.5.0 web and Python tools recognize numeric port IDs, named UARTs and per-slot MSP settings. If Betaflight omits the baud rate, the tool reads the selected slot with a command such as `get msp_2_baud`. It only opens passthrough after confirming MSP at 115200 on the selected hardware UART. The check leaves the FC settings unchanged.
+The 1.5.1 web and Python tools recognize numeric port IDs, named UARTs and per-slot MSP settings. If Betaflight omits the baud rate, the tool reads the selected slot with a command such as `get msp_2_baud`. It only opens passthrough after confirming MSP at 115200 on the selected hardware UART. The check leaves the FC settings unchanged.
 
 ## Open the Python manager
 
@@ -50,7 +50,7 @@ python tools/rotorrec_manager.py gui
 ```
 
 1. Close Betaflight Configurator / serial monitors.
-2. Select the FC port and the UART wired to RotorREC. A blank UART field auto-selects only when exactly one hardware UART is configured for MSP. The tool never probes every attached peripheral.
+2. Select the FC port and the UART wired to QuadREC. A blank UART field auto-selects only when exactly one hardware UART is configured for MSP. The tool never probes every attached peripheral.
 3. Use **Read status**, **Save camera & restart**, **Pair camera**, or **Update firmware**.
 4. Read status to populate the actual camera selection and settings. After the first connection, the GUI checks “already in passthrough” automatically for subsequent operations. Changing port/UART clears that check; uncheck it manually after power-cycling the same FC.
 5. When finished, power-cycle the **FC** to leave passthrough and restore MSP/OSD/USER control. Restarting only the ESP cannot exit FC passthrough.
@@ -94,16 +94,16 @@ python tools/rotorrec_manager.py --port COM7 --direct pair --address AA:BB:CC:DD
 
 ## Update packages
 
-For an existing dual-slot installation, download the [v1.5.0 update ZIP for your board](build-and-flash.md#release-packages). Keep the ZIP intact and select it in the manager. The full USB installation package cannot be used for this step.
+For an existing dual-slot installation, download the [v1.5.1 update ZIP for your board](build-and-flash.md#release-packages). Keep the ZIP intact and select it in the manager. The full USB installation package cannot be used for this step.
 
 If you built the firmware locally, use `pack` to create an update ZIP. The second command sends it through the FC on COM7, UART2. Substitute your port and UART or use `--direct` if the FC is already in passthrough.
 
 ```sh
-python tools/rotorrec_manager.py pack build-passthrough-c3/rotorrec_esp32c3.bin build-passthrough-c3/rotorrec-c3-update.zip
-python tools/rotorrec_manager.py --port COM7 --uart 2 update build-passthrough-c3/rotorrec-c3-update.zip
+python tools/rotorrec_manager.py pack build-passthrough-c3/rotorrec_esp32c3.bin build-passthrough-c3/quadrec-c3-update.zip
+python tools/rotorrec_manager.py --port COM7 --uart 2 update build-passthrough-c3/quadrec-c3-update.zip
 ```
 
-For C6 use `build-passthrough-c6/rotorrec_esp32c6.bin`. Only matching RotorREC app images are accepted. A ZIP contains exactly `manifest.json` and `app.bin`; the manifest includes board, protocol/layout versions, file size, SHA-256 and ELF fingerprint. These checks detect corruption/mismatch; they are not a publisher signature. Use trusted local build/release files.
+For C6 use `build-passthrough-c6/rotorrec_esp32c6.bin`. Only matching QuadREC app images are accepted. A ZIP contains exactly `manifest.json` and `app.bin`; the manifest includes board, protocol/layout versions, file size, SHA-256 and ELF fingerprint. These checks detect corruption/mismatch; they are not a publisher signature. Use trusted local build/release files.
 
 The inactive slot receives 1024-byte chunks with incremental erase and stop-and-wait ACKs. The receiver rejects incorrect offsets, oversized/mismatched images and damaged frames. An exact retransmission returns the previous response without repeating a write, pairing or settings commit. After full SHA-256 and ESP-IDF image validation, it switches the boot slot. The tool then restarts the ESP and checks both version **and ELF fingerprint**, including same-version updates, before reporting completion.
 
@@ -119,7 +119,7 @@ Wire layout, little endian: `RREC` magic (4), version `1` (1), command (1), nonz
 
 BEGIN is `<size:u32, layout:u32, board:char[32], version:char[32], sha256:byte[32]>`. DATA is `<offset:u32, bytes>`, maximum 1024 data bytes. Strings are NUL-padded. Camera IDs are 1=R SDK, 2=Action 2, 3=GoPro and 4=Osmo Nano. The first DATA chunk must contain the full image/app descriptor (at least 288 bytes). Bootloader and partition-table changes require USB installation and a new layout version.
 
-| Command | Operation in v1.5.0 |
+| Command | Operation in v1.5.1 |
 | --- | --- |
 | 12 | Read telemetry JSON. Unavailable values are `null`. |
 | 13, 14 | Read active and saved OSD templates (257 bytes each), or save one template block. |

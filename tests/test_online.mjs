@@ -76,6 +76,7 @@ for (const board of boards) {
     assert.equal(await detectBoard(loader), board);
     const release = await latestRelease();
     const pkg = await getUpdate(release, board);
+    assert.equal(pkg.metadata.product, 'RotorREC'); // Stable protocol v1 identity.
     assert.equal(pkg.metadata.board, board.id);
     assert.equal(pkg.metadata.elf_sha256, release.boards[board.id].elf_sha256);
     const files = await prepareInstall(board, release);

@@ -24,7 +24,7 @@
 #include "platform/status_led.h"
 #endif
 
-static const char *TAG = "RotorREC";
+static const char *TAG = "QuadREC";
 
 static void startup_timeout(void *unused)
 {
@@ -49,7 +49,7 @@ void app_main(void)
         return;
     }
     if (bf_result != ESP_OK) ESP_LOGE(TAG, "UART management failed: %s", esp_err_to_name(bf_result));
-    ESP_LOGI(TAG, "RotorREC %s", esp_app_get_description()->version);
+    ESP_LOGI(TAG, "QuadREC %s", esp_app_get_description()->version);
     assert(betaflight_protocol_self_check());
 #ifdef CONFIG_BF_CAM_LCD
     display_init();

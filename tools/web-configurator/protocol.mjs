@@ -108,7 +108,7 @@ export function decodeLayout(bytes) {
   encodeLayout(rows); return rows;
 }
 export async function imageMetadata(image) {
-  if (image.length < 288 || image.length > 0x3f0000 || image[0] !== 0xe9 || view(image).getUint32(32, true) !== 0xabcd5432) throw new Error('Use a RotorREC app image. Combined factory images are unsupported.');
+  if (image.length < 288 || image.length > 0x3f0000 || image[0] !== 0xe9 || view(image).getUint32(32, true) !== 0xabcd5432) throw new Error('Use a QuadREC app image. Combined factory images are unsupported.');
   const field = offset => { const bytes = image.subarray(offset, offset + 32), end = bytes.indexOf(0); if (end < 0 || bytes.subarray(0, end).some(b => b > 127)) throw new Error('Invalid firmware image description.'); return decoder.decode(bytes.subarray(0, end)); };
   const board = field(80), version = field(48);
   if (!Object.hasOwn(BOARDS, board) || !/^[A-Za-z0-9_.+\-]{1,31}$/.test(version) || view(image).getUint16(12, true) !== BOARDS[board]) throw new Error('Unsupported board or chip.');
@@ -369,7 +369,7 @@ function mspPort(text, requested) {
     ports.push({uart: Number(target.slice(4)), target, baudKey, baud: settings.get(baudKey)});
   }
   const matches = requested === '' ? ports : ports.filter(p => p.uart === Number(requested));
-  if (matches.length !== 1) throw new Error(`Select the UART connected to RotorREC. Available MSP ports (${ports.map(p => 'UART' + p.uart).join(', ') || 'none'}).`);
+  if (matches.length !== 1) throw new Error(`Select the UART connected to QuadREC. Available MSP ports (${ports.map(p => 'UART' + p.uart).join(', ') || 'none'}).`);
   return matches[0];
 }
 function checkedUart(port) {

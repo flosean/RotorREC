@@ -1,6 +1,6 @@
-# Set up and use RotorREC
+# Set up and use QuadREC
 
-This guide covers installation, recording, maintenance and recovery for RotorREC v1.5.0. Start on the bench with the **propellers removed**. Keep the camera in view so you can check its recording indicator and play back a test clip. The [verification log](verification-status.md) separates hardware observations from software tests.
+This guide covers installation, recording, maintenance and recovery for QuadREC v1.5.1. Start on the bench with the **propellers removed**. Keep the camera in view so you can check its recording indicator and play back a test clip. The [verification log](verification-status.md) separates hardware observations from software tests.
 
 ## 1. Check your equipment and wiring
 
@@ -19,13 +19,13 @@ Power the ESP32 from its own USB port for initial tests. If you later use FC pow
 | --- | --- | --- |
 | ESP32 | First installation, partition migration, recovery and logs | ESP-IDF `flash` and `monitor` |
 | FC | Ports, Modes and OSD placement | Betaflight Configurator |
-| FC | Camera selection, pairing, settings and later firmware updates | RotorREC manager or web configurator, with Betaflight Configurator closed |
+| FC | Camera selection, pairing, settings and later firmware updates | QuadREC manager or web configurator, with Betaflight Configurator closed |
 
 The Python option `--direct` means the FC is already forwarding the module's UART. The ESP32 USB port is a console. Normal recording needs no computer.
 
 ## 2. Install the ESP32 firmware
 
-Choose your board's [v1.5.0 release package](build-and-flash.md#release-packages). For a blank board or an upgrade from 1.0, extract the USB ZIP and follow its `INSTALL.md`. If the module already uses the dual-slot layout from 1.1 or later, use the intact update ZIP through the [manager](passthrough.md#update-packages).
+Choose your board's [v1.5.1 release package](build-and-flash.md#release-packages). For a blank board or an upgrade from 1.0, extract the USB ZIP and follow its `INSTALL.md`. If the module already uses the dual-slot layout from 1.1 or later, use the intact update ZIP through the [manager](passthrough.md#update-packages).
 
 To build and flash from source instead, open an initialized ESP-IDF v5.5.5 PowerShell terminal in the project root. Replace `COMxx` with the ESP32 port. For the LCD board, use `-Board c6` in both commands.
 
@@ -36,22 +36,22 @@ To build and flash from source instead, open an initialized ESP-IDF v5.5.5 Power
 
 A blank board or an upgrade from 1.0 requires a full `flash`. It writes the bootloader, partition table, OTA metadata and application. An app `.bin` or update ZIP alone cannot migrate a single-slot installation. A normal flash preserves nonvolatile storage (NVS), including saved pairings. Avoid `erase-flash` during routine updates.
 
-Check that verification succeeds, the log shows `RotorREC 1.5.0` and the expected UART pins, and the board starts without a reboot loop. Look for the C3 status LED or C6 display. A failed camera scan is expected when no camera is available.
+Check that verification succeeds, the log shows `QuadREC 1.5.1` and the expected UART pins, and the board starts without a reboot loop. Look for the C3 status LED or C6 display. A failed camera scan is expected when no camera is available.
 
 If automatic download mode fails, hold BOOT, press and release RESET, then release BOOT. Check the port again in case it changed. Use Ctrl+] to leave the monitor. See [building and flashing](build-and-flash.md).
 
 ## 3. Configure Betaflight
 
-Use Betaflight 2025.12 or later. RotorREC checks for `BTFL` and MSP API major 1 with minor 47 or higher. Record the FC model and firmware version, then back up your settings in Betaflight Configurator.
+Use Betaflight 2025.12 or later. QuadREC checks for `BTFL` and MSP API major 1 with minor 47 or higher. Record the FC model and firmware version, then back up your settings in Betaflight Configurator.
 
-1. In **Ports**, enable standard MSP at 115200 on the UART wired to RotorREC. Save and reboot.
-2. In **Modes**, assign your AUX switch range to **USER1**. Move the switch and verify the active range. If you choose USER2–USER4, select the same USER in RotorREC.
-3. In the active **OSD** profile, position Custom Messages 1 and 2. Add 3 and 4 for [four-line output](camera-settings.md#four-line-osd). Keep the existing VTX and goggles OSD path. RotorREC sends text to the FC and does not act as a DisplayPort device.
+1. In **Ports**, enable standard MSP at 115200 on the UART wired to QuadREC. Save and reboot.
+2. In **Modes**, assign your AUX switch range to **USER1**. Move the switch and verify the active range. If you choose USER2–USER4, select the same USER in QuadREC.
+3. In the active **OSD** profile, position Custom Messages 1 and 2. Add 3 and 4 for [four-line output](camera-settings.md#four-line-osd). Keep the existing VTX and goggles OSD path. QuadREC sends text to the FC and does not act as a DisplayPort device.
 4. Close Betaflight Configurator. Hold the switch inactive for at least 200 ms. Check the ESP32 log for the API and USER selection, then check camera status and battery in the goggles once paired.
 
 ### If USER is missing
 
-Run `get pinio_box` and `resource` in the Betaflight CLI. Check that the FC firmware includes PinioBox. The permanent IDs for USER1–USER4 are 40–43. Preserve existing assignments, especially VTX power control. RotorREC only reads the mode and needs no physical GPIO assigned to USER.
+Run `get pinio_box` and `resource` in the Betaflight CLI. Check that the FC firmware includes PinioBox. The permanent IDs for USER1–USER4 are 40–43. Preserve existing assignments, especially VTX power control. QuadREC only reads the mode and needs no physical GPIO assigned to USER.
 
 **Use this example only if the current value is `255,255,255,255` and the first PINIO resource is unused.**
 
@@ -62,13 +62,13 @@ save
 
 Otherwise, change only a confirmed free entry. If all four are occupied, resolve the conflict first. See [Betaflight PinioBox](https://betaflight.com/docs/wiki/guides/current/Pinio-and-PinioBox) and [UART and OSD setup](betaflight-setup.md).
 
-RotorREC reads each required [MSP BOXIDS page](https://github.com/betaflight/betaflight/blob/master/src/main/msp/msp.c) in [groups of 32](https://github.com/betaflight/betaflight/blob/master/src/main/msp/msp_box.c). A failed page prevents use of an incomplete mode map. Available modes depend on the FC build.
+QuadREC reads each required [MSP BOXIDS page](https://github.com/betaflight/betaflight/blob/master/src/main/msp/msp.c) in [groups of 32](https://github.com/betaflight/betaflight/blob/master/src/main/msp/msp_box.c). A failed page prevents use of an incomplete mode map. Available modes depend on the FC build.
 
 ## 4. Select and pair a camera
 
-Charge the camera, check storage and record a playable clip with its own button first. Wake the target camera, disconnect competing apps and remotes, and keep other cameras out of pairing mode. RotorREC uses one selected protocol at a time. A new installation defaults to Action 2. An update preserves the previous selection.
+Charge the camera, check storage and record a playable clip with its own button first. Wake the target camera, disconnect competing apps and remotes, and keep other cameras out of pairing mode. QuadREC uses one selected protocol at a time. A new installation defaults to Action 2. An update preserves the previous selection.
 
-Use the [desktop web configurator](https://flosean.github.io/RotorREC/) in Chrome or Edge, or launch the Python GUI with Python 3.10 or later and tkinter.
+Use the [desktop web configurator](https://flosean.github.io/QuadREC/) in Chrome or Edge, or launch the Python GUI with Python 3.10 or later and tkinter.
 
 ```powershell
 python -m pip install pyserial==3.5
@@ -127,8 +127,8 @@ Disarm and confirm the camera has stopped before maintenance. Known armed, fails
 | `CAM STATUS ?` or `STATUS UNKNOWN` | Check the camera mode and connection. Neither idle nor recording has been confirmed. |
 | `CAM BUSY` | Allow saving or other work to finish before pressing again. |
 | `CAM NO LINK` | Check camera power, range, pairing and the selected protocol. |
-| `!REC FAILED`, `!NOT STOPPED` or `!REC UNKNOWN` | RotorREC could not confirm the start, stop or final state. Check the camera directly. Avoid repeated toggles. |
-| `!REC STOPPED` | RotorREC saw a stop it did not request. This can include the camera's own button. Check the clip. |
+| `!REC FAILED`, `!NOT STOPPED` or `!REC UNKNOWN` | QuadREC could not confirm the start, stop or final state. Check the camera directly. Avoid repeated toggles. |
+| `!REC STOPPED` | QuadREC saw a stop it did not request. This can include the camera's own button. Check the clip. |
 
 Storage, mode, temperature and time warnings can replace the main status. A tilde marks estimated elapsed time on Action 2. Unavailable telemetry appears as unknown.
 
@@ -151,7 +151,7 @@ Record a separate clip with BOOT, USER and the camera button. Stop, wait for sav
 
 ### Settings and phone access
 
-Read the current settings before editing. Save and restart, then verify the values. Four-line output also needs Custom Messages 3 and 4 positioned in Betaflight. After you return to two lines, RotorREC keeps clearing lines 3 and 4 to avoid stale text.
+Read the current settings before editing. Save and restart, then verify the values. Four-line output also needs Custom Messages 3 and 4 positioned in Betaflight. After you return to two lines, QuadREC keeps clearing lines 3 and 4 to avoid stale text.
 
 On the wired web configurator, choose **Show Wi-Fi details** and save the network name and password. Choose **Restart in Wi-Fi mode** or use BOOT. The C6 displays the connection details and the C3 prints them on its USB console. Join the network, stay connected without internet, open `http://192.168.4.1` and choose **Connect over Wi-Fi**.
 

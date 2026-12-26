@@ -1,6 +1,6 @@
 # ESP32-C3-Zero
 
-The headless RotorREC board uses the Waveshare ESP32-C3-Zero (C3FH4, 4 MB flash). It shares camera and Betaflight logic with C6 and does not compile LCD or LVGL dependencies.
+The headless QuadREC board uses the Waveshare ESP32-C3-Zero (C3FH4, 4 MB flash). It shares camera and Betaflight logic with C6 and does not compile LCD or LVGL dependencies.
 
 ## Controls
 

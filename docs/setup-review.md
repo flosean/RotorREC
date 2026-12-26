@@ -1,6 +1,6 @@
 # RotorREC setup and reliability review
 
-RotorREC 1.3.0 changes since [v1.2.0](https://github.com/flosean/RotorREC/releases/tag/v1.2.0).
+RotorREC 1.3.0 changes since [v1.2.0](https://github.com/flosean/QuadREC/releases/tag/v1.2.0).
 
 ## Design choices
 

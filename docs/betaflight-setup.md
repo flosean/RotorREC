@@ -4,9 +4,9 @@
 
 ## Operation
 
-In the default USER mode, activating **USER1** requests a start and deactivating it requests a stop. Select USER1–4 in RotorREC and set the AUX channel, direction and range in Betaflight Modes.
+In the default USER mode, activating **USER1** requests a start and deactivating it requests a stop. Select USER1–4 in QuadREC and set the AUX channel, direction and range in Betaflight Modes.
 
-RotorREC v1.5.0 also supports ARM, Button, Combi and Off. ARM and Combi use the flight controller's armed state. You can enable automatic start and stop independently and delay stopping by 0–30 seconds after disarm. Rearming cancels the delay. See [camera settings](camera-settings.md) for details.
+QuadREC v1.5.1 also supports ARM, Button, Combi and Off. ARM and Combi use the flight controller's armed state. You can enable automatic start and stop independently and delay stopping by 0–30 seconds after disarm. Rearming cancels the delay. See [camera settings](camera-settings.md) for details.
 
 After startup, UART loss, RXLOSS, or FAILSAFE recovery, hold USER1 inactive for at least 200 ms before activating control. This initial inactive position does not stop an existing recording. During normal operation, each stable mode change produces one explicit start or stop request; a failed request does not cause repeated toggling.
 
@@ -26,12 +26,12 @@ Connect GND to GND. C3 GPIO18/19 are USB pins and must not use the C6 wiring. Se
 - Use 3.3 V logic, 115200 baud, 8N1, no inversion, and no flow control. USB remains available for power and logs.
 - For initial bench tests, power the ESP32 over USB. Do not connect battery voltage to GPIO or combine supplies without checking the power circuit.
 - Select an unused FC UART and enable standard bidirectional MSP at the same baud rate. Do not share a receiver, GPS, or video transmitter UART.
-- RotorREC writes Custom Messages to the FC; the existing video transmitter/goggles OSD path stays in place. The ESP32 is not a DisplayPort video device.
-- The supported update images require the fixed board pins above and UART enabled at 115200; CMake rejects changes to these settings even if `menuconfig` exposes them. Set the initial USER1-USER4 default (permanent IDs 40-43) in `RotorREC serial bridge`, or save a USER override with the manager without rebuilding.
+- QuadREC writes Custom Messages to the FC; the existing video transmitter/goggles OSD path stays in place. The ESP32 is not a DisplayPort video device.
+- The supported update images require the fixed board pins above and UART enabled at 115200; CMake rejects changes to these settings even if `menuconfig` exposes them. Set the initial USER1-USER4 default (permanent IDs 40-43) in `QuadREC serial bridge`, or save a USER override with the manager without rebuilding.
 
 ## Automatic UART direction
 
-RotorREC 1.5.0 checks the two module signal pins on every boot. It keeps the board's pin pair and 115200 baud. Select the wired FC UART number as before. This feature cannot detect a different port, a different baud rate, inversion, or incorrect power or ground wiring.
+QuadREC 1.5.1 checks the two module signal pins on every boot. It keeps the board's pin pair and 115200 baud. Select the wired FC UART number as before. This feature cannot detect a different port, a different baud rate, inversion, or incorrect power or ground wiring.
 
 | Module | Standard TX / RX | Swapped TX / RX |
 | --- | --- | --- |
@@ -39,9 +39,9 @@ RotorREC 1.5.0 checks the two module signal pins on every boot. It keeps the boa
 | C6-LCD-1.47 | GPIO18 / GPIO19 | GPIO19 / GPIO18 |
 | Mini R1 and R4 | GPIO21 / GPIO20 | GPIO20 / GPIO21 |
 
-RotorREC starts with both pins as inputs and checks how they respond to weak pull resistors. Three consistent samples select a candidate. Camera automation and OSD still require a supported MSP API and a Betaflight identity. The module keeps the selected direction after a successful handshake through link loss and maintenance. It checks again at the next boot. Disconnect power before changing wires.
+QuadREC starts with both pins as inputs and checks how they respond to weak pull resistors. Three consistent samples select a candidate. Camera automation and OSD still require a supported MSP API and a Betaflight identity. The module keeps the selected direction after a successful handshake through link loss and maintenance. It checks again at the next boot. Disconnect power before changing wires.
 
-In Auto, if both lines stay high, the module listens for a valid RotorREC management HELLO and keeps checking the pins. A USB passthrough connection can identify the direction for that boot. A silent FC with strong pull-ups on both pins may still fail to establish MSP at the next cold start.
+In Auto, if both lines stay high, the module listens for a valid QuadREC management HELLO and keeps checking the pins. A USB passthrough connection can identify the direction for that boot. A silent FC with strong pull-ups on both pins may still fail to establish MSP at the next cold start.
 
 ### Manual direction
 
@@ -60,10 +60,10 @@ Automatic detection runs in application firmware. It provides no protection duri
 
 ## Flight controller setup
 
-1. Enable MSP at 115200 baud on the selected UART. RotorREC checks `BTFL` and MSP API major 1, minor >=47 before controlling the camera. The target is Betaflight 2025.12 or newer.
+1. Enable MSP at 115200 baud on the selected UART. QuadREC checks `BTFL` and MSP API major 1, minor >=47 before controlling the camera. The target is Betaflight 2025.12 or newer.
 2. Use the desktop [AUX detector](../tools/web-configurator/README.md#find-the-recording-switch) to identify the switch and direction. Assign **USER1** to the desired range in Betaflight Modes. Repeat detection to check actual USER activation.
-3. If USER1 is missing, check PINIO/USER support and existing `pinio_box` assignments. Betaflight exposes USER modes monitored by PinioBox. Do not overwrite all assignments or repurpose existing PINIO resources; some boards use them for video transmitter power. Select an unused USER mode and match its ID in RotorREC if needed.
-4. Enable and position **Custom Message 1** and **Custom Message 2** in the OSD layout. Optional four-line mode also requires 3/4. Fresh two-line setups leave 3/4 untouched; after four-line use, RotorREC continues clearing its previously owned 3/4 in two-line mode. See [camera settings](camera-settings.md).
+3. If USER1 is missing, check PINIO/USER support and existing `pinio_box` assignments. Betaflight exposes USER modes monitored by PinioBox. Do not overwrite all assignments or repurpose existing PINIO resources; some boards use them for video transmitter power. Select an unused USER mode and match its ID in QuadREC if needed.
+4. Enable and position **Custom Message 1** and **Custom Message 2** in the OSD layout. Optional four-line mode also requires 3/4. Fresh two-line setups leave 3/4 untouched; after four-line use, QuadREC continues clearing its previously owned 3/4 in two-line mode. See [camera settings](camera-settings.md).
 
 ## OSD display
 
@@ -74,7 +74,7 @@ Automatic detection runs in application firmware. It provides no protection duri
 
 Recording status comes from the camera, not from switch position or command acknowledgement. Action 2 battery data represents the verified camera percentage; separate camera/display-module battery values are not claimed.
 
-Text updates when changed and is resent on reconnection. A five-second RAM refresh restores text after an FC restart too fast to be detected by polling. RotorREC never writes EEPROM. OSD writes require acknowledgements; failed writes remain eligible for retry, while rejection suspends OSD writes until a new MSP session.
+Text updates when changed and is resent on reconnection. A five-second RAM refresh restores text after an FC restart too fast to be detected by polling. QuadREC never writes EEPROM. OSD writes require acknowledgements; failed writes remain eligible for retry, while rejection suspends OSD writes until a new MSP session.
 
 **If the ESP32 loses power or the UART cable disconnects, it cannot clear the FC's last text. Custom Messages may remain visible because there is no FC-side TTL. A static `CAM REC` is not proof that the module is still connected.** BLE loss with working UART can update the text to `CAM NO LINK`.
 

@@ -101,7 +101,7 @@ C3 builds exclude display dependencies. The C3-Zero wrapper delegates to the `c3
 - The web configurator shares one protocol implementation across USB and Wi-Fi. The optional INFO fields `profile_save_error` and `camera_busy` report target storage failures and the firmware's maintenance gate. The receiver rechecks that gate when handling a command. A cached page state cannot authorize a write.
 - [setup.mjs](../tools/web-configurator/setup.mjs) decides which controls apply to the active adapter, mode and firmware. It also builds the illustrative OSD preview. [app.mjs](../tools/web-configurator/app.mjs) manages the session and separates status refreshes from loading saved settings. Disconnect clears telemetry and credentials except for the explicit Wi-Fi handoff.
 - The standalone desktop pages use the same source modules via an import map. [build_configurator.py](../tools/build_configurator.py) collects the dependencies for each page. The ESP serves the main page and its modules directly. The separate Betaflight tool requires desktop USB.
-- Betaflight OSD placement uses the same coordinates for preview and overlap checks. Placement on the FC is independent of the four text templates stored on RotorREC. An unchanged preview cannot trigger an EEPROM save.
+- Betaflight OSD placement uses the same coordinates for preview and overlap checks. Placement on the FC is independent of the four text templates stored on QuadREC. An unchanged preview cannot trigger an EEPROM save.
 
 See the [setup and reliability review](setup-review.md) for the implementation choices, remaining risks and bench checks.
 
@@ -124,3 +124,7 @@ The board's ST7789 and LVGL port, including the rotated 34-pixel offset, 320x20 
 ## Adding a camera
 
 Keep new protocol implementations behind the existing connect, explicit recording request and state-query interface. Each board image includes all four adapters. The manager saves the selected protocol in NVS and restarts the ESP. Automatic cross-brand discovery and simultaneous camera control are not implemented. See [camera settings](camera-settings.md) for user-facing controls.
+
+## QuadREC compatibility with RotorREC
+
+Version 1.5.1 changes the public name. Protocol v1 keeps `RREC` framing, the `RotorREC` product ID in device replies and update manifests, the `rotorrec_*` ESP application names and the `X-RotorREC` Wi-Fi header. Keep these identifiers stable so existing updaters can install and verify new images. The NVS namespaces, partition layout and board checks are unchanged. The visible hotspot prefix and GoPro pairing name use QuadREC.

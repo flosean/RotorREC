@@ -42,13 +42,13 @@ def main():
     files = {name: bundle(name) for name in ("index.html", "bf-setup.html")}
     files["LICENSE"] = (ROOT / "LICENSE").read_text(encoding="utf-8")
     files["README.md"] = (
-        "# RotorREC offline configurator\n\nExtract the ZIP first. Open index.html in desktop "
+        "# QuadREC offline configurator\n\nExtract the ZIP first. Open index.html in desktop "
         "Chrome or Edge. Keep both HTML files together. No server or installation is required. "
         "This ZIP is a desktop tool and cannot be flashed to a module.\n\n"
         "Remove the propellers and keep the flight controller disarmed. Use its USB port. "
         "After passthrough, disconnect all power, including USB, before restarting the flight controller.\n"
     )
-    archive = OUTPUT / "RotorREC-Configurator.zip"
+    archive = OUTPUT / "QuadREC-Configurator.zip"
     with ZipFile(archive, "w", compression=ZIP_DEFLATED) as package:
         for name, content in files.items():
             (OUTPUT / name).write_bytes(content.encode("utf-8"))
