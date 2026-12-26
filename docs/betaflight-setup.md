@@ -6,11 +6,11 @@
 
 In the default USER mode, activating **USER1** requests a start and deactivating it requests a stop. Select USER1–4 in RotorREC and set the AUX channel, direction and range in Betaflight Modes.
 
-RotorREC v1.3.0 also supports ARM, Button, Combi and Off. ARM and Combi use the flight controller's armed state. You can enable automatic start and stop independently and delay stopping by 0–30 seconds after disarm. Rearming cancels the delay. See [camera settings](camera-settings.md) for details.
+RotorREC v1.4.0 also supports ARM, Button, Combi and Off. ARM and Combi use the flight controller's armed state. You can enable automatic start and stop independently and delay stopping by 0–30 seconds after disarm. Rearming cancels the delay. See [camera settings](camera-settings.md) for details.
 
 After startup, UART loss, RXLOSS, or FAILSAFE recovery, hold USER1 inactive for at least 200 ms before activating control. This initial inactive position does not stop an existing recording. During normal operation, each stable mode change produces one explicit start or stop request; a failed request does not cause repeated toggling.
 
-In USER mode, if the camera is not ready, the current switch intent waits for readiness and valid status. A newer switch position replaces it. Invalid FC data clears unexecuted switch edges and requires a return to the inactive position. A previously accepted pending STOP remains saved and waits for valid FC/camera status before retrying an explicit stop; never a blind toggle. Camera buttons and BOOT remain available. ARM mode can retry its requested start after 20 seconds with fresh status; an accepted manual stop overrides that intent until a new ARM transition.
+In USER mode, the current switch request waits for camera readiness and valid status. A newer switch position replaces it. Invalid FC data clears unexecuted switch edges and requires a return to the inactive position. During the same control session an accepted STOP waits for valid FC and camera status. After a restart, current source builds show [a reminder if the camera is still recording](camera-settings.md#changing-batteries). Camera buttons and BOOT remain available. ARM mode can retry its requested start after 20 seconds with fresh status. An accepted manual stop overrides that intent until a new ARM transition.
 
 The desktop [OSD placement tool](../tools/web-configurator/README.md) reads the FC identity, modes, canvas and Custom Message positions. It writes only an explicitly reviewed placement, rechecks disarmed/failsafe status before each write and save, and verifies the result. UART and USER assignments remain in Betaflight Configurator. This tool is separate from module Wi-Fi maintenance.
 
@@ -31,7 +31,7 @@ Connect GND to GND. C3 GPIO18/19 are USB pins and must not use the C6 wiring. Se
 
 ## Automatic UART direction
 
-The local test build checks the two module signal pins on every boot. It keeps the board's pin pair and 115200 baud. Select the wired FC UART number as before. This feature cannot detect a different port, a different baud rate, inversion, or incorrect power or ground wiring.
+RotorREC 1.4.0 checks the two module signal pins on every boot. It keeps the board's pin pair and 115200 baud. Select the wired FC UART number as before. This feature cannot detect a different port, a different baud rate, inversion, or incorrect power or ground wiring.
 
 | Module | Standard TX / RX | Swapped TX / RX |
 | --- | --- | --- |

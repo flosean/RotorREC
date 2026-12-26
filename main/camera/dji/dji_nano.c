@@ -120,6 +120,9 @@ static void camera_status(const uint8_t *p, uint32_t now)
     c->saving = bits == 0xc0 || bits == 0x40;
     c->recording = v->recording = v->video_mode && bits == 0x80;
     c->recording_valid = v->recording_valid = v->video_mode && (p[0] & 1) && !c->saving;
+    /* Keep the adjacent bytes for ground diagnostics only. */
+    memcpy(v->nano_time_bytes, p + 17, 4);
+    memcpy(v->nano_time_bytes + 4, p + 29, 4);
     v->record_time = le16(p + 29);
     v->record_time_valid = c->recording_valid && c->recording && v->record_time != UINT16_MAX;
     uint32_t total = le32(p + 5);

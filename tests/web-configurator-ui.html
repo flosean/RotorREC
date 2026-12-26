@@ -77,6 +77,11 @@ const port = {
       deviceSequence = packet.sequence;
       const data = new DataView(packet.payload.buffer, packet.payload.byteOffset, packet.payload.byteLength);
       if (packet.command === CMD.CAMERA) selectedCamera = packet.payload[0];
+      if (packet.command === CMD.DJI_WAKE) {
+        if (state.camera !== 1 || packet.payload.length !== 8 ||
+            packet.payload.slice(1).join(',') !== '24,35,23,10,1,254,1') throw Error('Wrong wake target');
+        state.dji_wake = packet.payload[0];
+      }
       if (packet.command === CMD.SCAN) pickerState = 'ready';
       if (packet.command === CMD.CANCEL_SCAN) pickerState = 'idle';
       if (packet.command === CMD.CHOOSE) {
@@ -104,6 +109,10 @@ const port = {
         packet.command === CMD.NEARBY ? utf8.encode(JSON.stringify({id: 987, state: pickerState,
           cameras: pickerState === 'ready' ? nearby : []})) :
         packet.command === CMD.OSD_LAYOUT ? layouts :
+        packet.command === CMD.DIAGNOSTICS ? utf8.encode(JSON.stringify(wifiTest ?
+          {wait: 'Wi-Fi setup. No flight data this boot', sample_age_s: null} :
+          {wait: 'Hold the USER switch low for 200 ms', sample_age_s: 23, stop: 'Stop failed', stop_age_s: 29,
+           blocked: '!SD FULL', blocked_age_s: 18, rec_age_s: 32, retry_age_s: 16})) :
         packet.command === CMD.TELEMETRY ? utf8.encode(JSON.stringify({record_time: 70, record_time_estimated: 1,
           remain_time: null, remain_capacity: 0, parameters: '4K 60', warnings: state.camera === 4 ? 2048 : 3,
           ...extraTelemetry})) : new Uint8Array();
@@ -185,6 +194,8 @@ try {
   if (!wifiTest) check(cli.size === 0 && requests[0] === CMD.HELLO, 'named UART and verified MSP baud before HELLO');
   check(!$('disconnect').disabled && $('camera').value === '2', 'connect reads actual camera and status');
   check($('control-snapshot').textContent.includes('Unavailable'), 'older firmware does not invent a control history');
+  check($('flight-observation').hidden && !requests.includes(CMD.DIAGNOSTICS), 'legacy firmware skips optional diagnostics');
+  state.diag_v = 1;
   state.user_mode_id = 40;
   extraTelemetry = {history: {input: 'waiting_low', fc_age_s: 23, user: 1, armed: 0, pending: 'stop',
     uart_tx: 1, uart_rx: 0, swapped: 1, msp: 1,
@@ -194,6 +205,13 @@ try {
   check(!$('control-history').hidden && ['Stop failed', 'USER1 high', '23 s ago', 'Stop unconfirmed',
     'No acknowledgement', '!CAM TOO HOT', '25 s ago'].every(t => $('control-snapshot').textContent.includes(t)),
     'history distinguishes old input, a prior stop failure and an unacknowledged OSD write');
+  check(!$('flight-observation').hidden && $('flight-observation').textContent.includes(
+    wifiTest ? 'No flight data this boot' : 'Hold the USER switch low for 200 ms'), 'setup distinguishes Wi-Fi from prior FC state');
+  check((wifiTest ? ['Last confirmed REC', 'No sample'] :
+    ['Stop failed · 29 s ago', '!SD FULL · 18 s ago', 'Camera reported recording · 32 s ago',
+     'Recording still requested after 20 s · 16 s ago']).every(t => $('control-snapshot').textContent.includes(t)),
+    'independent stop, blocked start, confirmed REC and retry');
+  delete state.diag_v;
   check(/TX GPIO1.*RX GPIO0.*Swapped.*Betaflight identified/.test($('control-snapshot').textContent),
     'UART diagnostics identify swapped module GPIOs and prior Betaflight handshake');
   extraTelemetry = {};
@@ -224,7 +242,7 @@ try {
   function selectExample(key) { $('scenario').value = key; $('scenario').dispatchEvent(new win.Event('change')); }
   check($('clip-hint').textContent.includes('CAM REC'), 'preview identifies exactly what was clipped');
   for (const [key, first] of [['hot','!CAM TOO HOT'], ['starting','REC STARTING'], ['low','!LOW CAM BAT'],
-    ['failed','!NOT STOPPED'], ['countdown','REC STOP IN 5S']]) {
+    ['failed','!NOT STOPPED'], ['countdown','REC STOP IN 5S'], ['review','!REC STILL ON']]) {
     selectExample(key);
     check($('osd-preview').textContent.startsWith(first + '\n') && $('clip-hint').textContent.includes('reserved'),
       key + ' overrides custom first line');
@@ -264,7 +282,19 @@ try {
   extraTelemetry = {};
   check(!$('nano-option').disabled && $('camera').value === '2', 'Nano support never changes the active protocol automatically');
   await navigate('connection');
+  check($('dji-wake').hidden, 'Action 2 stays manual');
+  $('camera').value = '1'; $('camera').dispatchEvent(new win.Event('change')); await click('save-camera');
+  check(state.camera === 1 && $('dji-wake').hidden, 'legacy R SDK firmware hides wake');
+  state.dji_wake = 0; state.wake_peer = ''; await click('refresh');
+  check(!$('dji-wake').hidden && $('set-dji-wake').disabled, 'requires saved DJI camera');
+  state.wake_peer = '1823170A01FE01'; await click('refresh');
+  check(!$('set-dji-wake').disabled && $('dji-wake-state').textContent.includes('18:23:17:0A:01:FE'), 'wake address displayed');
+  await click('set-dji-wake');
+  check(state.dji_wake === 1 && $('dji-wake-state').textContent.includes('on'), 'wake enabled and verified');
+  await click('set-dji-wake');
+  check(state.dji_wake === 0 && $('dji-wake-state').textContent.includes('off'), 'wake disabled and verified');
   $('camera').value = '4'; $('camera').dispatchEvent(new win.Event('change'));
+  check($('dji-wake').hidden, 'Nano stays manual');
   check($('pair').disabled && !$('nano-hint').hidden && $('nano-hint').textContent.includes('Wake the Osmo Nano manually') &&
     $('nano-hint').textContent.includes('Vision Dock'), 'Nano requires save before pairing and shows manual wake and Dock hints');
   $('layout-0').value = 'TEST {state}'; $('led').value = '25';

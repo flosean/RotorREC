@@ -14,9 +14,12 @@ static esp_err_t fail_set, fail_open, fail_get;
 static uint32_t saved_camera, saved_settings, staged_camera, staged_settings;
 static uint64_t saved_v2, staged_v2;
 static uint64_t saved_stop, staged_stop;
+static uint8_t rs_target[7], rs_wake[7], staged_wake[7];
 static rr_osd_layout_t saved_layout, staged_layout;
 static bool wifi_active, wifi_requested;
 static uint32_t reset_pending;
+static unsigned wake_cancels;
+void camera_controller_cancel_wake(void) { ++wake_cancels; }
 uint32_t rr_reset_pending(void) { return reset_pending; }
 esp_err_t rr_reset_apply(uint8_t user) { (void)user; reset_pending = 0; return ESP_OK; }
 esp_err_t rr_reset_request(uint8_t scope) {
@@ -53,6 +56,11 @@ void mbedtls_sha256_free(mbedtls_sha256_context *c) {
 }
 esp_err_t nvs_flash_init(void) { return ESP_OK; }
 esp_err_t nvs_open(const char *name, int mode, nvs_handle_t *handle) {
+    if (!strcmp(name, "dji_rsdk")) {
+        *handle = 2;
+        memcpy(staged_wake, rs_wake, 7);
+        return fail_open;
+    }
     assert(strcmp(name, "rotorrec") == 0);
     if (fail_open) return fail_open;
     if (mode == NVS_READWRITE) {
@@ -77,6 +85,10 @@ esp_err_t nvs_set_u32(nvs_handle_t h, const char *name, uint32_t value) {
     return ESP_OK;
 }
 esp_err_t nvs_commit(nvs_handle_t h) {
+    if (h == 2) {
+        if (!fail_commit) memcpy(rs_wake, staged_wake, 7);
+        return fail_commit;
+    }
     (void)h; ++commits;
     if (!fail_commit) {
         saved_camera = staged_camera; saved_settings = staged_settings; saved_v2 = staged_v2;
@@ -92,6 +104,12 @@ esp_err_t nvs_get_u64(nvs_handle_t h, const char *name, uint64_t *value) {
     return *value ? ESP_OK : ESP_ERR_NVS_NOT_FOUND;
 }
 esp_err_t nvs_get_blob(nvs_handle_t h, const char *name, void *value, size_t *length) {
+    if (h == 2) {
+        assert(*length == 7 && (!strcmp(name, "target") || !strcmp(name, "wake_peer")));
+        if (fail_get) return fail_get;
+        memcpy(value, !strcmp(name, "target") ? rs_target : rs_wake, 7);
+        return ESP_OK;
+    }
     (void)h; assert(!strcmp(name, "osd_v1"));
     if (fail_get) return fail_get;
     if (!saved_layout.version) return ESP_ERR_NVS_NOT_FOUND;
@@ -99,6 +117,11 @@ esp_err_t nvs_get_blob(nvs_handle_t h, const char *name, void *value, size_t *le
     *length = sizeof(saved_layout); memcpy(value, &saved_layout, *length); return ESP_OK;
 }
 esp_err_t nvs_set_blob(nvs_handle_t h, const char *name, const void *value, size_t length) {
+    if (h == 2) {
+        assert(!strcmp(name, "wake_peer") && length == 7);
+        if (!fail_set) memcpy(staged_wake, value, 7);
+        return fail_set;
+    }
     (void)h; assert(!strcmp(name, "osd_v1") && length == sizeof(staged_layout));
     if (fail_set) return fail_set;
     memcpy(&staged_layout, value, length); return ESP_OK;
@@ -280,6 +303,12 @@ static void diagnostic_history_tests(void)
     assert(strstr(json, "\"issue\":\"!NOT STOPPED\",\"issue_age_s\":6"));
     camera.phase = CAMERA_PHASE_PAIR_REJECTED;
     command(RR_TELEMETRY); assert(transact() == ESP_OK && strstr(json, "\"issue\":\"pair_rejected\""));
+    atomic_store(&s_active, false);
+    camera.stop_review = true;
+    management_observe_control((rr_control_sample_t){.request = -1}, &camera);
+    atomic_store(&s_active, true);
+    command(RR_TELEMETRY); assert(transact() == ESP_OK);
+    assert(strstr(json, "\"pending\":\"review\""));
     atomic_store(&s_active, false);
     management_observe_osd(false, true);
     assert(!strcmp(history.last_issue, "osd_rejected") && !history.issue_warnings);
@@ -563,8 +592,156 @@ static void nano_management_tests(void)
     saved_camera = 0;
 }
 
+static void pilot_diagnostic_tests(void)
+{
+    reset();
+    const char *json = (char *)s_reply.payload + 4;
+    assert(RR_DIAGNOSTICS == 24 && strstr(json, "\"diag_v\":1"));
+    command(RR_DIAGNOSTICS); request.length = 1; assert(transact() == ESP_ERR_INVALID_SIZE);
+    command(RR_DIAGNOSTICS); assert(transact() == ESP_OK);
+    assert(strstr(json, "No flight controller") && strstr(json, "\"rec_age_s\":null"));
+    unsigned previous = commits;
+    atomic_store(&s_active, false);
+    s_settings = rr_settings_defaults(40);
+    rr_control_sample_t sample = {.received=true, .mapped=true, .waiting_low=true, .user=1, .request=-1};
+    management_observe_control(sample, &camera);
+    assert(strstr(history.wait, "low for 200 ms") && !history.blocked);
+    sample.waiting_low = false;
+    sample.pending_start = true;
+    management_observe_control(sample, &camera);
+    assert(strstr(history.wait, "connection") && strstr(history.last_block, "connection"));
+    camera = (camera_controller_state_t){.phase=CAMERA_PHASE_READY, .recording_valid=true,
+        .protocol=CAMERA_PROTOCOL_GOPRO, .snapshot={.valid=true, .storage_valid=true, .storage=1}};
+    management_observe_control(sample, &camera);
+    assert(!strcmp(history.last_block, "!SD FULL"));
+    camera.snapshot.storage = 0;
+    camera.warnings = CAMERA_WARN_LOW_BATTERY;
+    sample.pending_start = false; sample.request = 1;
+    management_observe_control(sample, &camera);
+    assert(!history.confirmed && !history.active_block);
+    sample.request = -1;
+    camera.recording = camera.command_pending = true;
+    management_observe_control(sample, &camera);
+    assert(!history.confirmed);
+    camera.command_pending = false;
+    sample.request = 0;
+    management_observe_control(sample, &camera);
+    assert(history.confirmed && history.stop_open);
+    sample.request = -1; camera.recording = false; camera.saving = true;
+    management_observe_control(sample, &camera);
+    assert(history.stop_open);
+    camera.saving = false;
+    clock_us += 2000000;
+    management_observe_control(sample, &camera);
+    assert(!history.stop_open && !strcmp(history.stop_result, "Standby confirmed"));
+    sample.start_retry = true; sample.request = 1;
+    management_observe_control(sample, &camera);
+    sample.start_retry = false; sample.request = -1; sample.received = false;
+    management_observe_control(sample, &camera);
+    atomic_store(&s_active, true);
+    clock_us += 3000000;
+    command(RR_DIAGNOSTICS); assert(transact() == ESP_OK);
+    assert(strstr(json, "Betaflight status reply") && strstr(json, "\"sample_age_s\":3") &&
+           strstr(json, "\"stop\":\"Standby confirmed\",\"stop_age_s\":5") &&
+           strstr(json, "\"blocked\":\"!SD FULL\",\"blocked_age_s\":5") &&
+           strstr(json, "\"rec_age_s\":5,\"retry_age_s\":3") && !strstr(json, "nano_0280"));
+    atomic_store(&s_active, false);
+    sample.received = true; sample.request = 1; sample.refused = true;
+    management_observe_control(sample, &camera);
+    assert(strstr(history.last_block, "refused"));
+    camera.record_result = CAMERA_RECORD_START_FAILED;
+    sample.request = -1; sample.refused = false;
+    management_observe_control(sample, &camera);
+    camera.snapshot.storage = 4;
+    management_observe_control(sample, &camera);
+    assert(strstr(history.last_block, "refused")); /* don't rewrite an earlier cause */
+    camera.record_result = CAMERA_RECORD_OK;
+    sample.button_blocked = true;
+    management_observe_control(sample, &camera);
+    assert(!strcmp(history.last_block, "!SD BUSY") && !strcmp(history.pending, "none"));
+    sample.button_blocked = false;
+    sample.request = 0; sample.refused = true;
+    management_observe_control(sample, &camera);
+    assert(!history.stop_open && strstr(history.stop_result, "refused"));
+    sample.request = -1; sample.refused = false; sample.failsafe = true;
+    management_observe_control(sample, &camera);
+    assert(strstr(history.wait, "Failsafe"));
+    atomic_store(&s_active, true);
+    camera.protocol = CAMERA_PROTOCOL_DJI_NANO;
+    camera.snapshot = (camera_snapshot_t){.valid=true, .remain_time_valid=true, .remain_time=256,
+        .nano_time_bytes={0,1,0xaa,0x55,0xff,0xff,1,2}};
+    command(RR_DIAGNOSTICS); assert(transact() == ESP_OK);
+    assert(strstr(json, "\"at_17\":\"0001AA55\",\"at_29\":\"FFFF0102\"") &&
+           strstr(json, "\"remaining_s\":256,\"elapsed_s\":null") && s_reply.length < RR_PAYLOAD_MAX);
+    camera.phase = CAMERA_PHASE_RECONNECTING;
+    command(RR_DIAGNOSTICS); assert(transact() == ESP_OK && !strstr(json, "nano_0280"));
+    s_settings.link_paused = true;
+    command(RR_DIAGNOSTICS); assert(transact() == ESP_OK && strstr(json, "phone"));
+    assert(commits == previous);
+    reset();
+    wifi_active = true;
+    command(RR_DIAGNOSTICS); assert(transact() == ESP_OK && strstr(json, "Wi-Fi setup") &&
+        strstr(json, "\"stop_age_s\":null") && strstr(json, "\"blocked_age_s\":null"));
+    reset();
+}
+
+static void wake_settings_test(void)
+{
+    assert(RR_DJI_WAKE == 23);
+    unsigned prior = wake_cancels;
+    reset();
+    assert(wake_cancels == prior + 1);
+    const uint8_t peer[7] = {0x18,0x23,0x17,0x0a,0x01,0xfe,1};
+    command(RR_DJI_WAKE); request.length = 8;
+    request.payload[0] = 1; memcpy(request.payload+1, peer, 7);
+    assert(transact() == ESP_ERR_INVALID_STATE); /* Action 2 */
+    s_camera = CAMERA_PROTOCOL_DJI_RSDK;
+    command(RR_DJI_WAKE); request.length = 8;
+    assert(transact() == ESP_ERR_INVALID_STATE); /* unpaired */
+    memcpy(rs_target, peer, 7);
+    s_camera = CAMERA_PROTOCOL_DJI_NANO;
+    command(RR_DJI_WAKE); request.length = 8; assert(transact() == ESP_ERR_INVALID_STATE);
+    s_camera = CAMERA_PROTOCOL_GOPRO;
+    command(RR_DJI_WAKE); request.length = 8; assert(transact() == ESP_ERR_INVALID_STATE);
+    s_camera = CAMERA_PROTOCOL_DJI_RSDK;
+    command(RR_DJI_WAKE); request.length = 8; request.payload[0] = 2;
+    assert(transact() == ESP_ERR_INVALID_ARG);
+    request.payload[0] = 1;
+    camera.profile_save_error = true;
+    command(RR_DJI_WAKE); request.length = 8; assert(transact() == ESP_ERR_INVALID_STATE);
+    camera.profile_save_error = false;
+    command(RR_INFO); assert(transact() == ESP_OK);
+    assert(strstr((char *)s_reply.payload+4, "\"dji_wake\":0,\"wake_peer\":\"1823170A01FE01\""));
+    command(RR_DJI_WAKE); request.length = 7;
+    assert(transact() == ESP_ERR_INVALID_SIZE);
+    command(RR_DJI_WAKE); request.length = 8; request.payload[7] = 0;
+    assert(transact() == ESP_ERR_INVALID_STATE); /* same address, different type */
+    request.payload[7] = 1;
+    camera.recording = camera.recording_valid = true; camera.phase = CAMERA_PHASE_READY;
+    command(RR_DJI_WAKE); request.length = 8; assert(transact() == ESP_ERR_INVALID_STATE);
+    camera.recording = false; s_settings.link_paused = true;
+    command(RR_DJI_WAKE); request.length = 8; assert(transact() == ESP_ERR_INVALID_STATE);
+    s_settings.link_paused = false; fail_set = ESP_FAIL;
+    command(RR_DJI_WAKE); request.length = 8; assert(transact() == ESP_FAIL && !rs_wake[0]);
+    fail_set = ESP_OK; fail_commit = ESP_FAIL;
+    command(RR_DJI_WAKE); request.length = 8; assert(transact() == ESP_FAIL && !rs_wake[0]);
+    fail_commit = ESP_OK;
+    command(RR_DJI_WAKE); request.length = 8; assert(transact() == ESP_OK && !memcmp(rs_wake, peer, 7));
+    command(RR_INFO); assert(transact() == ESP_OK && strstr((char *)s_reply.payload+4, "\"dji_wake\":1"));
+    ++rs_target[0];
+    command(RR_INFO); assert(transact() == ESP_OK && strstr((char *)s_reply.payload+4, "\"dji_wake\":0"));
+    command(RR_DJI_WAKE); request.length = 8; assert(transact() == ESP_ERR_INVALID_STATE);
+    memcpy(rs_target, peer, 7);
+    s_settings.link_paused = true;
+    command(RR_DJI_WAKE); request.length = 8; request.payload[0] = 0;
+    assert(transact() == ESP_OK && !rs_wake[0]);
+    s_settings.link_paused = false;
+    memset(rs_target, 0, 7);
+}
+
 int main(void)
 {
+    wake_settings_test();
     picker_tests();
     _Static_assert(sizeof(esp_app_desc_t) == 256, "app descriptor layout");
     assert(rr_crc32((const uint8_t *)"123456789", 9) == 0xcbf43926);
@@ -663,6 +840,7 @@ int main(void)
     assert(strstr((char *)s_reply.payload + 4, "\"telemetry_version\":1"));
     assert(strstr((char *)s_reply.payload + 4, "\"action2_controls\":1"));
     diagnostic_history_tests();
+    pilot_diagnostic_tests();
     nano_management_tests();
     settings_tests();
     control_settings_tests();

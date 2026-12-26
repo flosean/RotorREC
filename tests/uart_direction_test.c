@@ -40,6 +40,11 @@ static struct {
     unsigned api, variants, statuses, osd, ticks, starts, stops, confirms;
     bool ambiguous, stuck_low, noisy, active, reset, recording, lose, failsafe, high_start;
     bool inject, bad_crc, other, stop_writes, fail_pull, fail_route;
+    bool saved_stop, review_osd;
+    bool refuse_start, saw_refused, saw_low_gate, saw_queued, saw_retry;
+    unsigned arm_at, ready_at;
+    uint8_t saved_seconds;
+    camera_protocol_t protocol;
     uint8_t bytes[128], hello[20];
     size_t pending;
     rr_parser_t parser;
@@ -117,8 +122,13 @@ int uart_write_bytes(int uart, const void *data, size_t n) {
         if (f.lose && f.statuses >= 6 && f.statuses <= 8) return (int)n;
         p[16] = 5; p[17] = f.failsafe ? 4 : 0;
         if (f.high_start || (f.statuses >= 6 && f.statuses <= 12)) p[6] = 4;
+        if (f.arm_at && f.statuses >= f.arm_at) p[6] |= 1;
         len = sizeof(p); break;
-    case MSP_V2_SET_TEXT: assert(f.confirms && f.statuses); ++f.osd; break;
+    case MSP_V2_SET_TEXT:
+        assert(f.confirms && f.statuses); ++f.osd;
+        if (n >= 11 + strlen("!REC STILL ON") &&
+            !memcmp(wire + 10, "!REC STILL ON", strlen("!REC STILL ON"))) f.review_osd = true;
+        break;
     default: assert(0);
     }
     assert(!f.pending);
@@ -157,20 +167,41 @@ void management_feed(uint8_t byte) {
 }
 const rr_settings_t *management_settings(void) { return &f.settings; }
 const rr_osd_layout_t *management_osd_layout(void) { return NULL; }
-esp_err_t management_stop_load(bool *pending, uint8_t *remaining) { *pending = false; *remaining = 0; return ESP_OK; }
+esp_err_t management_stop_load(bool *pending, uint8_t *remaining) {
+    *pending = f.saved_stop; *remaining = f.saved_seconds; return ESP_OK;
+}
 void management_fc_state(bool valid, bool armed, bool failsafe) { (void)valid; (void)armed; (void)failsafe; }
 void management_observe_osd(bool ack, bool rejected) { assert(ack && !rejected); }
-void management_observe_control(rr_control_sample_t s, const camera_controller_state_t *c) { (void)s; (void)c; }
-void camera_controller_get_state(camera_controller_state_t *s) {
-    *s = (camera_controller_state_t){.phase = CAMERA_PHASE_READY, .recording_valid = true, .recording = f.recording};
+void management_observe_control(rr_control_sample_t s, const camera_controller_state_t *c) {
+    if (s.refused) {
+        assert(f.refuse_start && s.request == 1 && !c->recording);
+        f.saw_refused = true;
+    }
+    if (s.start_retry) {
+        assert(s.request == 1 && f.starts >= 2);
+        f.saw_retry = true;
+    }
+    f.saw_low_gate |= s.waiting_low && s.user == 1;
+    f.saw_queued |= s.pending_start && c->phase == CAMERA_PHASE_RECONNECTING && s.request == -1;
 }
-void camera_controller_stop_countdown(uint8_t n, uint32_t seq) { (void)n; (void)seq; }
+void camera_controller_get_state(camera_controller_state_t *s) {
+    *s = (camera_controller_state_t){.protocol = f.protocol, .phase = CAMERA_PHASE_READY,
+        .recording_valid = true, .recording = f.recording};
+    if (f.statuses < f.ready_at) {
+        s->phase = CAMERA_PHASE_RECONNECTING;
+        s->recording_valid = s->recording = false;
+    }
+}
+void camera_controller_stop_status(uint8_t n, bool review, uint32_t seq) {
+    (void)seq; assert(!review || !n);
+}
 esp_err_t camera_controller_persist_stop(bool pending, uint8_t delay, uint32_t seq) {
-    (void)pending; (void)delay; (void)seq; return ESP_OK;
+    (void)seq; f.saved_stop = pending; f.saved_seconds = delay; return ESP_OK;
 }
 esp_err_t camera_controller_automate_recording(bool start, uint32_t seq) {
     (void)seq; assert(f.confirms && !f.active && !f.failsafe);
     if (start) ++f.starts; else ++f.stops;
+    if (start && f.refuse_start) return ESP_FAIL;
     f.recording = start; return ESP_OK;
 }
 esp_err_t camera_controller_request_hilight(void) { assert(0); return ESP_FAIL; }
@@ -188,6 +219,55 @@ static void run_for(int ms) {
     if (!setjmp(finish)) bridge_task(NULL);
     assert(f.ticks);
 }
+static void restart_with_unconfirmed_stop(void) {
+    const camera_protocol_t cameras[] = {CAMERA_PROTOCOL_GOPRO, CAMERA_PROTOCOL_DJI_RSDK,
+        CAMERA_PROTOCOL_DJI_ACTION2, CAMERA_PROTOCOL_DJI_NANO};
+    for (unsigned i = 0; i < sizeof(cameras)/sizeof(cameras[0]); ++i) {
+        for (unsigned mode = RR_RECORD_USER; mode <= RR_RECORD_COMBI; ++mode) {
+            reset(pin_b);
+            f.settings.record_mode = (rr_record_mode_t)mode;
+            f.protocol = cameras[i];
+            f.saved_stop = f.recording = f.high_start = true;
+            f.saved_seconds = mode == RR_RECORD_ARM ? 5 : 0;
+            run_for(7000);
+            assert(f.confirms && f.recording && !f.stops && !f.starts);
+            assert(f.review_osd && f.saved_stop);
+        }
+        /* Run through real MSP frames, including boot with the camera
+         * unavailable, a second power cut, re-arm and a later new flight. */
+        reset(pin_b);
+        f.settings.record_mode = RR_RECORD_ARM;
+        f.protocol = cameras[i];
+        f.saved_stop = f.recording = true;
+        f.saved_seconds = 2;
+        f.ready_at = 35;
+        run_for(5000);
+        assert(f.review_osd && f.saved_stop && !f.stops && !f.starts);
+        uint8_t remaining = f.saved_seconds;
+        reset(pin_b);
+        f.settings.record_mode = RR_RECORD_ARM;
+        f.protocol = cameras[i];
+        f.saved_stop = f.recording = true;
+        f.saved_seconds = remaining;
+        f.arm_at = 8;
+        run_for(6000);
+        assert(f.review_osd && !f.saved_stop && !f.stops && !f.starts && f.recording);
+        reset(pin_b);
+        f.settings.record_mode = RR_RECORD_ARM;
+        f.protocol = cameras[i];
+        f.saved_stop = true;
+        f.arm_at = 1;
+        f.ready_at = 10;
+        run_for(5000);
+        assert(!f.review_osd && !f.saved_stop && !f.stops && f.starts == 1 && f.recording);
+        reset(pin_b);
+        f.settings.record_mode = RR_RECORD_ARM;
+        f.protocol = cameras[i];
+        f.saved_stop = true;
+        run_for(2000);
+        assert(!f.review_osd && !f.saved_stop && !f.stops && !f.starts);
+    }
+}
 int main(void) {
     pin_a = pin_b = 0;
     assert(betaflight_bridge_start() == ESP_ERR_INVALID_ARG);
@@ -195,6 +275,7 @@ int main(void) {
     assert(betaflight_bridge_start() == ESP_ERR_INVALID_ARG);
     pin_b = 1;
     assert(betaflight_bridge_start() == ESP_OK && betaflight_bridge_start() == ESP_ERR_INVALID_STATE);
+    restart_with_unconfirmed_stop();
     const int pins[][2] = {{0,1},{18,19},{21,20}};
     for (unsigned b = 0; b < 3; ++b) for (int swapped = 0; swapped <= 1; ++swapped) {
         pin_a = pins[b][0]; pin_b = pins[b][1];
@@ -206,7 +287,12 @@ int main(void) {
         reset(peer); f.powered_at = 1500000; run_for(4800);
         assert(f.listens && f.switches == 1 && f.confirms && f.starts == 1 && f.stops == 1);
         reset(peer); f.us = ((int64_t)UINT32_MAX - 70) * 1000; f.high_start = true; run_for(2000);
-        assert(f.confirms && !f.starts && !f.stops);
+        assert(f.confirms && !f.starts && !f.stops && f.saw_low_gate);
+        reset(peer); f.refuse_start = true; run_for(2700);
+        assert(f.saw_refused && f.starts == 1 && !f.stops && !f.recording && !f.saw_retry);
+        reset(peer); f.settings.record_mode = RR_RECORD_ARM; f.arm_at = 3;
+        f.ready_at = 14; f.refuse_start = true; run_for(25000);
+        assert(f.saw_queued && f.saw_refused && f.saw_retry && f.starts == 2 && !f.stops);
         reset(peer); f.lose = true; f.recording = true; run_for(1750);
         assert(f.switches == 1 && f.api >= 2 && !f.stops);
         reset(peer); f.failsafe = true; run_for(2500); assert(f.osd && !f.starts && !f.stops);

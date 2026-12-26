@@ -16,7 +16,7 @@ For a blank ESP32, version 1.0 or recovery, use the [online installer via ESP32 
 
 Remove the propellers, keep the flight controller (FC) disarmed and wait for the camera to finish saving. In Betaflight Configurator, enable MSP at 115200 on the UART wired to RotorREC. Close Betaflight Configurator and any serial monitor. Check that RotorREC has power. Some FCs leave peripherals unpowered when connected by USB.
 
-Open the [online configurator](https://flosean.github.io/RotorREC/) in Chrome or Edge. For offline use, extract the [desktop ZIP](https://github.com/flosean/RotorREC/releases/download/v1.3.0/RotorREC-1.3.0-configurator.zip) and open its **index.html** in Chrome or Edge. Keep **bf-setup.html** beside it. You can build the ZIP and the two standalone pages with `python tools/build_configurator.py` from this checkout. The output is in `build-configurator/`. Never use this ZIP as a firmware update.
+Open the [online configurator](https://flosean.github.io/RotorREC/) in Chrome or Edge. For offline use, extract the [desktop ZIP](https://github.com/flosean/RotorREC/releases/download/v1.4.0/RotorREC-1.4.0-configurator.zip) and open its **index.html** in Chrome or Edge. Keep **bf-setup.html** beside it. You can build the ZIP and the two standalone pages with `python tools/build_configurator.py` from this checkout. The output is in `build-configurator/`. Never use this ZIP as a firmware update.
 
 For the unbundled source files, start a local server with Python 3 from the repository root.
 
@@ -54,8 +54,17 @@ Select a **Recording mode** and the matching USER assignment in Betaflight if re
 
 ARM and Combi allow a 0–30 second stop delay. Rearming cancels the countdown. A manual stop takes effect immediately. For Button and Combi, release the button between presses. See [camera settings](../../docs/camera-settings.md) for defaults, warnings, Link Pause and [downgrade precautions](../../docs/camera-settings.md#before-downgrading).
 
+### Check why the camera did not record
+
+On supporting firmware, connect over USB before cycling power. **Device** shows the last control observation before setup separately from the current camera status. If the switch was high at startup, return the selected USER input to low for at least 200 ms before switching it on. Check the FC mode assignment if the input was unavailable.
+
+Open **Tools → Control history** for the last stop request and outcome, blocked start, confirmed recording and automatic retry. Times refer to the last refresh. A stop request can remain unconfirmed. Check the camera before removing power. Export diagnostics before restarting or entering Wi-Fi setup, which clears the flight history.
+
+To let your phone control the camera, enable **Recording → Warnings, LED and Link Pause → Link Pause** and save. After restart, connect your phone to the camera. Disconnect the phone, disable Link Pause and save again to resume module control. The pairing is kept.
+
 ### Camera-specific controls
 
+- **DJI R SDK** has experimental startup wake on supporting firmware. It defaults to off. Pair the awake camera first. On **Device**, check the saved address and choose **Enable auto wake**. The setting takes effect on the next normal startup and clears when you replace the camera. RotorREC tries for up to 30 seconds. DJI requires a recent successful connection and no more than 30 minutes of sleep. If the camera stays asleep, wake it manually. Check recording on the camera before flying. Action 2 and Nano still require manual wake.
 - **[DJI Action 2](../../docs/action2.md)** requires video mode to record. Automatic switching to video is off by default. If enabled, RotorREC acts only on a start request when the camera reports idle photo mode. It waits for video standby before requesting recording. A `~` timer starts after a confirmed transition into recording. If the camera was already recording when it connected, the start time is unknown. The estimate clears after 5 seconds without valid status.
 - **[DJI Osmo Nano](../../docs/osmo-nano.md)** is experimental. Save the Nano selection and verify it after restart. A disabled option means the module needs newer firmware. Wake the camera manually. First pairing may require the Vision Dock and a four-digit code. Storage refers to the camera's internal memory.
 - **[GoPro](../../docs/gopro.md#hilight)** can use a separate momentary USER button for HiLight tags. You can disable automatic wake. That option applies to GoPro only. Cameras that lack optional telemetry queries still provide basic status where supported.
@@ -64,7 +73,7 @@ Camera options identify implemented protocols. Check [hardware test coverage](..
 
 ### Edit the lines
 
-Use **Preview example** to compare recording, standby, starting, the stop countdown, saving, low battery, overheating, a disconnected camera and a failed stop. These examples use simulated values. Choosing a scene sends no commands. Warnings, starting and countdowns take priority on line 1. A custom line without `{state}` can hide normal changes such as a disconnected camera.
+Use **Preview example** to compare recording, standby, starting, the stop countdown, saving, low battery, overheating, a disconnected camera and a failed stop. **Still recording after restart** previews [the new reminder](../../docs/camera-settings.md#changing-batteries) for an unconfirmed stop. These examples use simulated values. Choosing a scene sends no commands. Warnings, starting and countdowns take priority on line 1. A custom line without `{state}` can hide normal changes such as a disconnected camera.
 
 Each line displays up to 16 characters. The preview shows any text cut off in that example. Actual readings vary in length. Choose **Replace line** for a preset or **Insert at cursor** to add a field. Unsupported fields are disabled in the menu. If you switch camera types, existing templates remain editable and unavailable fields show placeholders. Leave a template blank to use its built-in line.
 
@@ -124,7 +133,7 @@ The detector reads AUX1–14, mode ranges, linked modes and live mode flags. It 
 
 ## Position the Betaflight OSD
 
-Disconnect the module management session and power-cycle the FC to leave passthrough. Open **Betaflight AUX and OSD setup** on the desktop page. This [separate tool](bf-setup.html) supports Betaflight MSP APIs 1.47, 1.48 and 1.49. For Betaflight 2026.12.2 (API 1.49), use the current source or rebuild the offline ZIP with `python tools/build_configurator.py` from the repository root. The original v1.3.0 ZIP only accepts 1.47 and 1.48. This desktop change requires no module firmware update.
+Disconnect the module management session and power-cycle the FC to leave passthrough. Open **Betaflight AUX and OSD setup** on the desktop page. This [separate tool](bf-setup.html) supports Betaflight MSP APIs 1.47, 1.48 and 1.49. For Betaflight 2026.12.2 (API 1.49), use the 1.4.0 configurator. The original v1.3.0 ZIP only accepts 1.47 and 1.48. This desktop change requires no module firmware update.
 
 1. Choose **Connect and read flight controller** and select the FC USB port. Review the active profile, canvas and USER ranges. Configure ports and switch assignments in Betaflight Configurator.
 2. Choose **Place two lines at the top left** for the default layout. This preserves the current entries for lines 3 and 4. For extended output choose **Place four lines at the top left**. You can also enter positions manually. Coordinates start at zero. Each line needs 16 columns and enabled lines cannot overlap one another.

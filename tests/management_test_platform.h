@@ -63,6 +63,7 @@ int uart_write_bytes(int uart, const void *data, size_t size);
 int uart_wait_tx_done(int uart, int ticks);
 void esp_restart(void);
 void camera_controller_get_state(camera_controller_state_t *state);
+void camera_controller_cancel_wake(void);
 esp_err_t camera_controller_request_pairing(void);
 bool ground_wifi_active(void);
 esp_err_t ground_wifi_request(bool enabled);

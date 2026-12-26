@@ -1,6 +1,6 @@
 # DJI Osmo Nano
 
-**Nano support remains experimental in RotorREC v1.3.0.** The adapter has passed simulated BLE tests and firmware builds. Recording with a physical Nano still needs verification. Before flying, record a short clip on the bench, stop, let the camera finish saving and play the file back.
+**Nano support remains experimental in RotorREC v1.4.0.** The adapter has passed simulated BLE tests and firmware builds. Recording with a physical Nano still needs verification. Before flying, record a short clip on the bench, stop, let the camera finish saving and play the file back.
 
 ## Set up and pair
 
@@ -32,6 +32,14 @@ Record the Nano firmware version, controller board and power source. Repeat the 
 - [ ] Start the module while the camera is already recording. Test link loss, reconnection, restart with a pending stop and cancellation of a delayed stop by rearming.
 - [ ] Confirm sleep and power-off never appear as standby. Try playback, slow motion, photo mode, full storage, low battery and a long idle period.
 - [ ] Compare battery, times, storage units, video format and mode changes with the camera. Capture pairing, start, stop and saving packets to check field layouts across camera firmware versions.
+
+## Timer verification
+
+The experimental adapter retains its 16-bit little-endian readings. A low word of `FFFF` is unknown. Fresh status is required, and elapsed time is shown only during confirmed recording. The adjacent bytes have not been identified on hardware. The [simulator](../tests/dji_nano_test.c) exercises fragmented frames, 255 to 256 seconds, nonzero adjacent bytes, unknown values, saving, stale status and reconnection. Nano still requires manual wake.
+
+For a bench comparison, connect over USB with the Nano awake and manually start a clip. Refresh **Tools → Control history**. Export JSON and capture the camera display at the same instant. In `diagnostics.nano_0280`, `at_17` is the four bytes starting at payload offset 17 and `at_29` starts at 29, both in wire order. The same sample includes `remaining_s`, `elapsed_s`, `saving` and `recording`. A missing object means no usable current Nano packet. These excerpts do not contain a full Bluetooth capture.
+
+Collect standby, 255 and 256 seconds, a longer recording, a manual stop while saving, and a reconnect during recording. Save the original 02/80 packets alongside the images when possible. Nonzero third and fourth bytes require comparison with the display before treating them as part of a timer.
 
 ## Protocol references
 

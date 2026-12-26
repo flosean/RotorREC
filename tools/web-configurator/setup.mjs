@@ -53,14 +53,25 @@ export function controlHistory(info) {
   const input = [inputs[h.input], ['Disarmed', 'Armed'][h.armed],
     [0, 1].includes(h.user) && 'USER' + (info.user_mode_id - 39) + (h.user ? ' high' : ' low')].filter(Boolean).join(' · ');
   const issue = [issues[h.issue] || h.issue, h.issue_warning].filter(Boolean).join(' · ');
+  const d = info.diagnostics;
+  const n = d?.nano_0280;
   return [
+    ...(d ? [
+      ['Before setup', Number.isInteger(d.sample_age_s) ? age(d.wait, d.sample_age_s) : d.wait],
+      ['Last stop request', age(d.stop, d.stop_age_s)],
+      ['Last blocked start', age(d.blocked, d.blocked_age_s)],
+      ['Last confirmed REC', age('Camera reported recording', d.rec_age_s)],
+      ['Last start retry', age('Recording still requested after 20 s', d.retry_age_s)],
+    ] : []),
+    ...(n ? [['Nano 02/80', '+17 ' + n.at_17 + ' · +29 ' + n.at_29 + ' · raw bytes']] : []),
     ['Last issue', issue ? age(issue, h.issue_age_s) : 'None observed this boot'],
     ...(Number.isInteger(h.uart_tx) && h.uart_tx >= 0 && Number.isInteger(h.uart_rx) && h.uart_rx >= 0 ?
       [['Module UART', 'TX GPIO' + h.uart_tx + ' · RX GPIO' + h.uart_rx +
         (h.swapped ? ' · Swapped' : ' · Standard') + (h.msp ? ' · Betaflight identified this boot' : ' · Management only')]] : []),
     ['FC input', age(input, h.fc_age_s)],
     ['Last request', age(['Stop', 'Start'][h.request], h.request_age_s)],
-    ['At pause', ({start: 'Waiting to start', stop: 'Stop unconfirmed', countdown: 'Stop countdown'})[h.pending] || 'No pending request observed'],
+    ['At pause', ({start: 'Waiting to start', stop: 'Stop unconfirmed', countdown: 'Stop countdown',
+      review: 'Previous stop unconfirmed. Check the camera. No automatic stop queued.'})[h.pending] || 'No pending request observed'],
     ['Camera', age(h.camera, h.camera_age_s)],
     ['Last OSD write', ({ack: 'Acknowledged', no_ack: 'No acknowledgement', rejected: 'Rejected'})[h.osd] || 'No sample'],
     ['Last OSD ACK', age('Text received by FC', h.ack_age_s)],
@@ -88,12 +99,12 @@ export function sampleLayout(rows, lines, camera, extended, scenario = 'recordin
   const elapsed = camera === 2 ? '~01:23' : '01:23';
   const storage = camera === 4 ? 'INT' : camera === 2 ? 'MEM' : 'SD';
   const alerts = {hot: '!CAM TOO HOT', failed: '!NOT STOPPED', starting: 'REC STARTING',
-    countdown: 'REC STOP IN 5S', low: '!LOW CAM BAT'};
+    countdown: 'REC STOP IN 5S', review: '!REC STILL ON', low: '!LOW CAM BAT'};
   const state = alerts[scenario] ?? ({standby: 'CAM STANDBY', offline: 'CAM NO LINK',
     saving: 'CAM BUSY'})[scenario] ?? (lines === 4 ? 'CAM REC ' + elapsed : 'CAM REC');
   const values = {
     state, battery: offline ? 'B--' : low ? 'LOW BAT 8%' : 'B83%',
-    elapsed: ['recording', 'failed', 'countdown', 'low'].includes(scenario) ? elapsed : '--',
+    elapsed: ['recording', 'failed', 'countdown', 'review', 'low'].includes(scenario) ? elapsed : '--',
     remaining: offline ? 'R--' : 'R12:34', format: '4K 60', space: storage + (offline ? ' --' : ' 8240MB'),
     mode: offline ? 'MODE --' : 'VIDEO', preset: camera === 1 ? 'C1' : 'P1', tags: 'H2', eis: 'RS',
     voltage: '3.98V', bat_temp: '31.5C', current: '-320mA', total: '32000MB',

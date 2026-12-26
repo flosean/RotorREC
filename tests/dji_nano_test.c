@@ -103,6 +103,38 @@ static void push(uint8_t flags) { status[0]=flags; frame(1,7,0,0x0280,status,siz
 static camera_controller_state_t read_state(void) {
     camera_controller_state_t c; dji_nano_get_state(&c); return c;
 }
+static void timer_windows(void)
+{
+    /* Send actual fragmented DUML frames. High bytes deliberately disagree
+     * with a 32-bit interpretation. These are synthetic, not camera traces. */
+    const uint16_t values[] = {0, 1, 254, 255, 256, 257, 3600, 65534, UINT16_MAX};
+    const unsigned count = sizeof(values)/sizeof(values[0]);
+    unsigned prior = writes;
+    for (unsigned i=0; i<count; ++i) {
+        uint16_t rec = values[i], left = values[count-i-1];
+        uint8_t raw[8] = {(uint8_t)left,(uint8_t)(left>>8),0xa5,0x17,
+                          (uint8_t)rec,(uint8_t)(rec>>8),0x5a,0x29};
+        memcpy(status+17,raw,4);
+        memcpy(status+29,raw+4,4);
+        push(0x81);
+        camera_controller_state_t c = read_state();
+        assert(c.recording_valid && c.recording && !memcmp(c.snapshot.nano_time_bytes,raw,8));
+        assert(c.snapshot.record_time==rec && c.snapshot.remain_time==left);
+        assert(c.snapshot.record_time_valid==(rec!=UINT16_MAX));
+        assert(c.snapshot.remain_time_valid==(left!=UINT16_MAX));
+    }
+    memset(status+17,255,4); memset(status+29,255,4);
+    push(0x81);
+    assert(!read_state().snapshot.remain_time_valid && !read_state().snapshot.record_time_valid);
+    memset(status+17,0,4); memset(status+29,0,4);
+    status[17]=30; status[29]=9;
+    push(0xc1); assert(read_state().saving && !read_state().snapshot.record_time_valid);
+    push(1); assert(!read_state().snapshot.record_time_valid);
+    push(0x81); tick += STATUS_MS;
+    assert(!read_state().snapshot.valid && !read_state().snapshot.record_time_valid);
+    assert(!read_state().snapshot.nano_time_bytes[4] && writes == prior);
+    push(1);
+}
 static void paired(bool approval) {
     uint8_t reply[2]={0,approval ? 2 : 1};
     frame(7,s.pair_seq,0xc0,0x0745,reply,2);
@@ -123,7 +155,11 @@ void vTaskDelay(TickType_t ms)
             frame(7,s.pair_seq,0xc0,0x0745,denied,2);
         } else paired(false);
     } else if (s.state.phase == CAMERA_PHASE_WAITING_STATUS) {
+        assert(!read_state().snapshot.record_time_valid);
+        status[30] = connects == 2 ? 1 : 0;
         push(0x81);
+        assert(read_state().snapshot.record_time == (connects == 2 ? 265u : 9u));
+        status[30] = 0;
         assert(read_state().command_pending && dji_nano_request_recording(false)==ESP_ERR_INVALID_STATE);
     } else if (s.state.phase == CAMERA_PHASE_READY && known) {
         assert(read_state().recording && !starts && !stops);
@@ -253,6 +289,7 @@ int main(void)
     assert(read_state().command_pending);
     frame(1,s.record_seq,0xc0,0x0202,&error,1);
     assert(!read_state().command_pending && read_state().last_command_result==-0xdf);
+    timer_windows();
     /* Synthetic cycles exercise stale ACKs and timer wrap. File integrity needs a camera. */
     tick=UINT32_MAX-1500; ping=tick;
     for (unsigned i=0; i<20; ++i) {

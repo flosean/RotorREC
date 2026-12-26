@@ -215,7 +215,7 @@ static void bridge_task(void *argument)
             locked = selected_rx >= 0;
             connected = false; map_valid = false; last_input_valid = false;
             policy = (bf_automation_t){0};
-            camera_controller_stop_countdown(0, 0);
+            camera_controller_stop_status(0, false, 0);
             restore_stop = true;
         }
         if (active) {
@@ -235,10 +235,12 @@ static void bridge_task(void *argument)
         }
         if (restore_stop) {
             bool pending;
-            uint8_t remaining;
-            esp_err_t saved = management_stop_load(&pending, &remaining);
+            uint8_t unused_delay;
+            esp_err_t saved = management_stop_load(&pending, &unused_delay);
             if (saved == ESP_OK) {
-                if (pending) bf_automation_restore_stop(&policy, now_ms(), remaining, settings);
+                /* Neither the protocol nor elapsed seconds identify a clip.
+                 * A late NVS read must not replace newer flight/manual input. */
+                policy.stop_review = pending && !policy.intent_valid && !policy.manual_override;
                 restore_stop = false;
             } else ESP_LOGW(TAG, "Could not load pending stop: %s", esp_err_to_name(saved));
         }
@@ -312,22 +314,28 @@ static void bridge_task(void *argument)
         }
         bf_record_action_t action = bf_automation_step(&policy, now_ms(), input_valid, &mode, settings, &camera);
         camera.stop_delay_remaining = bf_stop_delay_remaining(&policy, now_ms(), settings);
+        camera.stop_review = policy.stop_review;
+        bool pending_stop = policy.intent_valid && !policy.target;
         bool uses_user = settings->record_mode != RR_RECORD_ARM && settings->record_mode != RR_RECORD_OFF;
-        management_observe_control((rr_control_sample_t){
+        rr_control_sample_t observation = {
             .received = status_ok, .mapped = mapped,
             .failsafe = mode.failsafe || (ground_valid && ground.failsafe),
             .armed = ground_valid ? ground.armed : -1,
             .user = mapped && uses_user ? mode.active : -1,
             .waiting_low = input_valid && uses_user && !policy.user.low_seen,
-            .pending_stop = policy.intent_valid && !policy.target,
-            .pending_start = policy.user.pending && policy.user.stable,
+            .pending_stop = pending_stop,
+            .pending_start = (policy.user.pending && policy.user.stable) ||
+                (policy.intent_valid && policy.target && (!camera.recording_valid || !camera.recording)),
+            .button_blocked = policy.button_blocked,
+            .start_retry = policy.start_retry,
+            .manual_override = policy.manual_override && !policy.target,
             .countdown = policy.stop_delay_active,
             .request = action != BF_RECORD_NONE ? action == BF_RECORD_START :
                 manual && !camera.manual_pairing ? camera.manual_record_target : -1,
-        }, &camera);
-        camera_controller_stop_countdown(camera.stop_delay_remaining, manual_sequence);
+        };
+        camera_controller_stop_status(camera.stop_delay_remaining, policy.stop_review, manual_sequence);
         if (!restore_stop) {
-            esp_err_t saved = camera_controller_persist_stop(policy.intent_valid && !policy.target,
+            esp_err_t saved = camera_controller_persist_stop(pending_stop || policy.stop_review,
                                                              camera.stop_delay_remaining, manual_sequence);
             if (saved != ESP_OK) ESP_LOGW(TAG, "Pending stop persistence failed: %s", esp_err_to_name(saved));
         }
@@ -351,9 +359,11 @@ static void bridge_task(void *argument)
         }
         if (action != BF_RECORD_NONE) {
             esp_err_t result = camera_controller_automate_recording(action == BF_RECORD_START, manual_sequence);
+            observation.refused = result != ESP_OK;
             ESP_LOGI(TAG, "Flight control -> camera %s: %s (watch actual OSD status)",
                      action == BF_RECORD_START ? "START" : "STOP", esp_err_to_name(result));
         }
+        management_observe_control(observation, &camera);
         if (!status_ok) {
             if (++failures >= 3) {
                 connected = false;

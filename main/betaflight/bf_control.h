@@ -37,6 +37,8 @@ typedef struct {
     uint32_t arm_since_ms;
     bool intent_valid, target, stop_delay_active, attempted, manual_override;
     bool user_stop_deferred;
+    bool button_blocked, start_retry; /* Per-step observations for diagnostics. */
+    bool stop_review; /* A previous session can request a reminder, never a shutter command. */
     uint32_t stop_since_ms, attempted_ms;
 } bf_automation_t;
 
@@ -57,8 +59,6 @@ bf_record_action_t bf_automation_step(bf_automation_t *policy, uint32_t now_ms,
 bool bf_hilight_step(bf_automation_t *policy, uint32_t now, bool valid, bool active,
     const rr_settings_t *settings, const camera_controller_state_t *camera);
 void bf_automation_manual(bf_automation_t *policy, uint32_t now_ms, bool target);
-void bf_automation_restore_stop(bf_automation_t *policy, uint32_t now_ms,
-                                uint8_t remaining, const rr_settings_t *settings);
 uint8_t bf_stop_delay_remaining(const bf_automation_t *policy, uint32_t now_ms,
                                const rr_settings_t *settings);
 void bf_camera_osd(const camera_controller_state_t *camera, char lines[2][17]);

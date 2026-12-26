@@ -20,6 +20,7 @@
 #include <stdatomic.h>
 #include <string.h>
 #include "ble.h"
+#include "dji_wake.h"
 #include "nano_scan.h"
 #include "camera_picker.h"
 #include "nvs_flash.h"
@@ -99,9 +100,21 @@ static void gattc_event_handler(esp_gattc_cb_event_t event,
                                 esp_gatt_if_t gattc_if,
                                 esp_ble_gattc_cb_param_t *param);
 
+static void route_gap_event(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param)
+{
+    dji_wake_gap(event, param);
+    gap_event_handler(event, param);
+}
+
 static TimerHandle_t scan_timer;
 static atomic_bool s_scan_finished;
 static atomic_bool s_scan_stop_requested;
+static atomic_bool s_target_absent;
+static bool s_target_type_conflict;
+
+bool ble_reconnect_target_absent(void) {
+    return ble_connect_attempt_finished() && s_target_absent;
+}
 
 bool ble_connect_attempt_finished(void) {
     return s_scan_finished && !s_connecting &&
@@ -120,6 +133,7 @@ static void scan_stop_timer_callback(TimerHandle_t timer) {
 
 static esp_err_t trigger_scan_task(void) {
     s_scan_finished = false;
+    s_target_type_conflict = false;
     s_scan_stop_requested = false;
     uint32_t scan_ms = s_is_reconnecting ? 1000 : 4000;
     ESP_LOGI(TAG, "esp_ble_gap_start_scanning...");
@@ -173,7 +187,7 @@ esp_err_t ble_init(void) {
         return ret;
     }
 
-    ret = esp_ble_gap_register_callback(gap_event_handler);
+    ret = esp_ble_gap_register_callback(route_gap_event);
     if (ret) {
         ESP_LOGE(TAG, "gap register error, err code = %x", ret);
         return ret;
@@ -205,6 +219,7 @@ static bool valid_address(const esp_bd_addr_t address)
 }
 
 esp_err_t ble_start_scanning_and_connect(bool reconnect) {
+    s_target_absent = false;
     if (reconnect && !valid_address(best_addr)) return ESP_ERR_INVALID_ARG;
     s_is_reconnecting = reconnect;
     s_scan_finished = false;
@@ -443,6 +458,9 @@ static void gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param
         } else if (best_rssi > -128) {
             try_to_connect(best_addr);
         } else {
+            /* Only an empty, successfully completed reconnect scan can lead
+             * to wake. The wake packet cannot distinguish address types. */
+            s_target_absent = s_is_reconnecting && !s_target_type_conflict;
             ESP_LOGW(TAG, "No suitable device found with sufficient signal strength");
         }
         s_is_reconnecting = false;
@@ -452,6 +470,9 @@ static void gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param
     case ESP_GAP_BLE_SCAN_RESULT_EVT: {
         esp_ble_gap_cb_param_t *r = param;
         if (!s_scan_finished && r->scan_rst.search_evt == ESP_GAP_SEARCH_INQ_RES_EVT) {
+            if (s_is_reconnecting && best_addr_type != r->scan_rst.ble_addr_type &&
+                !memcmp(best_addr, r->scan_rst.bda, sizeof(best_addr)))
+                s_target_type_conflict = true;
             if (!candidate || !picker_matches(r->scan_rst.bda, r->scan_rst.ble_addr_type)) {
                 break;
             }
@@ -464,7 +485,8 @@ static void gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param
                 }
             }
             if (s_is_reconnecting) {
-                if (memcmp(best_addr, r->scan_rst.bda, sizeof(best_addr)) != 0) break;
+                if (best_addr_type != r->scan_rst.ble_addr_type ||
+                    memcmp(best_addr, r->scan_rst.bda, sizeof(best_addr)) != 0) break;
             } else if (r->scan_rst.rssi <= best_rssi || r->scan_rst.rssi < MIN_RSSI_THRESHOLD) {
                 break;
             }

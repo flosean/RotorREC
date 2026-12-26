@@ -123,23 +123,13 @@ void bf_automation_manual(bf_automation_t *p, uint32_t now, bool target)
      * but do not let an ARM start undo an intentional manual stop. */
     p->user.pending = false;
     p->user_stop_deferred = false;
+    p->stop_review = false;
     p->intent_valid = !target;
     p->target = target;
     p->stop_delay_active = false;
     p->attempted = true;
     p->attempted_ms = now;
     p->manual_override = true;
-}
-
-void bf_automation_restore_stop(bf_automation_t *p, uint32_t now, uint8_t remaining,
-                                const rr_settings_t *s)
-{
-    p->intent_valid = true;
-    p->target = false;
-    if (remaining > s->stop_delay_seconds) remaining = s->stop_delay_seconds;
-    p->stop_delay_active = remaining > 0;
-    p->stop_since_ms = now - (uint32_t)(s->stop_delay_seconds - remaining) * 1000;
-    p->attempted = false;
 }
 
 uint8_t bf_stop_delay_remaining(const bf_automation_t *p, uint32_t now,
@@ -180,7 +170,20 @@ bf_record_action_t bf_automation_step(bf_automation_t *p, uint32_t now,
     bool valid, const bf_mode_status_t *mode, const rr_settings_t *s,
     const camera_controller_state_t *c)
 {
+    p->button_blocked = p->start_retry = false;
     if (s->record_mode == RR_RECORD_OFF || s->link_paused) return BF_RECORD_NONE;
+    /* A confirmed standby ends the old clip even if the FC is unavailable or
+     * the delay has not expired. Never infer it from a stale/busy snapshot. */
+    bool standby = camera_can_set_recording(c, false) && !c->recording &&
+        !c->snapshot.starting && c->record_result != CAMERA_RECORD_STARTING;
+    if (standby) {
+        p->stop_review = false;
+        if (p->intent_valid && !p->target) {
+            p->intent_valid = false;
+            p->user_stop_deferred = false;
+            p->stop_delay_active = false;
+        }
+    }
     if (s->record_mode == RR_RECORD_USER) {
         bool was_high = p->user.stable;
         bf_record_action_t action = bf_record_policy_step(&p->user, now, valid && !mode->failsafe, mode->active, c);
@@ -196,11 +199,13 @@ bf_record_action_t bf_automation_step(bf_automation_t *p, uint32_t now,
         /* A new high edge supersedes even a durable STOP while the camera
          * is unavailable or already recording. A high boot level is not an edge. */
         if (!was_high && p->user.stable) {
+            p->stop_review = false;
             p->user_stop_deferred = false;
             p->intent_valid = false;
             p->stop_delay_active = false;
         }
         if (action != BF_RECORD_NONE) {
+            p->stop_review = false;
             p->user_stop_deferred = false;
             p->intent_valid = action == BF_RECORD_STOP;
             p->target = action == BF_RECORD_START;
@@ -241,14 +246,15 @@ bf_record_action_t bf_automation_step(bf_automation_t *p, uint32_t now,
             p->armed = mode->armed;
             p->attempted = false;
             if (p->armed) {
+                p->stop_review = false;
                 p->stop_delay_active = false;
                 p->intent_valid = s->auto_record && (!initial || !p->manual_override);
                 p->target = true;
                 if (!initial) p->manual_override = false;
             } else if (was_armed) {
-                p->intent_valid = s->auto_stop;
+                p->intent_valid = s->auto_stop && !standby;
                 p->target = false;
-                p->stop_delay_active = s->auto_stop;
+                p->stop_delay_active = p->intent_valid;
                 p->stop_since_ms = now;
             }
         }
@@ -257,8 +263,11 @@ bf_record_action_t bf_automation_step(bf_automation_t *p, uint32_t now,
             (uint32_t)(now - p->arm_since_ms) < 200) return BF_RECORD_NONE;
     }
     bool ready = camera_can_request_recording(c);
-    if ((s->record_mode == RR_RECORD_BUTTON || s->record_mode == RR_RECORD_COMBI) &&
-        button_pressed(&p->user, now, mode->active) && ready) {
+    bool pressed = (s->record_mode == RR_RECORD_BUTTON || s->record_mode == RR_RECORD_COMBI) &&
+        button_pressed(&p->user, now, mode->active);
+    p->button_blocked = pressed && !ready;
+    if (pressed && ready) {
+        p->stop_review = false;
         p->target = p->stop_delay_active ? true : !c->recording;
         p->intent_valid = true;
         p->stop_delay_active = false;
@@ -275,6 +284,7 @@ bf_record_action_t bf_automation_step(bf_automation_t *p, uint32_t now,
         return BF_RECORD_NONE;
     }
     if (p->attempted && (uint32_t)(now - p->attempted_ms) < 20000) return BF_RECORD_NONE;
+    p->start_retry = p->target && p->attempted;
     p->attempted = true; p->attempted_ms = now;
     return p->target ? BF_RECORD_START : BF_RECORD_STOP;
 }

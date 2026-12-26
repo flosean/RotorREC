@@ -28,6 +28,7 @@ typedef struct {
     bool received, mapped, failsafe, waiting_low;
     int8_t armed, user; /* -1 if unavailable */
     bool pending_stop, pending_start, countdown;
+    bool button_blocked, start_retry, refused, manual_override;
     int8_t request; /* -1 none, 0 stop, 1 start */
 } rr_control_sample_t;
 void management_observe_control(rr_control_sample_t sample, const camera_controller_state_t *camera);

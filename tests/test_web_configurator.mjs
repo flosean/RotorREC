@@ -9,6 +9,25 @@ import { sha256Fallback, sha256 } from '../tools/web-configurator/sha256.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { settingsPolicy, pairingBlock, sampleLayout, controlHistory } from '../tools/web-configurator/setup.mjs';
 
+test('DJI wake writes only for a saved R SDK peer and checks the exact readback', async () => {
+  const client = new Client({});
+  const current = {camera: 1, wake_peer: '1823170A01FE01', dji_wake: 0};
+  const writes = [];
+  client.request = async (cmd, data) => writes.push([cmd, ...data]);
+  for (const change of [{camera: 2}, {camera: 3}, {camera: 4}, {dji_wake: undefined},
+    {wake_peer: ''}, {wake_peer: '00000000000001'}, {wake_peer: '1823170A01FE02'}, {profile_save_error: 1}])
+    await assert.rejects(client.setDjiWake({...current, ...change}, true), /Pair and save/);
+  assert.equal(writes.length, 0);
+  client.info = async () => ({...current, dji_wake: 1});
+  const saved = await client.setDjiWake(current, true);
+  client.info = async () => current;
+  assert.equal(await client.setDjiWake(saved, false), current);
+  assert.deepEqual(writes, [1,0].map(bit => [23, bit, 0x18, 0x23, 0x17, 10, 1, 254, 1]));
+  await assert.rejects(client.setDjiWake(current, true), /verify/);
+  client.info = async () => ({...saved, wake_peer: '1823170A01FE00'});
+  await assert.rejects(client.setDjiWake(current, true), /verify/);
+});
+
 test('camera picker validates list and sends scan id plus explicit zero-based slot', async () => {
   const client = new Client({});
   const camera = {name: 'Test', address: 'AB:12:34:56:78:90', type: 1, rssi: -40};
@@ -62,11 +81,11 @@ test('pending pause, Wi-Fi and busy state take priority over a new pairing', () 
 test('OSD samples preserve warning priority and distinguish estimates from reported time', () => {
   for (const [scenario, expected] of Object.entries({recording: 'CAM REC ~01:23', standby: 'CAM STANDBY',
     saving: 'CAM BUSY', starting: 'REC STARTING', countdown: 'REC STOP IN 5S', hot: '!CAM TOO HOT',
-    failed: '!NOT STOPPED', offline: 'CAM NO LINK', low: '!LOW CAM BAT'})) {
+    review: '!REC STILL ON', failed: '!NOT STOPPED', offline: 'CAM NO LINK', low: '!LOW CAM BAT'})) {
     const rendered = sampleLayout(['', '', '', ''], 4, 2, true, scenario);
     assert.equal(rendered[0].text, expected);
     const custom = sampleLayout(['CUSTOM', '{state}', '{elapsed}', '{battery}'], 4, 2, true, scenario);
-    const protectedLine = ['starting', 'countdown', 'hot', 'failed', 'low'].includes(scenario);
+    const protectedLine = ['starting', 'countdown', 'review', 'hot', 'failed', 'low'].includes(scenario);
     assert.equal(custom[0].text, protectedLine ? expected : 'CUSTOM');
     assert.equal(custom[1].text, expected);
     if (scenario === 'offline') assert.deepEqual(rendered.map(r => r.text), ['CAM NO LINK', 'CAM BAT --', 'CAM SETTINGS --', 'MEM --']);
@@ -89,6 +108,7 @@ test('OSD fields reflect adapter capabilities and offline data stays unknown', (
 test('diagnostics report prior FC input, observed warnings and no-data boots separately', () => {
   const render = history => Object.fromEntries(controlHistory({user_mode_id: 41, telemetry: {history}}));
   assert.match(render(undefined).History, /Unavailable/);
+  assert.match(render({pending: 'review'})['At pause'], /No automatic stop queued/);
   assert.equal(render({})['Module UART'], undefined);
   assert.equal(render({uart_tx: -1, uart_rx: -1})['Module UART'], undefined);
   assert.match(render({uart_tx: 0, uart_rx: 1, swapped: 0, msp: 0})['Module UART'], /TX GPIO0.*RX GPIO1.*Standard.*Management only/);
@@ -326,6 +346,29 @@ class Peripheral {
   }
   async read() { return this.queue.shift() ?? new Uint8Array(); }
 }
+
+test('optional pilot diagnostics preserve past STOP and REC after a newer request', async () => {
+  const client = new Client({}), calls = [];
+  const diag = {wait: 'Waiting for a Betaflight status reply', sample_age_s: 2,
+    stop: 'Standby confirmed', stop_age_s: 31, blocked: '!INT FULL', blocked_age_s: 9,
+    rec_age_s: 33, retry_age_s: null, nano_0280: {at_17: '0001AABB', at_29: 'FFFF0102'}};
+  client.request = async cmd => {
+    calls.push(cmd);
+    return text.encode(JSON.stringify(cmd === CMD.TELEMETRY ? {history: {request: 1, request_age_s: 4}} :
+      cmd === CMD.DIAGNOSTICS ? diag : {product: 'RotorREC', protocol: 1, board: 'rotorrec_esp32c3',
+        telemetry_version: 1, diag_v: 1}));
+  };
+  const value = await client.info();
+  assert.deepEqual(calls, [CMD.INFO, CMD.TELEMETRY, 24]);
+  const rows = Object.fromEntries(controlHistory(value));
+  assert.equal(rows['Last request'], 'Start · 4 s ago');
+  assert.equal(rows['Last stop request'], 'Standby confirmed · 31 s ago');
+  assert.equal(rows['Last blocked start'], '!INT FULL · 9 s ago');
+  assert.equal(rows['Last confirmed REC'], 'Camera reported recording · 33 s ago');
+  assert.equal(rows['Last start retry'], 'No sample');
+  assert.match(rows['Nano 02/80'], /0001AABB.*FFFF0102/);
+  assert.match(rows['Before setup'], /Betaflight status reply · 2 s ago/);
+});
 
 test('telemetry uses its own bounded reply and older firmware needs no extra request', async () => {
   const client = new Client({}), calls = [];

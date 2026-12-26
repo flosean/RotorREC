@@ -167,12 +167,33 @@ class Checks(unittest.TestCase):
         info["action2_controls"] = 1
         self.assertEqual(client.set_layout(rows)["osd_layout"], rows)
 
+    def test_dji_wake_is_bound_to_verified_peer(self):
+        client = Mock()
+        peer = "1823170A01FE01"
+        current = dict(camera=1, wake_peer=peer, dji_wake=0)
+        for change in (dict(camera=2), dict(camera=4), dict(wake_peer=peer[:-1]+"0"),
+                       dict(dji_wake=None), dict(profile_save_error=1)):
+            with self.assertRaises(ValueError):
+                m.set_dji_wake(client, {**current, **change}, peer, True)
+        client.request.assert_not_called()
+        client.info.return_value = dict(current, dji_wake=1)
+        saved = m.set_dji_wake(client, current, peer, True)
+        client.request.assert_called_once_with(23, bytes.fromhex("01"+peer))
+        client.info.return_value = current
+        self.assertEqual(m.set_dji_wake(client, saved, peer, False), current)
+        client.request.assert_called_with(23, bytes.fromhex("00"+peer))
+        client.info.return_value = dict(saved, wake_peer=peer[:-1]+"0")
+        with self.assertRaisesRegex(ValueError, "verify"):
+            m.set_dji_wake(client, current, peer, True)
+
     def test_history_distinguishes_last_observations_and_current_state(self):
         history = dict(input="valid", user=0, armed=0, fc_age_s=12, request=0, request_age_s=15,
                        camera="standby", camera_age_s=0, issue="!NOT STOPPED", issue_age_s=10,
                        issue_warning="!CAM TOO HOT", osd="no_ack", ack_age_s=20)
         value = dict(camera=2, recording_valid=1, recording=0, telemetry=dict(history=history))
         self.assertNotIn("Module UART", m.describe_status(value))
+        history.update(pending="review")
+        self.assertIn("No automatic stop queued", m.describe_status(value))
         history.update(uart_tx=0, uart_rx=1, swapped=0, msp=0)
         self.assertIn("TX GPIO0 | RX GPIO1 | Standard | Management only", m.describe_status(value))
         history.update(uart_tx=19, uart_rx=18, swapped=1, msp=1)
@@ -217,6 +238,23 @@ class Checks(unittest.TestCase):
             info["telemetry"]["storage_block"] = 1
             self.assertIn("New recordings are blocked", m.describe_status(info))
             self.assertIn(reason, m.describe_status(info))
+
+    def test_pilot_diagnostics_and_nano_windows(self):
+        client = m.Client(types.SimpleNamespace())
+        info = {"product": "RotorREC", "protocol": 1, "camera": 4, "diag_v": 1}
+        diag = dict(wait="Hold the USER switch low for 200 ms", sample_age_s=12,
+                    blocked="!INT FULL", blocked_age_s=18, stop="Standby confirmed",
+                    stop_age_s=35, rec_age_s=37, retry_age_s=None,
+                    nano_0280=dict(at_17="0001FE07", at_29="FFFF0123"))
+        with patch.object(client, "request", side_effect=[json.dumps(info), json.dumps(diag)]) as req:
+            value = client.info()
+        self.assertEqual([c.args[0] for c in req.call_args_list], [m.INFO, 24])
+        self.assertEqual(value["diagnostics"], diag)
+        status = m.describe_status(value)
+        for item in ["low for 200 ms (12 s ago)", "!INT FULL (18 s ago)", "Standby confirmed (35 s ago)",
+                     "Camera reported recording (37 s ago)", "Last start retry | no sample",
+                     "+17 0001FE07 | +29 FFFF0123"]:
+            self.assertIn(item, status)
 
     def test_telemetry_reply_and_warning_text(self):
         client = m.Client(types.SimpleNamespace())

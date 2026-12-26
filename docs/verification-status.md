@@ -1,6 +1,45 @@
 # RotorREC verification status
 
-Updated 2026-12-26. [RotorREC 1.3.0](https://github.com/flosean/RotorREC/releases/tag/v1.3.0) is a software-tested release. Hardware verification is incomplete.
+Updated 2026-12-26. [RotorREC 1.4.0](https://github.com/flosean/RotorREC/releases/tag/v1.4.0) is a software-tested release. Hardware verification is incomplete.
+
+## 2026-12-26 Release 1.4.0
+
+- Clean ESP-IDF v5.5.5 builds produced a 1,629,616-byte C3-Zero application and a 2,099,168-byte C6-LCD-1.47 application. Both identify as 1.4.0. The board configurations match 1.3.0. Mini R1 and R4 were checked separately and remain test builds.
+- The Python and browser update readers agreed on each manifest. Checks covered the flash arguments, partitions, image digests, embedded web files and matching application bytes in the USB and update ZIPs. All six archives passed SHA-256 verification.
+- All 21 native programs, 45 Python tests and the Tk test passed. The 77 Node tests passed with both 1.3.0 and 1.4.0 firmware assets. Chrome and Edge each passed 102 simulated USB checks on source and offline pages, 87 source Wi-Fi checks and 28 setup checks per supported MSP API on each page type.
+- No release image was flashed or flown. Bench checks remain open for the complete recording cycle, physical UART detection, battery changes, DJI wake, Nano timing and update recovery.
+
+## 2026-12-26 Pilot diagnostics and Nano timing
+
+The following development tests used builds labeled 1.3.0 before the version bump. The changes first ship in 1.4.0. Earlier entries describe the releases and hosted pages available at the time of testing.
+
+- [Flight control simulations](../tests/uart_direction_test.c) checked the initial high USER switch, a delayed camera, refused requests and automatic retries in both UART orientations on three pin pairs. The [management tests](../tests/management_test.c) checked independent stop, blocked start and recording observations, FC loss, failsafe, Link Pause, stale camera state, restart and Wi-Fi. The diagnostics command is read-only and requested only when the module advertises support.
+- [Nano tests](../tests/dji_nano_test.c) passed with fragmented, synthetic 02/80 frames, nonzero adjacent bytes, 255 and 256 seconds, unknown values, saving, expiration and a reconnect during recording. The simulated transport rejects wake commands. [Hardware comparison](osmo-nano.md#timer-verification) remains open. No synchronized Nano capture and display readings were available. The 16-bit interpretation and manual wake are unchanged.
+- All 21 native programs, 45 Python tests, one Tk test and 77 Node tests passed. Local simulations also passed 47 GoPro, 46 DJI GATT and 28 DJI scan cases. Chrome and Edge each passed 102 simulated USB checks on source and offline pages, 87 source Wi-Fi checks and 28 setup checks per Betaflight API (1.47, 1.48 and 1.49) on both page types.
+- ESP-IDF built C3-Zero (1,629,616 bytes), C6-LCD-1.47 (2,099,168 bytes), Mini R1 (1,629,632 bytes) and Mini R4 (1,625,824 bytes). All four test packages passed manifest validation, image readback and comparison with the embedded web assets. No board was flashed.
+
+## 2026-12-26 DJI R SDK startup wake
+
+[Targeted wake](camera-settings.md#dji-r-sdk-startup-wake) is experimental and off by default. These local builds report 1.3.0 and include the battery changes below. The published 1.3.0 release lacks both changes.
+
+- The [radio test](../tests/dji_wake_test.c) runs the real broadcast code against simulated Bluetooth callbacks and time. It checks the reversed target bytes, two seconds on air, clock wrap, cancellation, rejected commands, delayed start and repeated stop failures. The [worker test](../tests/camera_controller_test.c) covers permission, timing, explicit sleep, stale status, recording, disconnects and management. The [management test](../tests/management_test.c) exercises the device protocol, target changes and storage errors.
+- All 21 native test programs, 44 Python tests, one Tk test and 76 Node tests passed. Additional local simulations passed 47 GoPro cases, 46 DJI GATT cases and 28 DJI scan cases. The five extra scan cases covered a different nearby camera, the same address with a different type, a connection failure after seeing the target, and scan start and stop errors.
+- Chrome and Edge each passed 99 simulated USB checks on both source and offline pages and 84 source Wi-Fi checks. Each also passed 28 Betaflight setup checks per API (1.47, 1.48 and 1.49) on both page types.
+- ESP-IDF built C3-Zero (1,624,640 bytes), C6-LCD-1.47 (2,094,192 bytes), Mini R1 (1,624,640 bytes) and Mini R4 (1,620,784 bytes). All four update ZIPs passed manager readback, manifest and byte checks. The embedded Device page, app and protocol matched the source files.
+
+Hardware acceptance remains open. With props removed, pair one of two similar cameras, enable wake and confirm that only the chosen camera wakes after a short sleep. Repeat with the target absent, already recording, asleep over 30 minutes, and after replacing the target. Check actual radio timing and startup latency. Confirm that no shutter command precedes valid status, that the OSD agrees with the camera and that a previous boot's pending stop cannot stop a new clip. Repeat for each camera firmware and board before claiming support.
+
+## 2026-12-26 Battery changes and rearming
+
+These local builds still report 1.3.0. The published 1.3.0 release predates [the restart reminder](camera-settings.md#changing-batteries).
+
+- Before the fix, the [bridge test](../tests/uart_direction_test.c) issued STOP on a recording after a simulated reboot with a saved stop. A separate test reproduced an old countdown stopping a later clip after a standby report. Both regressions now pass.
+- The bridge ran against simulated UART, MSP, saved state, camera and time. It sent `!REC STILL ON` without operating the shutter in USER, ARM, Button and Combi for GoPro, DJI R SDK, Action 2 and Nano. Additional checks covered a second restart, late camera availability, a camera already in standby, and armed startup. The [management tests](../tests/management_test.c) exercise storage and failures separately.
+- The [automation test](../tests/recording_automation_test.c) passed 96 combinations of four camera protocols, ARM and Combi, four delays (0, 2, 5 and 30 seconds) and three rearm timings (1 ms before, at, and 1 ms after expiry). These are policy input timestamps. If a STOP was already sent, a new START can follow confirmed standby. The camera may create two files.
+- All 20 native test programs, 43 Python tests, one Tk test and 75 Node tests passed. Additional local simulations passed 47 GoPro, 46 DJI GATT and 23 DJI scan cases. Chrome and Edge each passed 92 USB checks on both source and offline pages, 77 source Wi-Fi checks and 28 setup checks per API (1.47, 1.48 and 1.49) on both page types. The OSD checks included a custom first line.
+- ESP-IDF built C3-Zero (1,618,672 bytes), C6-LCD-1.47 (2,088,224 bytes), Mini R1 (1,618,864 bytes) and Mini R4 (1,614,976 bytes). Each test update ZIP passed manager readback, manifest validation and byte comparison to the image.
+
+**Hardware acceptance remains open.** No device was flashed. With propellers removed, check each camera and firmware combination on the bench. Compare continuous power and complete module power loss during the delay. Try both an uninterrupted clip and a new clip started on the camera while the module is off. Verify the reminder in the goggles, manual stop, rearm and the next disarm. Compare the camera's playable files with the flight controller and command timeline.
 
 ## 2026-12-26 Local UART direction detection
 

@@ -2,7 +2,7 @@
 
 Connect the computer to the **flight controller (FC) USB port** and select that port in the manager. Betaflight serial passthrough sends settings and firmware to RotorREC over its existing UART1 wiring. The manager works without BOOT or EN wiring and leaves the ESP ROM downloader unused.
 
-RotorREC v1.3.0 supports saved USER assignments, recording modes, delayed stops, OSD templates, C3 LED brightness, battery and telemetry warnings, Link Pause and reset operations. See [camera settings](camera-settings.md) for commands and restart checks. If you already have the dual-slot layout from 1.1 or later, go straight to [update packages](#update-packages).
+RotorREC v1.4.0 supports saved USER assignments, recording modes, delayed stops, OSD templates, C3 LED brightness, battery and telemetry warnings, Link Pause and reset operations. See [camera settings](camera-settings.md) for commands and restart checks. If you already have the dual-slot layout from 1.1 or later, go straight to [update packages](#update-packages).
 
 The Python manager offers a wired GUI and CLI. [Wi-Fi maintenance](../tools/web-configurator/README.md#use-wi-fi-on-a-phone) uses the same update package. Camera and FC control are suspended in Wi-Fi mode.
 
@@ -30,7 +30,7 @@ Use common ground and an FC UART with MSP enabled at 115200. Some FCs do not sup
 
 ## Open the Chrome configurator
 
-Open the [hosted configurator](https://flosean.github.io/RotorREC/) in desktop Chrome or Edge, or use the [offline ZIP](https://github.com/flosean/RotorREC/releases/download/v1.3.0/RotorREC-1.3.0-configurator.zip). To run the source locally, start a static server from the repository root.
+Open the [hosted configurator](https://flosean.github.io/RotorREC/) in desktop Chrome or Edge, or use the [offline ZIP](https://github.com/flosean/RotorREC/releases/download/v1.4.0/RotorREC-1.4.0-configurator.zip). To run the source locally, start a static server from the repository root.
 
 ```sh
 python -m http.server 8000 --bind 127.0.0.1 --directory tools/web-configurator
@@ -38,7 +38,7 @@ python -m http.server 8000 --bind 127.0.0.1 --directory tools/web-configurator
 
 For a local server, open `http://127.0.0.1:8000`. In the configurator, select the FC serial port and the wired UART, then connect. A blank UART selects only a single eligible MSP UART. The browser handles the same camera selection, pairing, USER/OSD/LED/battery/Link Pause settings and update ZIPs as the Python manager. See the [browser guide](../tools/web-configurator/README.md) for reconnect, cancellation and test instructions. A hosted copy requires HTTPS. The ESP USB console is not this management port.
 
-The web and Python tools in this checkout recognize numeric port IDs, named UARTs and per-slot MSP settings. If Betaflight omits the baud rate, the tool reads the selected slot with a command such as `get msp_2_baud`. It only opens passthrough after confirming MSP at 115200 on the selected hardware UART. The check leaves the FC settings unchanged.
+The 1.4.0 web and Python tools recognize numeric port IDs, named UARTs and per-slot MSP settings. If Betaflight omits the baud rate, the tool reads the selected slot with a command such as `get msp_2_baud`. It only opens passthrough after confirming MSP at 115200 on the selected hardware UART. The check leaves the FC settings unchanged.
 
 ## Open the Python manager
 
@@ -70,7 +70,7 @@ Saving writes one NVS setting and restarts the ESP. Only the selected adapter in
 
 ### Choose a specific camera
 
-Use FC USB with the matching local firmware and configurator. This feature is unavailable over Wi-Fi. Let startup discovery finish, leave the existing camera idle, wake the replacement and put it in pairing mode. On a fresh module, keep unrelated cameras out of pairing mode during startup. The BOOT button and normal startup still use automatic discovery.
+Use FC USB with the matching 1.4.0 firmware and configurator. This feature is unavailable over Wi-Fi. Let startup discovery finish, leave the existing camera idle, wake the replacement and put it in pairing mode. On a fresh module, keep unrelated cameras out of pairing mode during startup. The BOOT button and normal startup still use automatic discovery.
 
 - In the browser click **Find cameras**, check the address and choose **Pair selected camera**. In the Python GUI use **Read status**, **Scan nearby**, the device dropdown and **Pair camera**.
 - The five-second scan lists up to eight matching advertisements by signal strength. Nothing is preselected. Names can be missing, shortened or identical. If unsure, switch off other cameras and scan again. Action 2 and R SDK advertisements can overlap. The selected adapter checks the protocol during pairing.
@@ -94,7 +94,7 @@ python tools/rotorrec_manager.py --port COM7 --direct pair --address AA:BB:CC:DD
 
 ## Update packages
 
-For an existing dual-slot installation, download the [v1.3.0 update ZIP for your board](build-and-flash.md#release-packages). Keep the ZIP intact and select it in the manager. The full USB installation package cannot be used for this step.
+For an existing dual-slot installation, download the [v1.4.0 update ZIP for your board](build-and-flash.md#release-packages). Keep the ZIP intact and select it in the manager. The full USB installation package cannot be used for this step.
 
 If you built the firmware locally, use `pack` to create an update ZIP. The second command sends it through the FC on COM7, UART2. Substitute your port and UART or use `--direct` if the FC is already in passthrough.
 
@@ -119,14 +119,16 @@ Wire layout, little endian: `RREC` magic (4), version `1` (1), command (1), nonz
 
 BEGIN is `<size:u32, layout:u32, board:char[32], version:char[32], sha256:byte[32]>`. DATA is `<offset:u32, bytes>`, maximum 1024 data bytes. Strings are NUL-padded. Camera IDs are 1=R SDK, 2=Action 2, 3=GoPro and 4=Osmo Nano. The first DATA chunk must contain the full image/app descriptor (at least 288 bytes). Bootloader and partition-table changes require USB installation and a new layout version.
 
-| Command | Operation in v1.3.0 |
+| Command | Operation in v1.4.0 |
 | --- | --- |
 | 12 | Read telemetry JSON. Unavailable values are `null`. |
 | 13, 14 | Read active and saved OSD templates (257 bytes each), or save one template block. |
 | 15, 16, 17 | Read Wi-Fi credentials, enter Wi-Fi on restart or exit Wi-Fi, respectively. |
 | 18 | Schedule a reset. The one-byte scope is 1 for all pairings or 2 for factory reset. |
+| 23 DJI_WAKE | When INFO reports a saved R SDK target, send one enable byte (0 or 1) and the seven bytes in `wake_peer` (address and type). Read INFO again to check the target and setting. |
+| 24 DIAGNOSTICS | With `diag_v=1` in INFO, read control observations and optional Nano timer bytes as JSON. This command has no request payload. |
 
-Local builds advertise `picker_version: 1` in telemetry. Only use the following commands when that flag is present.
+RotorREC 1.4.0 advertises `picker_version: 1` in telemetry. Only use the following commands when that flag is present.
 
 | Command | USB operation |
 | --- | --- |

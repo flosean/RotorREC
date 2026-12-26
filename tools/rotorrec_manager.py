@@ -18,6 +18,8 @@ TELEMETRY = 12
 OSD_LAYOUT, SET_OSD_LAYOUT = 13, 14
 RESET = 18
 SCAN, NEARBY, CHOOSE, CANCEL_SCAN = range(19, 23)
+DJI_WAKE = 23
+DIAGNOSTICS = 24
 OSD_TOKENS = "{state} {battery} {elapsed} {remaining} {format} {space} {mode} {preset} {tags} {eis}"
 ACTION2_TOKENS = "{voltage} {bat_temp} {current} {total}"
 OSD_TOKEN = re.compile("|".join(map(re.escape, OSD_TOKENS.split() + ACTION2_TOKENS.split())))
@@ -232,12 +234,34 @@ def describe_status(value):
             if history.get("armed") in (0, 1):
                 signal += " / " + ("armed" if history["armed"] else "disarmed")
             target = {0: "stop", 1: "start"}.get(history.get("request"), "unknown")
+            pending = history.get("pending", "none")
+            if pending == "review":
+                pending = "Previous stop unconfirmed. Check the camera. No automatic stop queued."
             result += (f"\nHistory at refresh | FC {observed(signal, 'fc')} | Request {observed(target, 'request')}"
-                       f" | Pending at pause {history.get('pending', 'none')} | Camera {observed(history.get('camera'), 'camera')}"
+                       f" | Pending at pause {pending} | Camera {observed(history.get('camera'), 'camera')}"
                        f" | OSD {history.get('osd') or 'unknown'} | Last {observed('ACK', 'ack')}")
             if history.get("issue"):
                 issue = history["issue"].replace("_", " ")
                 result += f"\nLast issue this boot | {observed(issue, 'issue')} {history.get('issue_warning', '')}".rstrip()
+    diag = value.get("diagnostics")
+    if diag:
+        def observation(key, label):
+            seconds = diag.get(key + "_age_s")
+            return f"{label} ({seconds} s ago)" if seconds is not None else "no sample"
+        result += "\nBefore setup | " + (observation("sample", diag["wait"])
+                                        if diag.get("sample_age_s") is not None else diag["wait"])
+        result += "\nLast stop request | " + observation("stop", diag.get("stop"))
+        result += "\nLast blocked start | " + observation("blocked", diag.get("blocked"))
+        result += "\nLast confirmed REC | " + observation("rec", "Camera reported recording")
+        result += "\nLast start retry | " + observation("retry", "Recording still requested after 20 s")
+        if diag.get("nano_0280"):
+            raw = diag["nano_0280"]
+            result += f"\nNano 02/80 raw bytes | +17 {raw['at_17']} | +29 {raw['at_29']}"
+    if value.get("camera") == CAMERAS["dji-rsdk"] and "dji_wake" in value:
+        peer = value.get("wake_peer", "")
+        result += "\nDJI auto wake at startup: " + (
+            ("On" if value["dji_wake"] else "Off") + " | Saved peer " + peer
+            if peer else "Pair and save a camera first")
     if "settings_raw" in value:
         settings = decode_settings(value["settings_raw"])
         result += (f"\nUSER{settings['user_mode_id'] - 39} | {settings['osd_lines']} OSD lines | "
@@ -374,6 +398,8 @@ class Client:
             raise ValueError("Unsupported device")
         if value.get("telemetry_version") == 1:
             value["telemetry"] = json.loads(self.request(TELEMETRY, **request_options))
+        if value.get("diag_v") == 1:
+            value["diagnostics"] = json.loads(self.request(DIAGNOSTICS, **request_options))
         if value.get("osd_layout_version") == 1:
             layouts = self.request(OSD_LAYOUT, **request_options)
             if len(layouts) != 514:
@@ -632,6 +658,20 @@ def nearby(client):
     return report
 
 
+def set_dji_wake(client, current, peer, enabled):
+    if (current.get("camera") != CAMERAS["dji-rsdk"] or current.get("dji_wake") not in (0, 1)
+            or not isinstance(enabled, bool) or not isinstance(peer, str)
+            or not re.fullmatch(r"[0-9A-F]{12}0[01]", peer) or peer[:12] in ("0"*12, "F"*12)
+            or current.get("wake_peer") != peer or current.get("profile_save_error")):
+        raise ValueError("Read status and check the saved DJI R SDK peer before changing auto wake")
+    client.request(DJI_WAKE, bytes([int(enabled)]) + bytes.fromhex(peer))
+    saved = client.info()
+    if (saved.get("camera") != CAMERAS["dji-rsdk"] or saved.get("wake_peer") != peer
+            or saved.get("dji_wake") != int(enabled)):
+        raise ValueError("Could not verify DJI auto wake. Check the saved peer.")
+    return saved
+
+
 def select_camera(client, args, log):
     address = (getattr(args, "address", None) or "").upper()
     if args.action == "pair" and not address:
@@ -746,6 +786,8 @@ def run_device(args, log=print, entered=lambda: None, cancelled=lambda: False):
                 log(json.dumps(value))
             else:
                 raise TimeoutError("Pairing not confirmed; check the camera approval screen and device status")
+        elif args.action == "dji-wake":
+            value = set_dji_wake(client, value, args.peer.upper(), args.wake == "on")
         elif args.action == "settings":
             value = client.set_settings(**changes)
         elif args.action == "link-pause":
@@ -829,7 +871,7 @@ def gui():
     add_fields(5, [("Action 2 auto video", "action2_auto_video", ("On", "Off"), "Off")])
     ttk.Label(fields["action2_auto_video"].master, text=ACTION2_HINT, wraplength=600).pack(side="left", padx=3)
     last_info = {}
-    ttk.Label(frame, text="Read status before saving. Settings / Link Pause restart the ESP; pairing is retained.").pack(anchor="w")
+    ttk.Label(frame, text="Read status before saving. Link Pause lets your phone connect to the camera after restart. Pairing is kept.").pack(anchor="w")
     nearby_row = ttk.Frame(frame); nearby_row.pack(fill="x")
     scan_button = ttk.Button(nearby_row, text="Scan nearby", command=lambda: start("scan"))
     scan_button.pack(side="left", padx=3)
@@ -874,6 +916,11 @@ def gui():
         for group in (buttons, settings_buttons, reset_buttons):
             for button in group.winfo_children():
                 button.configure(state="disabled" if busy else "normal")
+        wake_button.configure(state="disabled" if busy or last_info.get("camera") != CAMERAS["dji-rsdk"] or
+                              last_info.get("dji_wake") not in (0, 1) or not last_info.get("wake_peer") or
+                              last_info.get("camera_busy") or last_info.get("profile_save_error") or
+                              (not last_info.get("dji_wake") and last_info.get("link_paused")) else "normal",
+                              text="Disable DJI wake" if last_info.get("dji_wake") else "Enable DJI wake")
         cancel_button.configure(state="normal" if active_action == "update" else "disabled")
 
     def forget_settings(*_):
@@ -904,6 +951,15 @@ def gui():
                 return
             args = argparse.Namespace(action=action, port=port.get().strip(), uart=int(uart_text) if uart_text else None,
                                       direct=direct.get(), camera=camera.get(), file=file)
+            if action == "dji-wake":
+                if camera.get() != "dji-rsdk" or not last_info.get("wake_peer"):
+                    raise ValueError("Read status and select the saved DJI R SDK camera first")
+                args.peer = last_info["wake_peer"]
+                args.wake = "off" if last_info["dji_wake"] else "on"
+                if args.wake == "on" and not messagebox.askyesno("DJI auto wake",
+                        f"Try to wake saved camera {args.peer[:12]} on normal startup?\n"
+                        "Experimental. Requires a recent connection and less than 30 minutes of sleep.", parent=root):
+                    return
             if action == "pair" and last_info.get("telemetry", {}).get("picker_version") == 1:
                 if peers.current() < 0:
                     raise ValueError("Scan nearby and select a camera before pairing")
@@ -965,6 +1021,8 @@ def gui():
     for label, action in [("Read status", "info"), ("Save camera & restart", "camera"),
                           ("Pair camera", "pair"), ("Update firmware", "update")]:
         ttk.Button(buttons, text=label, command=lambda a=action: start(a)).pack(side="left", padx=3)
+    wake_button = ttk.Button(buttons, text="Enable DJI wake", command=lambda: start("dji-wake"))
+    wake_button.pack(side="left", padx=3)
     cancel_button = ttk.Button(buttons, text="Cancel update", command=cancel.set)
     cancel_button.pack(side="left", padx=3)
     settings_buttons = ttk.Frame(frame); settings_buttons.pack(fill="x", pady=6, before=output)
@@ -1081,6 +1139,9 @@ def main():
     commands.add_parser("gui")
     commands.add_parser("info")
     commands.add_parser("scan", help="List nearby cameras matching the active protocol")
+    wake = commands.add_parser("dji-wake", help="Set experimental startup wake for a saved R SDK camera")
+    wake.add_argument("wake", choices=("on", "off"))
+    wake.add_argument("--peer", required=True, help="14 hexadecimal characters from info wake_peer")
     pair = commands.add_parser("pair")
     pair.add_argument("--address", help="Camera from scan, including /0 (public) or /1 (random)")
     pair.add_argument("--confirm", action="store_true", help="Allow legacy firmware to clear the saved GoPro pairing and bond")

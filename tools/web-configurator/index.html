@@ -134,12 +134,17 @@
         <p id="camera-warnings" role="status"></p>
         <details><summary>Camera telemetry</summary><p id="camera-telemetry" class="hint"></p></details>
         <p id="preflight-status" class="hint"></p>
+        <p id="flight-observation" class="hint" hidden></p>
       </div>
     </section>
     <section id="camera-section" class="card" hidden>
       <h2>Camera</h2>
       <fieldset id="camera-controls" disabled><legend class="sr-only">Camera protocol</legend><div class="connection-row"><label>Camera model or protocol<select id="camera" name="camera" autocomplete="off"><option value="2">DJI Action 2</option><option value="1">DJI Action 4 / 5 Pro / 6 / Osmo 360 (R SDK)</option><option value="3">GoPro (Open GoPro BLE)</option><option id="nano-option" value="4" disabled>DJI Osmo Nano (experimental)</option></select></label><button id="save-camera" class="primary">Save camera and restart</button><button id="pair">Pair camera</button></div></fieldset>
       <p id="pair-hint" class="hint" role="status"></p>
+      <div id="dji-wake" hidden>
+        <div class="status-row wake-row"><span id="dji-wake-state"></span><button id="set-dji-wake" type="button">Enable auto wake</button></div>
+        <p class="hint">Experimental. When enabled, RotorREC tries to wake this camera during the first 30 seconds of each normal startup. Requires a recent connection and no more than 30 minutes of sleep. Check the camera before flying.</p>
+      </div>
       <dialog id="picker" aria-labelledby="picker-heading">
         <h2 id="picker-heading">Nearby cameras</h2>
         <p class="hint" id="scan-status" role="status"></p>
@@ -163,6 +168,7 @@
         <p id="mode-hint" class="hint"></p>
         <fieldset id="record-controls" disabled><legend class="sr-only">Automation and warnings</legend>
           <div id="automatic">
+            <p class="hint">While armed, a stop on the camera can lead to another start if automatic recording is still requested. Retries are at least 20 seconds apart. A successful stop with BOOT overrides automatic start until rearming.</p>
             <label class="check"><input id="auto-record" name="auto-record" autocomplete="off" type="checkbox" checked>Start recording on arm</label>
             <label class="check"><input id="auto-stop" name="auto-stop" autocomplete="off" type="checkbox" checked>Stop recording after disarm</label>
             <label class="delay">Stop delay after disarm (s)<input id="stop-delay" name="stop-delay" autocomplete="off" type="number" inputmode="numeric" required min="0" max="30" value="5"><small>0–30 seconds. Arming again cancels the countdown.</small></label>
@@ -179,7 +185,7 @@
             <label>Time remaining warning (s)<input id="low-remaining" name="low-remaining" autocomplete="off" type="number" inputmode="numeric" required min="0" max="3600" value="0"><small>Warn when recording time left falls below this value, if the camera reports it. Set to 0 to disable.</small></label>
     </div>
           <label class="check"><input id="heads-up" name="heads-up" autocomplete="off" type="checkbox" checked><span>Show camera alerts<small>Critical errors such as recording failures always appear.</small></span></label>
-          <label class="check"><input id="link-pause" name="link-pause" autocomplete="off" type="checkbox"><span>Link Pause<small>Pause Bluetooth and recording controls without losing the pairing.</small></span></label>
+          <label class="check"><input id="link-pause" name="link-pause" autocomplete="off" type="checkbox"><span>Link Pause<small>Let your phone connect to the camera. Save and restart to pause Bluetooth and recording controls. Pairing is kept. Turn this off and restart to resume.</small></span></label>
         </details>
         <div class="actions"><button id="save-settings" class="primary">Save settings and restart</button><span class="hint" id="lines-hint"></span></div>
       </fieldset>
@@ -190,6 +196,7 @@
       <label class="scenario">Preview example<select id="scenario" autocomplete="off">
         <option value="recording">Recording</option><option value="standby">Standby</option>
         <option value="starting">Starting</option><option value="countdown">Stop countdown</option>
+        <option value="review">Still recording after restart</option>
         <option value="saving">Saving</option><option value="low">Low battery</option>
         <option value="hot">Overheating</option><option value="offline">Camera offline</option>
         <option value="failed">Failed to stop</option>

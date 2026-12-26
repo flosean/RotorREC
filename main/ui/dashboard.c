@@ -147,7 +147,8 @@ void dashboard_refresh(const camera_controller_state_t *state, bool maintenance)
         lv_obj_set_style_text_color(s_record_label, lv_color_hex(0xFFCC66), 0);
         lv_label_set_text(s_spec_label, !state->recording_valid ? "RECORDING STATE UNKNOWN" :
                           state->recording ? "CAMERA IS RECORDING" : "CAMERA IS NOT RECORDING");
-        lv_label_set_text(s_detail_label, state->record_result != CAMERA_RECORD_OK || state->stop_persistence_error
+        lv_label_set_text(s_detail_label, camera_stop_review_visible(state) ? "CHECK CLIP / STOP MANUALLY" :
+            state->record_result != CAMERA_RECORD_OK || state->stop_persistence_error
             ? "CHECK CAMERA BEFORE POWER OFF" : state->warnings
             ? "CHECK CAMERA BEFORE FLIGHT" : "WAIT FOR CONFIRMED STOP");
         return;

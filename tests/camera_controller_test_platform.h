@@ -10,6 +10,7 @@ typedef int esp_err_t;
 #define ESP_ERR_NO_MEM 0x101
 #define ESP_BD_ADDR_LEN 6
 #define BLE_ADDR_TYPE_RANDOM 1
+bool ble_reconnect_target_absent(void);
 #include "camera/camera_controller.h"
 #include "camera/dji/dji_action2.h"
 #include "camera/dji/dji_rs_sdk.h"
@@ -29,6 +30,8 @@ typedef int portMUX_TYPE;
 #define ESP_LOGW(...) ((void)0)
 #define ESP_LOGE(...) ((void)0)
 typedef unsigned nvs_handle_t;
+#define ESP_ERR_NVS_NOT_FOUND 0x1102
+int nvs_erase_key(nvs_handle_t handle, const char *key);
 #define NVS_READONLY 0
 #define NVS_READWRITE 1
 typedef struct {

@@ -132,6 +132,18 @@ function renderControls() {
   $('nano-update').hidden = !current || !$('nano-option').disabled;
   $('nano-hint').hidden = !current || selected !== NANO;
   const locked = !!busy || !!current?.camera_busy;
+  const wake = current?.camera === 1 && selected === 1 && [0, 1].includes(current.dji_wake);
+  $('dji-wake').hidden = !wake;
+  if (wake) {
+    const peer = current.wake_peer;
+    const known = typeof peer === 'string' && /^[0-9A-F]{12}0[01]$/.test(peer) &&
+      !/^(0{12}|F{12})/.test(peer) && !current.profile_save_error;
+    $('dji-wake-state').textContent = known ?
+      'Auto wake ' + (current.dji_wake ? 'on' : 'off') + ' · ' + peer.slice(0, 12).match(/../g).join(':') + '/' + peer.at(-1) +
+      (current.link_paused ? ' · Link paused' : '') : 'Pair and save a camera to enable auto wake.';
+    $('set-dji-wake').textContent = current.dji_wake ? 'Disable auto wake' : 'Enable auto wake';
+    $('set-dji-wake').disabled = readOnly || locked || !known || (!current.dji_wake && !!current.link_paused);
+  }
   $('save-settings').disabled = $('save-layout').disabled = locked;
   $('save-camera').disabled = locked || !options.changed || !selected || (selected === NANO && $('nano-option').disabled);
   $('save-camera').hidden = !options.changed;
@@ -194,6 +206,10 @@ function showInfo(value, populate) {
   $('board').textContent = value.board.replace('rotorrec_', '').toUpperCase(); $('version').textContent = value.version;
   const nano = value.camera === NANO, action2 = value.camera === ACTION2;
   const telemetry = value.telemetry;
+  const d = value.diagnostics;
+  $('flight-observation').hidden = !d?.wait;
+  $('flight-observation').textContent = !d?.wait ? '' : Number.isInteger(d.sample_age_s) ?
+    'Before setup · ' + d.sample_age_s + ' s ago · ' + d.wait + '. See Tools for control history.' : d.wait;
   $('control-history').hidden = false;
   $('control-snapshot').replaceChildren();
   for (const [name, text] of controlHistory(value)) {
@@ -276,6 +292,8 @@ async function closeConnection(sendExit = true) {
   if (client && sendExit && !client.uncertain) { try { await client.request(CMD.EXIT, undefined, 300, 1); } catch {} }
   client = null; current = null;
   $('control-history').hidden = true;
+  $('flight-observation').hidden = true;
+  $('flight-observation').textContent = '';
   $('control-snapshot').replaceChildren();
   $('reset-confirm').checked = $('direct').checked = false;
   updateTransportLabel();
@@ -351,6 +369,11 @@ for (const id of ['camera', 'record-mode', 'auto-stop', 'osd', 'hilight-user', '
 $('save-camera').addEventListener('click', () => run(async () => {
   const camera = Number($('camera').value); await client.request(CMD.CAMERA, Uint8Array.of(camera));
   showInfo(await client.reboot({ camera }), 'camera'); result('Camera selection saved and verified after restart.', 'success');
+}));
+$('set-dji-wake').addEventListener('click', () => run(async () => {
+  const enabled = !current.dji_wake;
+  showInfo(await client.setDjiWake(current, enabled));
+  result('Auto wake ' + (enabled ? 'enabled' : 'disabled') + ' for this camera from the next normal startup.', 'success');
 }));
 $('save-settings').addEventListener('click', () => {
   // Disabled fieldsets skip native validation, so check before run() locks them.

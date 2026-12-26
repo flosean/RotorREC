@@ -2,7 +2,7 @@ import {sha256} from './sha256.mjs';
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true });
 export const CMD = Object.freeze({ HELLO: 1, INFO: 2, CAMERA: 3, PAIR: 4, BEGIN: 5, DATA: 6, END: 7, ABORT: 8, REBOOT: 9, EXIT: 10, SETTINGS: 11, TELEMETRY: 12, OSD_LAYOUT: 13, SET_OSD_LAYOUT: 14, WIFI_INFO: 15, WIFI_ENTER: 16, RUN: 17, RESET: 18,
-  SCAN: 19, NEARBY: 20, CHOOSE: 21, CANCEL_SCAN: 22 });
+  SCAN: 19, NEARBY: 20, CHOOSE: 21, CANCEL_SCAN: 22, DJI_WAKE: 23, DIAGNOSTICS: 24 });
 export const BOARDS = Object.freeze({ rotorrec_esp32c3: 5, rotorrec_c3_mini_r1: 5, rotorrec_c3_mini_r4: 5, rotorrec_esp32c6: 13 });
 export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const view = bytes => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -190,12 +190,25 @@ export class Client {
     const value = JSON.parse(decoder.decode(await this.request(hello ? CMD.HELLO : CMD.INFO, undefined, timeout, retries)));
     if (value.product !== 'RotorREC' || value.protocol !== 1 || !Object.hasOwn(BOARDS, value.board)) throw new Error('Unsupported device or protocol.');
     if (value.telemetry_version === 1) value.telemetry = JSON.parse(decoder.decode(await this.request(CMD.TELEMETRY, undefined, timeout, retries)));
+    if (value.diag_v === 1) value.diagnostics = JSON.parse(decoder.decode(await this.request(CMD.DIAGNOSTICS, undefined, timeout, retries)));
     if (value.osd_layout_version === 1) {
       const layouts = await this.request(CMD.OSD_LAYOUT, undefined, timeout, retries);
       if (layouts.length !== 514) throw new Error('Incomplete OSD layout response.');
       value.osd_layout = decodeLayout(layouts.subarray(0, 257)); value.saved_osd_layout = decodeLayout(layouts.subarray(257));
     }
     return value;
+  }
+  async setDjiWake(current, enabled) {
+    const peer = current.wake_peer;
+    if (current.camera !== 1 || ![0, 1].includes(current.dji_wake) ||
+        typeof enabled !== 'boolean' || typeof peer !== 'string' || !/^[0-9A-F]{12}0[01]$/.test(peer) ||
+        /^(0{12}|F{12})/.test(peer) || current.profile_save_error)
+      throw new Error('Pair and save a DJI R SDK camera on supported firmware first.');
+    await this.request(CMD.DJI_WAKE, Uint8Array.of(Number(enabled), ...peer.match(/../g).map(b => parseInt(b, 16))));
+    const saved = await this.info();
+    if (saved.camera !== 1 || saved.wake_peer !== peer || saved.dji_wake !== Number(enabled))
+      throw new Error('Could not verify auto wake for this camera. Refresh status and check the saved address.');
+    return saved;
   }
   async nearby() {
     const list = JSON.parse(decoder.decode(await this.request(CMD.NEARBY)));

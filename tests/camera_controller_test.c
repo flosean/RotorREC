@@ -16,6 +16,17 @@ static esp_err_t rs_init_result;
 static TickType_t action_started[3];
 static bool maintenance, manual_pair, re_pair_during_delay;
 static bool live_status;
+static bool profile_present, wake_saved, wrong_type, missing, sleeping, recording_now;
+static unsigned wake_count;
+static const uint8_t saved_peer[7] = {0x18,0x23,0x17,0x0a,0x01,0xfe,0};
+static bool scan_error;
+bool ble_reconnect_target_absent(void) { return missing && !scan_error; }
+void dji_wake_retry_stop(void) {}
+bool dji_wake_broadcast(const uint8_t peer[7], bool (*allowed)(void)) {
+    assert(allowed() && !memcmp(peer, saved_peer, 7) && s_command_busy);
+    ++wake_count;
+    return true;
+}
 static bool pair_on_create, pair_on_delete, fail_create;
 static unsigned pair_tasks;
 static jmp_buf worker_done;
@@ -45,7 +56,7 @@ void vTaskDelay(TickType_t ticks) {
         manual_pair = true;
     }
     if (ticks == 1000 && s_selected == CAMERA_PROTOCOL_DJI_RSDK) {
-        if (attempts == 1) {
+        if (attempts == 1 && first_result != DJI_RSDK_CONNECT_READY) {
             assert(s_phase == (first_result == DJI_RSDK_CONNECT_REJECTED ? CAMERA_PHASE_PAIR_REJECTED :
                               first_result == DJI_RSDK_CONNECT_SUBSCRIBE_FAILED ? CAMERA_PHASE_SUBSCRIBE_FAILED :
                               CAMERA_PHASE_SCAN_FAILED));
@@ -74,20 +85,31 @@ BaseType_t xTaskCreate(void (*task)(void *), const char *name, unsigned stack,
 }
 uint32_t esp_random(void) { return 1234; }
 void ble_set_reconnect_target(const uint8_t *address, uint8_t type) { (void)address; (void)type; }
-void ble_get_diagnostics(ble_diagnostics_t *d) { d->address_type = 0; }
+void ble_get_diagnostics(ble_diagnostics_t *d) { d->address_type = wrong_type ? 1 : 0; }
 int nvs_open(const char *name, int mode, nvs_handle_t *h) { (void)name; (void)mode; *h = 1; return ESP_OK; }
 int nvs_set_blob(nvs_handle_t h, const char *key, const void *value, size_t length) {
     (void)h; (void)key; (void)value; (void)length; return ESP_OK;
 }
 int nvs_get_blob(nvs_handle_t h, const char *key, void *value, size_t *length) {
-    (void)h; (void)key; (void)value; (void)length; return ESP_FAIL;
+    (void)h;
+    if (!profile_present || (!strcmp(key, "wake_peer") && !wake_saved)) return ESP_FAIL;
+    assert(*length == 7); memcpy(value, saved_peer, 7);
+    if (!strcmp(key, "wake_peer") && wrong_type) ((uint8_t *)value)[6] = 1;
+    return ESP_OK;
 }
 int nvs_commit(nvs_handle_t h) { (void)h; return profile_error; }
+int nvs_erase_key(nvs_handle_t h, const char *key) {
+    (void)h; assert(!strcmp(key, "wake_peer"));
+    if (!wake_saved) return ESP_ERR_NVS_NOT_FOUND;
+    wake_saved = false;
+    return ESP_OK;
+}
 void nvs_close(nvs_handle_t h) { (void)h; }
 connect_state_t connect_logic_get_state(void) { return link; }
 int connect_logic_ble_init(void) { ++ble_init_count; return 0; }
 int connect_logic_ble_connect(bool remembered) {
     assert(remembered == (!manual_pair || picker_pairing()));
+    if (missing) { link = BLE_INIT_COMPLETE; return -1; }
     if (s_selected == CAMERA_PROTOCOL_DJI_ACTION2 && remembered) {
         assert(action_attempts < 3);
         action_started[action_attempts++] = tick;
@@ -104,11 +126,13 @@ void dji_rs_sdk_reset(void) {}
 dji_rs_sdk_connect_result_t dji_rs_sdk_connect(uint16_t code, bool remembered) {
     assert(code == 1234 && remembered == !manual_pair);
     ++attempts;
-    if (attempts == 1) return first_result;
+    if (attempts == 1 && first_result != DJI_RSDK_CONNECT_READY) return first_result;
     link = PROTOCOL_CONNECTED; return DJI_RSDK_CONNECT_READY;
 }
 int dji_rs_sdk_set_recording(bool recording) { (void)recording; return 0; }
-void dji_rs_sdk_get_snapshot(camera_snapshot_t *snapshot) { *snapshot = (camera_snapshot_t){.valid = live_status}; }
+void dji_rs_sdk_get_snapshot(camera_snapshot_t *snapshot) {
+    *snapshot = (camera_snapshot_t){.valid = live_status, .sleeping = sleeping, .recording = recording_now};
+}
 void dji_action2_init(dji_action2_disconnect_callback_t callback) { ++action_init; assert(callback == action2_disconnected); }
 void dji_action2_load_profile(void) {}
 bool dji_action2_get_profile(uint8_t address[6], uint8_t *type) {
@@ -141,13 +165,81 @@ void dji_nano_get_state(camera_controller_state_t *state) { *state = nano; }
 
 static void run_worker(dji_rs_sdk_connect_result_t failure, bool active) {
     s_selected = CAMERA_PROTOCOL_DJI_RSDK; s_rs_saved = true;
+    memcpy(s_ble_profile.remote_bda, s_rs_profile, 6);
     s_initialized = true; s_command_busy = false; s_dji_worker = DJI_IDLE;
     s_phase = CAMERA_PHASE_IDLE; link = BLE_INIT_COMPLETE;
     s_ble_profile.connection_status.is_connected = false;
     attempts = sleeps = 0; first_result = failure; maintenance = active;
     if (!setjmp(worker_done)) auto_connect_task(NULL);
 }
+static void test_wake_worker(void)
+{
+    selected = CAMERA_PROTOCOL_DJI_RSDK;
+    settings.link_paused = false;
+    maintenance = manual_pair = false;
+    missing = true;
+    tick = 1000;
+    assert(camera_controller_init() == ESP_OK && !s_wake_enabled); /* no target */
+    profile_present = true;
+    assert(camera_controller_init() == ESP_OK && !s_wake_enabled); /* no opt-in */
+    pair_camera(true);
+    assert(!wake_count);
+    wrong_type = wake_saved = true;
+    assert(camera_controller_init() == ESP_OK && !s_wake_enabled);
+    wrong_type = false;
+    assert(camera_controller_init() == ESP_OK && s_wake_enabled);
+    scan_error = true; pair_camera(true); assert(!wake_count);
+    scan_error = false;
+    pair_camera(true);
+    assert(wake_count == 1);
+    tick = 8999; pair_camera(true); assert(wake_count == 1);
+    tick = 9000; pair_camera(true); assert(wake_count == 2);
+    tick = 17000; pair_camera(true); assert(wake_count == 3);
+    tick = 25000; pair_camera(true); assert(wake_count == 4);
+    tick = 33000; pair_camera(true); assert(wake_count == 4 && !s_wake_enabled);
+    tick = 1000;
+    assert(camera_controller_init() == ESP_OK);
+    maintenance = true;
+    pair_camera(true);
+    assert(!s_wake_enabled && wake_count == 4);
+    maintenance = missing = false;
+    memcpy(s_ble_profile.remote_bda, saved_peer, 6);
+    assert(camera_controller_init() == ESP_OK);
+    wrong_type = true;
+    unsigned before = attempts;
+    pair_camera(true);
+    assert(!s_wake_enabled && attempts == before && !s_ble_profile.connection_status.is_connected);
+    wrong_type = false;
+    assert(camera_controller_init() == ESP_OK);
+    s_ble_profile.connection_status.is_connected = true;
+    live_status = false; assert(!boot_wake_allowed()); /* no fresh status */
+    live_status = sleeping = true; assert(boot_wake_allowed());
+    recording_now = true; assert(!boot_wake_allowed() && !s_wake_enabled);
+    assert(camera_controller_init() == ESP_OK);
+    sleeping = recording_now = false; assert(!boot_wake_allowed() && !s_wake_enabled);
+    assert(camera_controller_init() == ESP_OK);
+    camera_controller_cancel_wake();
+    assert(!s_wake_enabled && wake_count == 4);
+    assert(camera_controller_init() == ESP_OK);
+    sleeping = true;
+    run_worker(DJI_RSDK_CONNECT_READY, false);
+    assert(wake_count == 5 && attempts == 1);
+    sleeping = false;
+    camera_controller_state_t awake;
+    camera_controller_get_state(&awake);
+    assert(!s_wake_enabled);
+    settings.link_paused = true;
+    assert(camera_controller_init() == ESP_OK && !s_initialized);
+    settings.link_paused = false;
+    s_ble_profile.connection_status.is_connected = false;
+    link = BLE_INIT_COMPLETE;
+    attempts = sleeps = 0;
+    memset(s_ble_profile.remote_bda, 0, 6);
+    profile_present = wake_saved = live_status = false;
+    rs_init = ble_init_count = tick = 0;
+}
 int main(void) {
+    test_wake_worker();
     camera_controller_state_t state;
     rs_init_result = ESP_ERR_NO_MEM;
     assert(camera_controller_init() == ESP_ERR_NO_MEM);
@@ -207,10 +299,11 @@ int main(void) {
     manual_pair = true; pair_camera(false); manual_pair = false;
     assert(attempts == 2 && s_phase == CAMERA_PHASE_READY);
     s_ble_profile.remote_bda[0] = 42;
+    wake_saved = true;
     profile_error = ESP_FAIL;
     manual_pair = true; pair_camera(false); manual_pair = false;
     camera_controller_get_state(&state);
-    assert(state.profile_save_error && s_rs_profile[0] == 42);
+    assert(state.profile_save_error && s_rs_profile[0] == 42 && !wake_saved);
     profile_error = ESP_OK;
     pair_camera(true);
     camera_controller_get_state(&state);
@@ -227,7 +320,8 @@ int main(void) {
         live_status = i != 1;
         manual_pair = true;
         s_dji_worker = DJI_PAIR_QUEUED;
-        s_ble_profile.remote_bda[0] = i ? 88 : 42;
+        if (i) memcpy(s_ble_profile.remote_bda, target, 6);
+        else memcpy(s_ble_profile.remote_bda, s_rs_profile, 6);
         profile_error = i == 2 ? ESP_FAIL : ESP_OK;
         pair_camera_task(NULL);
         assert(pick.phase == (i < 2 ? PICK_FAILED : i == 2 ? PICK_SAVE_ERROR : PICK_SAVED));
@@ -264,9 +358,11 @@ int main(void) {
     assert(camera_controller_request_recording(true) == ESP_OK && !saved_pending);
     assert(s_manual_sequence == old_sequence + 1);
     assert(camera_controller_persist_stop(true, 5, old_sequence) == ESP_ERR_INVALID_STATE && !saved_pending);
-    camera_controller_stop_countdown(5, old_sequence); assert(s_stop_countdown == 0);
-    camera_controller_stop_countdown(5, s_manual_sequence); assert(s_stop_countdown == 5);
-    camera_controller_stop_countdown(0, 0); assert(s_stop_countdown == 0);
+    camera_controller_stop_status(5, false, old_sequence); assert(s_stop_countdown == 0);
+    camera_controller_stop_status(0, true, old_sequence); assert(!s_stop_review);
+    camera_controller_stop_status(0, true, s_manual_sequence); assert(s_stop_review);
+    camera_controller_stop_status(5, false, s_manual_sequence); assert(s_stop_countdown == 5 && !s_stop_review);
+    camera_controller_stop_status(0, false, 0); assert(s_stop_countdown == 0);
     unsigned previous_calls = record_calls;
     assert(camera_controller_automate_recording(false, old_sequence) == ESP_ERR_INVALID_STATE && record_calls == previous_calls);
     gopro_state.recording_valid = false;

@@ -27,6 +27,11 @@ int main(void)
     dashboard_refresh(&state, false);
     assert(!strcmp(s_record_label->text, "STOP IN 5 SECONDS"));
     state.stop_delay_remaining = 0;
+    state.stop_review = true;
+    dashboard_refresh(&state, false);
+    assert(!strcmp(s_record_label->text, "!REC STILL ON"));
+    assert(!strcmp(s_detail_label->text, "CHECK CLIP / STOP MANUALLY"));
+    state.stop_review = false;
     state.protocol = CAMERA_PROTOCOL_DJI_NANO;
     dashboard_refresh(&state, false);
     assert(strstr(s_connection_label->text, "NANO") && strstr(s_detail_label->text, "INT --"));

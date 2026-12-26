@@ -37,6 +37,8 @@ class ManagerGuiTests(unittest.TestCase):
                     osd_layout_version=1, saved_osd_layout=['{state}', '', '', ''])
             if args.action in ("camera", "settings"):
                 value["camera"] = m.CAMERAS[args.camera]
+            if args.action == "dji-wake" or value["camera"] == 1:
+                value.update(camera=1, wake_peer="1823170A01FE01", dji_wake=int(getattr(args, "wake", "") == "on"))
             if getattr(args, "action2_auto_video", False):
                 value["settings_raw"] |= 1 << 19
             if args.action in ("scan", "pair"):
@@ -177,6 +179,23 @@ class ManagerGuiTests(unittest.TestCase):
             pump_until(lambda: str(port.cget("state")) == "normal")
             self.assertEqual(calls[-1].address, "BB:11:22:33:44:55/1")
             self.assertEqual(peers.current(), -1)
+            wake = buttons["Enable DJI wake"]
+            self.assertTrue(wake.instate(["disabled"]))
+            camera.set("dji-rsdk")
+            buttons["Save camera & restart"].invoke()
+            pump_until(lambda: str(port.cget("state")) == "normal")
+            self.assertTrue(wake.instate(["!disabled"]))
+            with patch("tkinter.messagebox.askyesno", return_value=False):
+                wake.invoke()
+                self.assertEqual(calls[-1].action, "camera")
+            with patch("tkinter.messagebox.askyesno", return_value=True):
+                wake.invoke()
+            pump_until(lambda: str(port.cget("state")) == "normal")
+            self.assertEqual((calls[-1].peer, calls[-1].wake), ("1823170A01FE01", "on"))
+            self.assertEqual(wake.cget("text"), "Disable DJI wake")
+            wake.invoke()
+            pump_until(lambda: str(port.cget("state")) == "normal")
+            self.assertEqual(calls[-1].wake, "off")
             entered.clear()
             release.clear()
             with patch("tkinter.filedialog.askopenfilename", return_value="fake.zip"):

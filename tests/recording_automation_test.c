@@ -92,8 +92,134 @@ static void offline_user_stop(void)
     }
 }
 
+/* A standby report ends the previous clip even during the post-flight delay. */
+static void clip_changed_during_countdown(void)
+{
+    rr_settings_t s = rr_settings_defaults(40);
+    s.record_mode = RR_RECORD_ARM;
+    bf_automation_t p = {0};
+    bf_mode_status_t m = {.arm_valid = true, .armed = true};
+    camera_controller_state_t c = {.phase = CAMERA_PHASE_READY, .recording_valid = true,
+        .recording = true, .protocol = CAMERA_PROTOCOL_GOPRO};
+    assert(bf_automation_step(&p, 0, true, &m, &s, &c) == BF_RECORD_NONE);
+    assert(bf_automation_step(&p, 200, true, &m, &s, &c) == BF_RECORD_NONE);
+    m.armed = false;
+    assert(bf_automation_step(&p, 400, true, &m, &s, &c) == BF_RECORD_NONE);
+    assert(bf_automation_step(&p, 600, true, &m, &s, &c) == BF_RECORD_NONE);
+    assert(bf_stop_delay_remaining(&p, 600, &s) == 5);
+    c.recording = false;
+    assert(bf_automation_step(&p, 900, true, &m, &s, &c) == BF_RECORD_NONE);
+    c.recording = true;
+    assert(bf_automation_step(&p, 5600, true, &m, &s, &c) == BF_RECORD_NONE);
+}
+
+static void rearm_matrix(void)
+{
+    const camera_protocol_t cameras[] = {CAMERA_PROTOCOL_GOPRO, CAMERA_PROTOCOL_DJI_RSDK,
+        CAMERA_PROTOCOL_DJI_ACTION2, CAMERA_PROTOCOL_DJI_NANO};
+    const uint8_t delays[] = {0, 2, 5, 30};
+    for (unsigned i = 0; i < sizeof(cameras) / sizeof(cameras[0]); ++i)
+    for (unsigned j = 0; j < sizeof(delays); ++j)
+    for (int combi = 0; combi < 2; ++combi)
+    for (int when = -1; when <= 1; ++when) {
+        rr_settings_t s = rr_settings_defaults(40);
+        s.record_mode = combi ? RR_RECORD_COMBI : RR_RECORD_ARM;
+        s.stop_delay_seconds = delays[j];
+        bf_automation_t p = {.stop_review = true};
+        bf_mode_status_t m = {.arm_valid = true};
+        camera_controller_state_t c = {.protocol = cameras[i], .phase = CAMERA_PHASE_READY,
+            .recording = true, .recording_valid = true};
+#define FLIGHT(t) bf_automation_step(&p, (t), true, &m, &s, &c)
+        assert(FLIGHT(0) == BF_RECORD_NONE && FLIGHT(200) == BF_RECORD_NONE && p.stop_review);
+        m.armed = true;
+        assert(FLIGHT(300) == BF_RECORD_NONE && FLIGHT(499) == BF_RECORD_NONE && p.stop_review);
+        assert(FLIGHT(500) == BF_RECORD_NONE && !p.stop_review);
+        m.armed = false;
+        assert(FLIGHT(600) == BF_RECORD_NONE);
+        uint32_t deadline = 800 + 1000U * delays[j];
+        if (delays[j]) assert(FLIGHT(800) == BF_RECORD_NONE);
+        /* A disarm that is still valid at expiry must produce one real STOP.
+         * If the first re-arm sample wins the race, even by 1 ms, keep REC. */
+        if (when > 0) {
+            assert(FLIGHT(deadline) == BF_RECORD_STOP);
+            c.command_pending = true;
+        }
+        uint32_t next = deadline + when;
+        m.armed = true;
+        assert(FLIGHT(next) == BF_RECORD_NONE && FLIGHT(next + 199) == BF_RECORD_NONE);
+        assert(FLIGHT(next + 200) == BF_RECORD_NONE && !p.stop_delay_active);
+        if (when > 0) {
+            c.command_pending = c.recording = false;
+            assert(FLIGHT(next + 300) == BF_RECORD_START);
+            c.recording = true;
+        }
+        assert(FLIGHT(next + 35000) == BF_RECORD_NONE && c.recording);
+#undef FLIGHT
+    }
+}
+
+static void review_lifecycle(void)
+{
+    rr_settings_t s = rr_settings_defaults(40);
+    s.record_mode = RR_RECORD_ARM;
+    bf_automation_t p = {.stop_review = true};
+    bf_mode_status_t m = {.arm_valid = true};
+    camera_controller_state_t c = {.phase = CAMERA_PHASE_READY, .protocol = CAMERA_PROTOCOL_GOPRO};
+    assert(bf_automation_step(&p, 0, true, &m, &s, &c) == BF_RECORD_NONE && p.stop_review);
+    c.recording_valid = c.saving = true;
+    assert(bf_automation_step(&p, 200, true, &m, &s, &c) == BF_RECORD_NONE && p.stop_review);
+    c.saving = false;
+    c.command_pending = true;
+    assert(bf_automation_step(&p, 500, true, &m, &s, &c) == BF_RECORD_NONE && p.stop_review);
+    c.command_pending = false;
+    c.recording = true;
+    m.armed = m.failsafe = true;
+    assert(bf_automation_step(&p, 31000, true, &m, &s, &c) == BF_RECORD_NONE && p.stop_review);
+    m.armed = m.failsafe = false;
+    bf_automation_manual(&p, 31100, false);
+    assert(!p.stop_review);
+    c.recording = false;
+    assert(bf_automation_step(&p, 31200, true, &m, &s, &c) == BF_RECORD_NONE && !p.intent_valid);
+    p = (bf_automation_t){.stop_review = true};
+    s.record_mode = RR_RECORD_BUTTON;
+    c.recording = true;
+    assert(bf_automation_step(&p, 0, true, &m, &s, &c) == BF_RECORD_NONE);
+    assert(bf_automation_step(&p, 200, true, &m, &s, &c) == BF_RECORD_NONE);
+    m.active = true;
+    assert(bf_automation_step(&p, 300, true, &m, &s, &c) == BF_RECORD_NONE);
+    assert(bf_automation_step(&p, 500, true, &m, &s, &c) == BF_RECORD_STOP && !p.stop_review);
+}
+
+static void diagnostic_edges(void)
+{
+    bf_automation_t p = {0};
+    bf_mode_status_t m = {.arm_valid=true, .armed=true};
+    rr_settings_t s = rr_settings_defaults(40);
+    camera_controller_state_t c = {.recording_valid=true, .phase=CAMERA_PHASE_READY};
+    s.record_mode = RR_RECORD_ARM;
+    assert(bf_automation_step(&p, 0, true, &m, &s, &c) == BF_RECORD_NONE);
+    assert(bf_automation_step(&p, 200, true, &m, &s, &c) == BF_RECORD_START && !p.start_retry);
+    assert(bf_automation_step(&p, 20199, true, &m, &s, &c) == BF_RECORD_NONE && !p.start_retry);
+    assert(bf_automation_step(&p, 20200, true, &m, &s, &c) == BF_RECORD_START && p.start_retry);
+    assert(bf_automation_step(&p, 20201, true, &m, &s, &c) == BF_RECORD_NONE && !p.start_retry);
+    s.record_mode = RR_RECORD_BUTTON;
+    p = (bf_automation_t){0};
+    c.warnings = CAMERA_WARN_SD_FULL;
+    assert(bf_automation_step(&p, 0, true, &m, &s, &c) == BF_RECORD_NONE);
+    assert(bf_automation_step(&p, 200, true, &m, &s, &c) == BF_RECORD_NONE);
+    m.active = true;
+    assert(bf_automation_step(&p, 300, true, &m, &s, &c) == BF_RECORD_NONE && !p.button_blocked);
+    assert(bf_automation_step(&p, 500, true, &m, &s, &c) == BF_RECORD_NONE && p.button_blocked);
+    c.warnings = 0;
+    assert(bf_automation_step(&p, 501, true, &m, &s, &c) == BF_RECORD_NONE && !p.button_blocked);
+}
+
 int main(void)
 {
+    diagnostic_edges();
+    clip_changed_during_countdown();
+    rearm_matrix();
+    review_lifecycle();
     offline_user_stop();
     rr_settings_t s = rr_settings_defaults(40), decoded = s;
     assert(rr_control_decode(rr_control_encode(&s), &decoded));
@@ -187,16 +313,14 @@ int main(void)
     assert(STEP(UINT32_MAX - 300) == BF_RECORD_NONE && STEP(UINT32_MAX - 100) == BF_RECORD_NONE);
     m.armed = false;
     assert(STEP(UINT32_MAX - 50) == BF_RECORD_NONE && STEP(150) == BF_RECORD_STOP);
-    /* A reboot resumes the saved remaining delay, never assumes FC disarmed. */
-    p = (bf_automation_t){0}; s.stop_delay_seconds = 5; m.armed = false;
-    bf_automation_restore_stop(&p, 1000, 2, &s);
+    /* Neither a matching protocol nor REC proves the old clip is still running. */
+    p = (bf_automation_t){.stop_review = true}; s.stop_delay_seconds = 5; m.armed = false;
     assert(STEP(1000) == BF_RECORD_NONE && STEP(1200) == BF_RECORD_NONE);
-    assert(bf_stop_delay_remaining(&p, 1200, &s) == 2);
-    assert(STEP(2999) == BF_RECORD_NONE && STEP(3000) == BF_RECORD_STOP);
-    p = (bf_automation_t){0}; m.armed = true;
-    bf_automation_restore_stop(&p, 4000, 0, &s);
+    assert(!bf_stop_delay_remaining(&p, 1200, &s) && p.stop_review);
+    assert(STEP(2999) == BF_RECORD_NONE && STEP(3000) == BF_RECORD_NONE);
+    m.armed = true;
     assert(STEP(4000) == BF_RECORD_NONE && STEP(4200) == BF_RECORD_NONE);
-    assert(p.target && !p.stop_delay_active); /* Current ARM supersedes restored STOP. */
+    assert(p.target && !p.stop_delay_active && !p.stop_review);
     /* Disabling automatic STOP keeps recording across DISARM independently of START. */
     p = (bf_automation_t){0}; s.auto_stop = false; m.armed = true; c.recording = true;
     assert(STEP(0) == BF_RECORD_NONE && STEP(200) == BF_RECORD_NONE);
@@ -230,10 +354,15 @@ int main(void)
     bf_automation_manual(&p, 42700, false);
     c.phase = CAMERA_PHASE_READY; c.recording = false;
     assert(STEP(42800) == BF_RECORD_NONE && !p.user.pending && !p.intent_valid);
-    /* Starting high alone must not cancel a recovered stop. */
-    p = (bf_automation_t){0}; c.recording = true;
-    bf_automation_restore_stop(&p, 0, 0, &s);
-    assert(STEP(0) == BF_RECORD_STOP && p.intent_valid);
+    /* High at boot is not permission to operate the shutter. */
+    p = (bf_automation_t){.stop_review = true}; c.recording = true;
+    assert(STEP(0) == BF_RECORD_NONE && STEP(200) == BF_RECORD_NONE && p.stop_review);
+    m.active = false;
+    assert(STEP(300) == BF_RECORD_NONE && STEP(500) == BF_RECORD_NONE && p.stop_review);
+    m.active = true;
+    assert(STEP(600) == BF_RECORD_NONE && STEP(800) == BF_RECORD_NONE && !p.stop_review);
+    m.active = false;
+    assert(STEP(900) == BF_RECORD_NONE && STEP(1100) == BF_RECORD_STOP);
     puts("Recording automation: ARM, delay/rearm, failsafe, late connection, manual override, Button/Combi, persisted stop and rollover passed.");
     return 0;
 }

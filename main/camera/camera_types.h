@@ -68,6 +68,8 @@ typedef struct {
     uint32_t record_time;
     uint32_t remain_time;
     uint32_t remain_capacity;
+    /* Raw Nano 02/80 windows for comparing timer widths with the camera. */
+    uint8_t nano_time_bytes[8];
     char mode[21];
     char parameters[21];
 } camera_snapshot_t;
@@ -165,6 +167,7 @@ typedef struct {
     bool manual_record_target;
     bool manual_pairing;
     uint8_t stop_delay_remaining;
+    bool stop_review;
     bool stop_persistence_error;
     bool profile_save_error; /* A BLE link alone does not prove the target was saved. */
     uint16_t warnings;
@@ -192,11 +195,18 @@ static inline bool camera_can_request_recording(const camera_controller_state_t 
     return camera_can_set_recording(state, !state->recording);
 }
 
+static inline bool camera_stop_review_visible(const camera_controller_state_t *state)
+{
+    return state->stop_review && state->recording && camera_can_set_recording(state, false) &&
+        !state->snapshot.starting && state->record_result == CAMERA_RECORD_OK && !state->stop_persistence_error;
+}
+
 static inline const char *camera_alert(const camera_controller_state_t *state)
 {
     if (state->record_result == CAMERA_RECORD_START_FAILED && (state->warnings & CAMERA_STORAGE_WARNINGS))
         return camera_warning_message(state->warnings);
     if (state->record_result != CAMERA_RECORD_OK) return camera_record_message(state->record_result);
     if (state->stop_persistence_error) return "!STOP NOT SAVED";
+    if (camera_stop_review_visible(state)) return "!REC STILL ON";
     return camera_warning_message(state->warnings);
 }

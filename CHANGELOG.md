@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.4.0](https://github.com/flosean/RotorREC/releases/tag/v1.4.0) - 2026-12-26
+
+- Show what the controller was waiting for before setup. Keep the last stop, start restriction, automatic retry and confirmed recording separately in USB diagnostics. Include raw Nano timer bytes for bench comparison while retaining manual wake and the existing timer interpretation.
+- Add experimental [DJI R SDK startup wake](docs/camera-settings.md#dji-r-sdk-startup-wake). It defaults to off, applies only to the saved camera and stops trying after the first 30 seconds. Action 2 and Nano still require manual wake.
+- Protect GoPro and DJI recordings after a battery change. A saved stop now displays `!REC STILL ON` when recording is confirmed after a restart. Check the clip and stop manually or let ARM or Combi take over. A confirmed standby also cancels an active stop countdown.
+- Check camera storage before starting a recording. A fresh report of zero free space or a storage fault blocks new starts and keeps STOP available for confirmed recordings.
+- Select a nearby camera by Bluetooth address over USB. Keep the saved GoPro target during discovery and report whether the replacement was saved.
+- Detect UART direction on the board's signal pins and identify a radio AUX switch in the desktop setup tool. Support Betaflight 2026.12.2 and MSP API 1.49 alongside 1.47 and 1.48.
+- Preview OSD messages for different camera states and review FC input and OSD acknowledgements. Use the [online configurator](https://flosean.github.io/RotorREC/) or the [offline ZIP](https://github.com/flosean/RotorREC/releases/download/v1.4.0/RotorREC-1.4.0-configurator.zip).
+
+See the [installation guide](docs/build-and-flash.md) and [verification limits](docs/verification-status.md) before updating.
+
 ## [1.3.0](https://github.com/flosean/RotorREC/releases/tag/v1.3.0) - 2026-12-20
 
 - Open the [RotorREC configurator](https://flosean.github.io/RotorREC/) from desktop Chrome or Edge, or use the standalone offline ZIP. Device, Recording, OSD and Tools now have separate pages that retain drafts.

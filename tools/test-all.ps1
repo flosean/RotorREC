@@ -33,6 +33,7 @@ $commands = @(
         New-RotorRecTestCommand dji_rs_sdk "$common /I../main/camera $dji"
         New-RotorRecTestCommand dji_duml "/utf-8 /I../main $duml"
         New-RotorRecTestCommand dji_scan '/utf-8'
+        New-RotorRecTestCommand dji_wake '/utf-8 /experimental:c11atomics'
         New-RotorRecTestCommand camera_picker '/utf-8'
         New-RotorRecTestCommand dji_action2 "$common /utf-8 /experimental:c11atomics /I../main/camera /I../tests /I$sdk/logic $duml ../main/camera/dji/dji_action2_status.c"
         New-RotorRecTestCommand dji_nano "$common /utf-8 /I$sdk/ble /I../main/camera /I../tests /I$sdk/logic $duml"

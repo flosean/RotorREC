@@ -189,6 +189,24 @@ int main(void)
     camera_telemetry_apply(&m, 1110, &settings, &s);
     bf_camera_osd_layout(&s, &settings, &osd, &layout, lines);
     assert(!camera_can_request_recording(&s) && !strcmp(lines[0], "!STORAGE FULL"));
+    /* A custom first row and the four-line elapsed timer must not hide
+     * a restored reminder or turn missing telemetry into live REC. */
+    s = (camera_controller_state_t){.phase = CAMERA_PHASE_READY, .protocol = CAMERA_PROTOCOL_GOPRO,
+        .recording = true, .recording_valid = true, .stop_review = true,
+        .snapshot = {.valid = true, .record_time_valid = true, .record_time = 63}};
+    layout = (rr_osd_layout_t){.version = 1, .rows = {"CUSTOM", "{state}"}};
+    for (int count = 2; count <= 4; count += 2) {
+        settings.osd_lines = (uint8_t)count;
+        bf_camera_osd_layout(&s, &settings, &osd, &layout, lines);
+        assert(!strcmp(lines[0], "!REC STILL ON") && !strcmp(lines[1], "!REC STILL ON"));
+    }
+    s.recording_valid = false;
+    bf_camera_osd_configured(&s, &settings, &osd, lines);
+    assert(!strcmp(lines[0], "CAM STATUS ?"));
+    s.recording_valid = true;
+    s.record_result = CAMERA_RECORD_STOP_FAILED;
+    bf_camera_osd_layout(&s, &settings, &osd, &layout, lines);
+    assert(!strcmp(lines[0], "!NOT STOPPED"));
     puts("Telemetry and OSD: timer, freshness, rollover, warning priority, templates, truncation and invalid input passed.");
     return 0;
 }
