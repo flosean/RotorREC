@@ -110,7 +110,7 @@ const port = {
       const layouts = new Uint8Array(514);
       layouts.set(encodeLayout(state.osd_layout ?? ['', '', '', '']));
       layouts.set(encodeLayout(state.saved_osd_layout ?? ['', '', '', '']), 257);
-      const json = [CMD.HELLO, CMD.INFO].includes(packet.command) ? utf8.encode(JSON.stringify({...state, telemetry_version: 1, osd_layout_version: 1})) :
+      const json = [CMD.HELLO, CMD.INFO].includes(packet.command) ? utf8.encode(JSON.stringify({telemetry_version: 1, osd_layout_version: 1, ...state})) :
         packet.command === CMD.WIFI_INFO ? utf8.encode(JSON.stringify({ssid: 'RotorREC-test', password: 'test-only', url: 'http://192.168.4.1'})) :
         packet.command === CMD.NEARBY ? utf8.encode(JSON.stringify({id: 987, state: pickerState,
           cameras: pickerState === 'ready' ? nearby : []})) :
@@ -221,8 +221,18 @@ try {
      'Recording still requested after 20 s · 16 s ago']).every(t => $('control-snapshot').textContent.includes(t)),
     'independent stop, blocked start, confirmed REC and retry');
   check(!$('uart-options').hidden && $('save-uart').disabled, 'unchanged UART setting is read-only');
-  $('uart-options').open = true;
+  $('wiring').open = true;
+  check($('pin-tx').textContent === 'TX · GPIO0' && $('pin-rx').textContent === 'RX · GPIO1', 'C3 standard wiring guide');
+  check($('readings').hidden === wifiTest && $('device-status').hidden &&
+    (wifiTest ? $('phase').textContent === 'Module connected' :
+    $('free-space').textContent === '0 MB' && $('time-left').textContent === 'Unknown'), 'module maintenance and missing readings stay distinct');
+  state.board = 'rotorrec_esp32c6'; await click('refresh');
+  check($('pin-tx').textContent === 'TX · GPIO18' && $('pin-rx').textContent === 'RX · GPIO19', 'C6 wiring guide');
+  state.board = 'rotorrec_esp32c3'; await click('refresh');
+  $('camera-toggle').click();
+  check(!$('camera-panel').hidden && $('camera-toggle').getAttribute('aria-expanded') === 'true', 'camera settings expand');
   $('uart-direction').value = '2'; $('uart-direction').dispatchEvent(new win.Event('change'));
+  check($('pin-tx').textContent === 'TX · GPIO1' && $('pin-rx').textContent === 'RX · GPIO0', 'reversed wiring preview follows draft');
   await click('refresh');
   check($('uart-direction').value === '2' && !$('save-uart').disabled, 'draft direction survives refresh');
   $('save-uart').click();
@@ -236,7 +246,7 @@ try {
   check(directionDiag.saved_uart_direction === 0 && $('save-uart').disabled, 'restore Auto and read back');
   if (!wifiTest) check(['Broadcasts sent · 2', directionDiag.wake_result, directionDiag.status_recovery]
     .every(t => $('control-snapshot').textContent.includes(t)), 'wake result and later recovery remain separate');
-  $('uart-options').open = false;
+  $('wiring').open = false;
   delete state.diag_v;
   check(/TX GPIO1.*RX GPIO0.*Swapped.*Betaflight identified/.test($('control-snapshot').textContent),
     'UART diagnostics identify swapped module GPIOs and prior Betaflight handshake');
@@ -289,6 +299,13 @@ try {
     'bad template shows the row and preserves the session without writing');
   await click('reset-layout');
   await navigate('connection');
+  state.osd_layout_version = 0; await click('refresh');
+  await navigate('recording');
+  check(!$('line-selector').hidden && $('settings-controls').contains($('osd')) && $('layout-controls').disabled,
+    'firmware without layout support retains the count selector in Recording');
+  await navigate('connection');
+  delete state.osd_layout_version; await click('refresh');
+  check($('line-selector').hidden && $('layout-controls').contains($('osd')), 'layout controls return on capable firmware');
   state.nano_capable = state.action2_controls = 1;
   extraTelemetry = {mode: 'PHOTO', starting: 1, total_capacity: 32000, battery_mv: 3980, battery_temp_c10: -25, battery_ma: -123, warnings: 4096};
   await click('refresh');
@@ -330,7 +347,7 @@ try {
   await navigate('connection');
   state.phase = 4; await click('save-camera');
   check($('led').value === '25' && $('layout-0').value === 'TEST {state}', 'camera restart preserves other drafts');
-  check(state.camera === 4 && $('camera').value === '4' && $('phase').textContent.includes('Osmo Nano') &&
+  check(state.camera === 4 && $('camera').value === '4' && (wifiTest ? $('phase').textContent === 'Module connected' : $('phase').textContent.includes('Osmo Nano')) &&
     $('gopro-auto-wake').disabled && $('result').textContent.includes('verified after restart'), 'Nano selection, readback and manual wake');
   check($('camera-telemetry').textContent.includes('Internal free space 0 MB') && $('camera-warnings').textContent.includes('Internal storage full'),
     'Nano reports internal storage and its own full warning');
@@ -343,7 +360,22 @@ try {
   check(state.camera === 3 && $('result').textContent.includes('verified after restart') && $('action2-auto-video').disabled && $('action2-option').hidden,
     'camera saved and verified after reboot, Action 2 option hidden on GoPro');
   await navigate('recording');
-  $('user').value = '42'; $('osd').value = '4'; $('led').value = '25'; $('low-battery').value = '20';
+  $('user').value = '42';
+  await navigate('layout');
+  const beforeCombinedSave = requests.length, beforeRaw = state.settings_raw;
+  $('line-buttons').querySelector('[data-count="4"]').click();
+  check($('line-buttons').querySelector('[data-count="4"]').getAttribute('aria-pressed') === 'true', 'OSD line buttons reflect preview selection');
+  check($('layout-state').textContent.includes('2 lines / Preview · 4 lines') &&
+    $('layout-controls').contains($('osd')), 'layout distinguishes active count from preview');
+  $('layout-3').value = 'LINE FOUR';
+  await click('save-layout');
+  check(state.settings_raw === (beforeRaw | 4 | (1 << 18)) && state.osd_layout[3] === 'LINE FOUR' &&
+    requests.slice(beforeCombinedSave).filter(cmd => cmd === CMD.REBOOT).length === 1 &&
+    $('layout-state').textContent.includes('4 lines / Preview · 4 lines') &&
+    $('user').value === '42' && $('led').value === '25', 'save count and templates with one restart and preserve unrelated drafts');
+  $('line-buttons').querySelector('[data-count="2"]').click();
+  await navigate('recording');
+  $('led').value = '25'; $('low-battery').value = '20';
   $('record-mode').value = '3'; $('record-mode').dispatchEvent(new win.Event('change'));
   const beforeInvalid = requests.length;
   $('stop-delay').value = ''; await click('save-settings');
@@ -378,6 +410,9 @@ try {
     $('pending').textContent.includes('standby'), 'a busy camera blocks restarts without locking drafts');
   state.camera_busy = 0; await click('refresh');
   await navigate('layout');
+  check($('osd').value === '2' && $('layout-state').textContent.includes('4 lines / Preview · 2 lines'),
+    'recording saves leave the line count draft untouched');
+  $('osd').value = '4'; $('osd').dispatchEvent(new win.Event('change'));
   $('layout-0').value = '{state}'; $('layout-1').value = '{voltage} {bat_temp} {current} {total}';
   $('layout-2').value = 'CAM {format}'; $('layout-3').value = '{preset} {tags} {eis}';
   await click('save-layout');

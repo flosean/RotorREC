@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.0](https://github.com/flosean/RotorREC/releases/tag/v1.5.0) - 2026-12-26
+
+- Redesign the [configurator](https://flosean.github.io/RotorREC/) for desktop and phone with light and dark themes, compact status views and line drawings for USB, Wi-Fi and UART wiring. The wiring guide shows the selected direction and the pins for the connected module.
+- Start pairing from **Device** and open **Settings** to change the camera protocol. Wi-Fi maintenance now makes it clear when live camera readings are unavailable.
+- Edit two or four OSD lines and their templates together. The configurator verifies both after a single restart and keeps unsaved recording changes separate. The Betaflight placement preview uses the flight controller's canvas and message positions.
+- Use the online tool immediately, download the [offline ZIP](https://github.com/flosean/RotorREC/releases/download/v1.5.0/RotorREC-1.5.0-configurator.zip) for desktop use or [update the module](docs/build-and-flash.md#release-packages) for the new Wi-Fi interface.
+
 ## [1.4.1](https://github.com/flosean/RotorREC/releases/tag/v1.4.1) - 2026-12-26
 
 - Add a [manual UART direction](docs/betaflight-setup.md#manual-direction) for flight controllers that hold both lines high. Auto remains the default. Save the direction over USB or Wi-Fi and power-cycle to apply it.

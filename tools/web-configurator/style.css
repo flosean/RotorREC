@@ -1,28 +1,31 @@
 /* Shared RotorREC configurator and flight controller setup */
 :root {
   color-scheme: light;
-  --page: #f5f6f8;
-  --surface: #fff;
-  --ink: #171b22;
-  --muted: #586271;
-  --faint: #67707e;
-  --line: #e2e5e9;
-  --border: #cdd2da;
-  --action: #d83820;
-  --hover: #ba2d18;
-  --accent: #c8311c;
-  --ok: #116b4b;
-  --soft: #f9fafb;
-  --alert: #fff7e7;
-  --alert-text: #80460c;
-  --shadow: 0 2px 5px #242c3c05, 0 1px 2px #242c3c04;
-  --gap: clamp(22px, 3.2vw, 36px);
-  font: 15px/1.55 "Segoe UI", system-ui, sans-serif;
+  --page: light-dark(#f6f6f7, #232527);
+  --surface: light-dark(#fff, #191a1c);
+  --ink: light-dark(#17181a, #f5f5f5);
+  --muted: light-dark(#62656a, #b6b8bf);
+  --faint: var(--muted);
+  --line: light-dark(#e6e6e8, #343638);
+  --border: light-dark(#d4d5d8, #484a50);
+  --action: var(--ink);
+  --hover: color-mix(in srgb, var(--ink) 80%, var(--surface));
+  --red: #ef422f;
+  --accent: light-dark(#b8301d, #ff8d7b);
+  --ok: light-dark(#187450, #72d7af);
+  --soft: var(--page);
+  --alert: light-dark(#fff7e7, #382c20);
+  --alert-text: light-dark(#80460c, #f3c688);
+  --gap: clamp(18px, 2.7vw, 32px);
+  font: 15px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   scroll-padding-block: 105px 24px;
 }
 * { box-sizing: border-box }
 @media (pointer: fine) { html { overscroll-behavior: none } }
-body { margin: 0; background: var(--page); color: var(--ink); overflow-wrap: anywhere }
+@media (prefers-color-scheme: dark) { :root { color-scheme: dark } }
+:root[data-theme="dark"] { color-scheme: dark }
+:root[data-theme="light"] { color-scheme: light }
+body { margin: 0; background: var(--surface); color: var(--ink); overflow-wrap: anywhere }
 [hidden], :is(p, pre, #pending):empty { display: none !important }
 .sr-only, .skip:not(:focus) { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden }
 .skip:focus { position: fixed; top: 4px; left: 8px; background: var(--surface); padding: 10px; z-index: 4 }
@@ -35,39 +38,43 @@ svg { flex: none; vertical-align: middle }
 p { margin: 10px 0; color: var(--muted); text-wrap: pretty }
 h1, h2 { margin: 0; line-height: 1.18; letter-spacing: -.038em; font-weight: 650; text-wrap: balance }
 h1 { font-size: 29px }
-h2 { font-size: 23px }
+h2 { font-size: 18px; letter-spacing: -.025em }
 small, .hint, .label { color: var(--muted); font-weight: 400 }
 .hint, small, .label, footer, .transport { font-size: 13px }
 strong, label, button, summary, .next { font-weight: 600 }
 .masthead { background: var(--surface); border-bottom: 1px solid var(--line) }
-.bar, main { width: min(100% - 64px, 960px); margin-inline: auto }
+.bar, main { width: min(90%, 960px); margin-inline: auto }
 .bar, .brand, nav, nav a, .badge, .transport, footer, footer a, .next, .betaflight .bar a {
   display: flex; align-items: center; text-decoration: none;
 }
 .bar { justify-content: space-between; min-height: 74px }
-.brand { gap: 10px; font-size: 23px; letter-spacing: -.05em; font-weight: 720 }
+.brand { gap: 8px; font-size: 21px; letter-spacing: -.05em; font-weight: 720 }
 nav { gap: clamp(22px, 3vw, 40px); align-self: stretch }
-nav a { position: relative; height: 100%; font-size: 14px; font-weight: 600; color: var(--muted) }
+nav a { position: relative; height: 100%; font-size: 14px; font-weight: 520; color: var(--muted) }
 nav [aria-current] { color: var(--ink) }
 nav [aria-current]::after {
-  content: ""; position: absolute; inset: auto 0 -1px; height: 3px;
+  content: ""; position: absolute; inset: auto 0 -1px; height: 2px;
   background: #ea4027; border-radius: 2px 2px 0 0;
 }
 .badge { font-size: 13px; font-weight: 500; color: var(--muted); gap: 9px; min-height: 44px }
-.badge::before, .sample small::before {
-  content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #959eaa;
+.brand svg { width: 30px; height: 30px }
+.utilities, .metadata, .identity, .camera-head, .readings small, .route, .route span {
+  display: flex; align-items: center; gap: 10px;
 }
-.badge.connected { color: var(--ok) }
-.connected::before { background: #1ca473; box-shadow: 0 0 0 4px #1ca47318 }
-main {
-  display: flex; flex-direction: column; gap: 20px;
-  padding-block: clamp(24px, 4vw, 48px) max(28px, env(safe-area-inset-bottom));
+#theme { padding: 8px; min-height: 38px; border: 0 }
+#theme svg { width: 18px; height: 18px }
+#theme[aria-pressed=true] svg:first-child, #theme[aria-pressed=false] svg:last-child { display: none }
+.badge::before, #phase::before {
+  content: ""; display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor;
 }
+.badge.connected { color: var(--ink) }
+.connected::before { background: var(--ok) }
+main { display: flex; flex-direction: column; gap: 22px; padding-block: clamp(24px, 4vw, 44px) max(20px, env(safe-area-inset-bottom)) }
 .guides { margin-top: 20px }
 main > section { scroll-margin-top: 120px }
 .card, .notice, #result, #pending {
-  border: 1px solid var(--line); background: var(--surface); border-radius: 18px;
-  box-shadow: var(--shadow); padding: var(--gap);
+  border: 1px solid var(--line); background: var(--surface); border-radius: 12px;
+  padding: var(--gap);
 }
 .notice, #result, #pending, .safety { font-size: 14px; color: var(--muted); padding: 15px 22px; border-radius: 12px }
 #result { position: sticky; top: 8px; z-index: 2; max-height: 28vh; overflow: auto; box-shadow: 0 3px 14px #101b2b0d }
@@ -76,17 +83,28 @@ main > section { scroll-margin-top: 120px }
 #pending, .warning, .pair-code { background: var(--alert); color: var(--alert-text) }
 #gate { display: flex; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap }
 #gate a { font-weight: 600 }
-footer { justify-content: space-between; padding: 6px 4px; color: var(--faint) }
+footer { justify-content: space-between; gap: 14px; flex-wrap: wrap; border-top: 1px solid var(--line); padding: 12px 0; color: var(--faint) }
 footer a, .betaflight .bar a, .next { gap: 6px; font-weight: 600; min-height: 42px }
 footer a, .betaflight .bar a { color: var(--muted) }
 
 /* Connection */
-.hero { position: relative; padding: 0; overflow: clip }
-.intro { padding: clamp(36px, 4.3vw, 56px) 0 clamp(32px, 3.6vw, 46px) clamp(32px, 4.1vw, 54px); width: 54% }
-.transport { gap: 7px; font-weight: 600; letter-spacing: .05em; color: var(--muted); font-size: 12px }
-.transport svg { color: var(--accent) }
-.intro h1 { margin-top: 13px; font-size: clamp(30px, 3.6vw, 43px); letter-spacing: -.04em }
-#connection-description { margin: 14px 0 26px; max-width: 425px; font-size: 16px; line-height: 1.55 }
+.hero, .columns, .module-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; align-items: start }
+.hero { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); align-items: center }
+.transport { gap: 7px; color: var(--muted) }
+.intro h1 { margin-top: 12px; font-size: clamp(26px, 3.2vw, 34px) }
+#connection-description { margin: 12px 0 22px }
+.route, .pinmap { border-radius: 10px; background: var(--page); padding: 26px; gap: 16px; font-size: 14px }
+.route { justify-content: space-around; margin-block: 12px }
+.route span { flex-direction: column; flex: 1; text-align: center; font-weight: 550 }
+.route span svg { width: 32px; height: 32px; stroke-width: 1.45 }
+.route > i, .route > svg { margin-bottom: 30px }
+.trace { height: 1px; flex: 1; background: var(--muted); position: relative }
+.trace:not(.ground)::after { content: ""; position: absolute; right: 0; top: -3px; width: 7px; height: 7px;
+  transform: rotate(45deg); border: solid var(--muted); border-width: 1px 1px 0 0 }
+.reverse { transform: rotate(180deg) }
+.pinmap { display: grid; grid-template-columns: 1fr minmax(32px,.65fr) 1fr; align-items: center; margin-top: 18px }
+.pinmap span { font: 14px Consolas, monospace }
+.pinmap :nth-child(3n) { text-align: right }
 .connection-row, .actions, .status-row, .section-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 12px }
 .section-heading, .status-row { justify-content: space-between }
 .connection-row { align-items: end }
@@ -97,31 +115,17 @@ footer a, .betaflight .bar a { color: var(--muted) }
 #connect[aria-busy=true]::after {
   content: "…"; padding-left: 4px;
 }
-.hardware, .hero::before { position: absolute; width: 46%; right: 0; top: 44%; transform: translateY(-50%); pointer-events: none }
-.hero::before {
-  content: ""; height: 96%; top: 43%;
-  background: radial-gradient(circle, var(--border) 1px, transparent 1.1px) center / 16px 16px;
-  mask-image: radial-gradient(ellipse 62% 56%, black 25%, transparent 97%);
-}
-.safety { display: flex; gap: 13px; align-items: flex-start; font-size: 13px; padding: 18px clamp(32px, 4.1vw, 54px); background: var(--soft); border-radius: 0; border-top: 1px solid var(--line) }
+.safety { grid-column: 1 / -1; display: flex; gap: 12px; align-items: flex-start; font-size: 13px; padding: 18px 0 0; border-radius: 0; border-top: 1px solid var(--line) }
 .safety span { text-wrap: pretty }
 .safety strong { color: var(--ink) }
-.online .hero, .online .guides, .wifi .guides, .wifi .cable, body:not(.wifi) .signal, .wifi .transport svg:first-child, body:not(.wifi) .transport svg:nth-child(2) { display: none }
-.guides { padding: 0 30px }
+.online .hero, .online .guides, .wifi .guides, .wifi .wired, body:not(.wifi) .wireless, .wifi .transport svg:first-child, body:not(.wifi) .transport svg:nth-child(2) { display: none }
+.guides { padding: 0 var(--gap) }
 .guides a, summary { display: flex; align-items: center; gap: 14px; cursor: pointer; min-height: 60px; padding-block: 14px; text-decoration: none; font-size: 15px; font-weight: 600 }
 .guides a, .guides summary { min-height: 68px }
 .guides a, details { border-top: 1px solid var(--line) }
-.guides details { border-top: 0 }
-.guides a svg:first-child, summary svg {
-  width: 38px; height: 38px; padding: 8px; border-radius: 11px;
-  background: var(--page); color: var(--ink);
-}
-.guides a:hover svg:first-child, summary:hover svg, details[open] > summary svg, #reset-section summary svg {
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
-}
+.guides details:first-child { border-top: 0 }
+.guides a svg:first-child, summary svg, .tool-link svg { width: 22px; height: 22px; stroke-width: 1.6 }
 .guides a svg:last-child { color: var(--muted) }
-.wifi .hardware { right: -3.8% }
 .guides a svg:last-child { margin-left: auto }
 summary { list-style: none }
 summary::-webkit-details-marker { display: none }
@@ -144,9 +148,9 @@ button, input, select {
   border: 1px solid var(--border); padding: 10px 12px; border-radius: 9px; min-height: 46px; max-width: 100%;
 }
 button, select, input[type=checkbox], input[type=file] { cursor: pointer }
-button { font-size: 14px; font-weight: 600; padding: 11px 18px; box-shadow: var(--shadow) }
+button { font-size: 14px; font-weight: 560; padding: 10px 16px; min-height: 42px }
 button:hover:enabled { background-color: var(--soft); border-color: var(--faint) }
-button.primary { background-color: var(--action); border-color: transparent; color: white }
+button.primary { background-color: var(--action); border-color: transparent; color: var(--surface) }
 button.primary:hover:enabled { background-color: var(--hover); border-color: transparent }
 button.danger { color: var(--accent); border-color: currentColor }
 button:disabled, input:disabled, select:disabled { cursor: default; opacity: .58; box-shadow: none }
@@ -163,20 +167,20 @@ label > :is(input,select), label + select { margin-top: 7px }
   min-height: 24px; width: 42px; height: 24px; margin: 0; flex: none;
 }
 .check input::before { content: ""; display: block; height: 18px; width: 18px; background: white; border-radius: 50%; box-shadow: 0 1px 3px #09112538 }
-.check input:checked { background: var(--action) }
+.check input:checked { background: var(--red) }
 .check input:checked::before { transform: translateX(18px) }
 @media (prefers-reduced-motion: no-preference) { .check input::before { transition: transform .14s ease-out } }
 @media (forced-colors: active) { .check input { appearance: auto } .check input::before { display: none } }
-#camera-controls, #settings-controls, #tools > h1, .betaflight .actions { margin-block: 22px 12px }
+#camera-controls, .betaflight .actions { margin-block: 18px 12px }
 .settings-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,195px),1fr)); gap: 20px }
 #mode-hint { margin-block: 10px 18px }
 #record-controls label:not(.check) { margin: 12px 0 }
 #record-controls label :is(select,input[type=number]) { max-width: 250px }
 #advanced { margin-top: 18px }
 #advanced .settings-grid { margin-block: 8px 16px }
-#settings-controls > .actions, #layout-controls > .actions { border-top: 1px solid var(--line); padding-top: 24px }
+#settings-controls > .actions { margin-top: 20px; justify-content: flex-end }
 #layout-controls > .hint:last-child { margin-bottom: 0 }
-#tools { padding-bottom: 15px }
+#tools .card { min-width: 0; padding-bottom: 12px }
 #tools summary { min-height: 70px }
 #tools .actions { margin-block: 18px 10px }
 #tools .hint, #tools .file-picker span { font-size: 14px; color: var(--muted) }
@@ -197,18 +201,45 @@ pre { font: 14px/1.65 Consolas, monospace; color: var(--ink); white-space: pre-w
 #nearby small { color: var(--muted); font-variant-numeric: tabular-nums }
 #nearby strong { min-width: 0; overflow-wrap: anywhere }
 #picker .actions { flex-wrap: wrap }
-.osd-editor { display: grid; grid-template-columns: 1.7fr minmax(258px,1fr); gap: 26px; margin-block: 26px }
-.template { display: grid; grid-template-columns: auto 1fr 1.4fr; align-items: center; gap: 12px }
-.template + .template { margin-top: 12px }
-.template input { font-family: Consolas, monospace }
-.sample {
-  border-radius: 12px; padding: 21px 24px; min-height: 178px; color: #fff; background-color: #1a212b;
-  background-image: radial-gradient(#ffffff14 1px, transparent 1px); background-size: 12px 12px;
+.columns { margin-top: 22px }
+.columns > .card { min-width: 0 }
+.card h2 { margin-bottom: 16px }
+#layout-heading h2 { margin: 0 }
+.segments { display: flex; border-radius: 10px; padding: 3px; background: var(--page) }
+.segments button { font-size: 13px; border: 0; border-radius: 7px; min-height: 34px; padding: 6px 12px; font-weight: 510; background: transparent }
+.segments button[aria-pressed=true] { background: var(--surface); box-shadow: 0 1px 3px #12131517; font-weight: 620 }
+.layout-actions { margin-top: 16px; justify-content: flex-end }
+.layout-actions button { font-size: 13px; padding-inline: 12px }
+#trigger-controls select { max-width: 100% }
+#settings-controls .check { flex-direction: row-reverse; justify-content: space-between }
+#lines-hint:empty { display: none }
+#camera-toggle[aria-expanded=true] { background: var(--page) }
+#templates { margin-top: 16px }
+.template { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 8px 15px }
+.template + .template { margin-top: 14px }
+.template input { grid-column: 1/-1; font-family: Consolas, monospace }
+.template input:invalid { border-color: var(--accent) }
+.sample, #canvas-preview {
+  position: relative; aspect-ratio: 16/10; background: #141619; border-radius: 9px;
+  color: #fff; container-type: inline-size; overflow: hidden;
 }
-.sample small { color: #e3e7ed; display: flex; align-items: center; gap: 8px }
-.sample small::before { background: #ff553f }
-#osd-preview { padding: 8px 0; color: white; background: none; font-size: 19px; font-weight: 600; line-height: 1.4; white-space: pre; letter-spacing: .04em; text-align: center }
-#clip-hint { color: #ffcc95; font-size: 13px; overflow-wrap: anywhere; white-space: pre-line }
+.reticle { position: absolute; inset: 6%; display: grid; grid-template-columns: 1fr 1fr }
+.reticle i { border: solid #76787c; width: 13px; height: 13px }
+.reticle i:first-child { border-width: 1px 0 0 1px }
+.reticle i:nth-child(2) { border-width: 1px 1px 0 0; justify-self: end }
+.reticle i:nth-child(3) { border-width: 0 0 1px 1px; align-self: end }
+.reticle i:last-child { border-width: 0 1px 1px 0; place-self: end }
+.cross { color: #afb1b5; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) }
+#osd-preview { position: absolute; inset: 12% auto auto 10%; margin: 0; padding: 0; color: white;
+  background: none; font-size: min(4.5cqw, 20px); line-height: 1.23; white-space: pre }
+#clip-hint, #switch-conflict { display: block; margin-top: 10px; color: var(--accent); font-size: 13px; white-space: pre-line }
+#trigger-controls, #advanced .settings-grid { grid-template-columns: minmax(0,1fr) }
+#layout-controls details { margin-top: 18px }
+#layout-state { margin: 18px 0 0; padding: 12px; border-radius: 8px; background: var(--page) }
+.bf-link { font-size: 14px; font-weight: 500; color: var(--muted); text-underline-offset: 4px }
+.tool-link { display: flex; align-items: center; gap: 14px; border-top: 1px solid var(--line); min-height: 70px;
+  text-decoration: none; font-weight: 580; font-size: 15px; color: var(--ink) }
+.tool-link:after { content: "›"; font-size: 20px; margin-left: auto; color: var(--muted) }
 #control-snapshot { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 20px; font-size: 14px }
 #control-snapshot dt { font-weight: 600 }
 #control-snapshot dd { margin: 0; overflow-wrap: anywhere }
@@ -221,80 +252,143 @@ pre { font: 14px/1.65 Consolas, monospace; color: var(--ink); white-space: pre-w
 #aux-result { border-top: 1px solid var(--line); margin-top: 16px }
 #aux-result .stats { margin: 16px 0; gap: 14px }
 
+/* Device overview */
+.camera-head { justify-content: space-between; gap: 20px; flex-wrap: wrap; margin-bottom: 26px }
+.identity { gap: 20px }
+.identity h1 { font-size: clamp(25px, 3.2vw, 36px); letter-spacing: -.045em }
+.camera-icon { width: 66px; height: 60px }
+.identity > svg + svg { width: 48px; height: 48px }
+.maintenance .camera-icon, #live:not(.maintenance) .identity > svg + svg { display: none }
+.metadata { margin-top: 7px; font-size: 14px; color: var(--muted); gap: 7px 12px; flex-wrap: wrap }
+#phase { display: inline-flex; align-items: center; gap: 7px; font-weight: 520 }
+#phase.ready { color: var(--ok) }
+#phase.attention { color: var(--accent) }
+#camera-protocol { border-left: 1px solid var(--border); padding-left: 12px }
+.camera-head button { display: inline-flex; justify-content: center; align-items: center; gap: 8px }
+.camera-head button svg { width: 16px; height: 16px }
+#camera-panel { margin-bottom: 20px }
+#camera-panel h2 { margin-bottom: 0 }
+#pair-hint, #device-status, #camera-warnings { margin: 12px 0 }
+#camera-warnings, #device-status { font-size: 14px; font-weight: 560 }
+#camera-warnings { color: var(--accent) }
+.readings { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); background: var(--page);
+  border-radius: 12px; padding: clamp(22px, 2.8vw, 32px) 0; margin: 12px 0 22px }
+.readings > div { padding: 0 min(3.5vw, 38px) }
+.readings > div + div { border-left: 1px solid var(--line) }
+.readings small { font-weight: 480; gap: 8px }
+.readings svg { width: 18px; height: 18px }
+.readings strong { display: block; font-size: clamp(27px, 3.4vw, 38px); line-height: 1.17;
+  letter-spacing: -.045em; font-variant-numeric: tabular-nums; font-weight: 570; margin-top: 8px }
+.readings strong span { color: var(--muted); font-size: .56em; font-weight: 450; letter-spacing: 0 }
+.readings .unknown { font-size: 18px; color: var(--muted) }
+.overview > a, .overview summary { display: grid; grid-template-columns: 30px minmax(118px,1fr) minmax(0,2.5fr) 104px 15px;
+  gap: 16px; align-items: center; min-height: 76px; text-decoration: none; padding: 16px 2px }
+.overview svg:first-child { width: 24px; height: 24px; stroke-width: 1.55; justify-self: center }
+.overview svg:last-child { color: var(--muted); width: 16px; height: 16px; justify-self: end }
+.overview > a { border-top: 1px solid var(--line) }
+#wiring { border: 0 }
+.row-value { display: flex; flex-wrap: wrap; align-items: center; font-size: 14px; gap: 2px 10px; font-weight: 450 }
+.row-value small::before { content: "·"; margin-right: 9px }
+.row-action { justify-self: end; color: var(--muted); font-size: 13px; font-weight: 510 }
+#telemetry summary { min-height: 52px; font-size: 14px; color: var(--muted) }
+.status-row p { flex: 1 1 240px }
+#live .status-row { padding-block: 16px 0 }
+#live .actions { gap: 10px }
+#live .status-row button { font-size: 13px; min-height: 38px }
+#save-uart { width: fit-content }
+#uart-options label { flex-basis: 100% }
+.module-grid { padding-block: 8px 16px }
+#canvas-preview { aspect-ratio: 16/9; min-height: calc(var(--rows) * 14px); width: min(100%, 640px); margin: 18px auto;
+  background-image: linear-gradient(#ffffff1e 1px,transparent 1px), linear-gradient(90deg,#ffffff1e 1px,transparent 1px);
+  background-size: calc(100% / var(--cols)) calc(100% / var(--rows)) }
+#canvas-preview span { position: absolute; display: grid; place-content: center; color: white; background: #45494f;
+  outline: 1px solid #a9afb3; outline-offset: -1px; font: clamp(11px, 3cqw, 13px)/1 Consolas,monospace }
 @media (max-width: 890px) {
   .bar, main { width: calc(100% - 40px) }
-  .intro { width: 59% }
-  .hardware, .hero::before { width: 41% }
-  .osd-editor { grid-template-columns: 1.35fr minmax(258px,1fr); gap: 16px }
-  .template { grid-template-columns: 1fr 1.2fr; gap: 6px }
-  .template label { grid-column: 1 / -1 }
+  .hero { grid-template-columns: 1.3fr 1fr }
+  .route, .pinmap { padding: 16px; gap: 10px }
+  .intro .connection-row label { max-width: none; flex-basis: 100% }
   #camera-controls label { flex-basis: 100% }
+  .identity { gap: 14px }
+  .camera-icon { width: 54px }
+  .overview > a, .overview summary { gap: 12px }
+  .columns, .module-grid { gap: 16px }
 }
-@media (max-width: 700px) {
+@media (max-width: 745px) {
   .bar { flex-wrap: wrap; min-height: 62px }
-  .brand { font-size: 20px; gap: 8px; min-height: 58px }
-  .brand svg { width: 30px; height: 30px }
+  .brand { font-size: 19px; gap: 8px; min-height: 58px }
+  .brand svg { width: 27px; height: 27px }
   nav { order: 3; width: 100%; justify-content: space-between; gap: 0; height: 46px }
-  nav a { font-size: 14px }
   .badge { font-size: 12px }
-  main { padding-top: 20px }
-  .intro { width: 100%; padding: 24px var(--gap) }
-  .hardware { position: static; display: block; transform: none; width: 236px; margin: 0 auto -18px; mask-image: linear-gradient(90deg, #000 94%, transparent); order: -1 }
-  .hero { display: flex; flex-direction: column }
-  .hero::before { width: 100%; height: 200px; top: 70px; z-index: 0 }
+  main { gap: 16px; padding-top: 24px }
+  .hero, .columns, .module-grid { grid-template-columns: minmax(0,1fr) }
+  .hero { gap: 18px }
+  .route { margin: 0 }
+  .intro .connection-row label { flex: 1 0 95px }
   #connection-description { margin-block: 10px 20px; font-size: 15px }
-  .safety { padding: 16px var(--gap); gap: 10px }
-  .guides { padding-inline: 15px }
-  .guides a, .guides summary, #tools summary { min-height: 62px; font-size: 14px; gap: 10px }
-  .guides a svg:first-child, summary svg { width: 32px; height: 32px; padding: 6px; border-radius: 9px }
+  .guides a, .guides summary, #tools summary, .tool-link { min-height: 60px; font-size: 14px; gap: 10px }
   .stats, .betaflight .settings-grid { grid-template-columns: 1fr 1fr }
   .betaflight .settings-grid :is(.check,.hint) { grid-column: 1 / -1; margin: 0 }
-  .osd-editor { grid-template-columns: minmax(0,1fr) }
-  .sample { grid-row: 1; min-height: 0; padding: 18px }
-  #osd-preview { margin: 8px 0 0 }
   .settings-grid { gap: 14px }
-  #live .actions, .connection-row button, .actions button { flex: auto }
-  .intro label { flex: 0 0 124px }
+  .connection-row button, .actions button { flex: auto }
   #result { top: 4px }
   input, select { font-size: 16px }
-  main { gap: 14px }
   .guides { margin-top: 14px }
+  .camera-head { margin-bottom: 20px }
+  .camera-head .actions, .status-row .actions { width: 100% }
+  .camera-head .actions button { flex: 1 1 auto; padding-inline: 9px }
+  .metadata { font-size: 13px; gap: 5px 8px }
+  .readings > div { padding: 0 3vw }
+  .readings strong { font-size: clamp(20px, 5vw, 27px) }
+  .overview > a, .overview summary { grid-template-columns: 28px minmax(0,1fr) 16px; gap: 3px 13px }
+  .overview svg:first-child { grid-row: 1/3 }
+  .overview svg:last-child, .overview summary::after { grid-area: 1/3/3/4 }
+  .row-action { display: none }
+  .row-value { grid-column: 2; color: var(--muted); font-size: 13px; gap: 2px 7px }
+  .row-value small::before { margin-right: 6px }
+  .overview strong { font-size: 14px }
+  #control-snapshot { grid-template-columns: minmax(0,1fr); gap: 2px }
+  #control-snapshot dd { margin-bottom: 10px }
 }
-@media (max-width: 480px) {
-  :root { --gap: 19px }
-  main { width: calc(100% - 24px); padding-top: 13px }
-  .card { border-radius: 14px }
-  .intro h1, h1 { font-size: 27px }
-  #osd-preview { letter-spacing: 0 }
-  #connect { min-width: 0; padding-inline: 10px; font-size: 13px }
-  .intro label { font-size: 13px; flex: 0 0 104px }
-  .intro input { padding-inline: 10px }
-  #connection-hint { margin-top: 10px }
-  .actions { gap: 10px }
-  #camera-controls button, .actions button { width: 100% }
-  #live .actions button { width: auto; flex: 1; padding-inline: 10px; white-space: nowrap }
-  #osd-preview { font-size: 17px }
+@media (max-width: 520px) {
+  main, .bar { width: 90% }
+  .card { padding: 16px }
+  .guides { padding-block: 0 }
+  .intro h1, h1 { font-size: 25px }
+  .identity h1 { font-size: clamp(21px, 5.7vw, 26px) }
+  .camera-icon { width: 46px; height: 44px }
+  .identity { gap: 12px }
+  #camera-protocol { padding-left: 8px }
+  .utilities { gap: 4px }
+  .readings { margin-bottom: 12px; padding: 19px 0; grid-template-columns: 29% 35% 36% }
+  .readings > div { padding: 0 3px; text-align: center }
+  .readings small { font-size: 12px; justify-content: center }
+  .readings svg { display: none }
+  .readings strong { font-size: clamp(17px,5.5vw,25px); margin-top: 7px }
+  .readings .unknown { font-size: 14px; line-height: 1.65 }
+  .readings strong span { font-size: .62em }
+  .connection-row label, .intro .connection-row label { flex-basis: 100% }
+  #connect { min-width: 0 }
+  .actions, .connection-row { gap: 10px }
+  .actions button, .connection-row button { flex-basis: 100% }
+  #live .status-row button { flex: auto; padding-inline: 8px }
   .notice, #result, #pending { padding: 12px 16px; font-size: 13px }
-  footer { font-size: 12px; gap: 10px }
-  .betaflight .bar a { font-size: 13px }
+  footer, .betaflight .bar a { font-size: 12px }
+  .pinmap, .pinmap span { font-size: 13px }
 }
 @media (max-width: 365px) {
-  .intro label { flex-basis: 100%; max-width: none }
-  .template { grid-template-columns: 1fr }
-  .sample { padding: 14px 10px }
-  #osd-preview { font-size: 15px }
-  .bar { width: calc(100% - 28px) }
+  .bar, main { width: calc(100% - 28px) }
+  .brand { font-size: 18px }
+  nav a, .metadata, .camera-head button, .badge { font-size: 12px }
+  .identity .camera-icon { width: 36px }
+  .pinmap { padding: 14px 8px; gap: 10px 6px }
+  .pinmap span { font-size: 12px }
+  .metadata { gap: 5px 7px }
+  #camera-protocol { border: 0; padding: 0 }
+  .row-value small::before { display: none }
+  .row-value small { flex-basis: 100% }
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --page: #121417; --surface: #1d2025; --soft: #22262c;
-    --ink: #f5f6f8; --muted: #bac1cb; --faint: #a4acb9;
-    --line: #333841; --border: #4e5561; --accent: #ff816c; --ok: #68dfad;
-    --alert: #382c20; --alert-text: #f3c688;
-  }
-  .hardware { filter: brightness(1.14) }
-  .brand svg { box-shadow: inset 0 0 0 1px #ffffff2b; border-radius: 28% }
-  .brand rect { fill: #2b313b }
-  .sample { background-color: #10151b }
+@media (pointer: coarse) {
+  button, .segments button, #live .status-row button, #theme, select { min-height: 44px }
+  .check, footer a { min-height: 44px }
 }

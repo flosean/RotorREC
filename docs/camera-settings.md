@@ -1,6 +1,6 @@
 # Camera settings, OSD and Link Pause
 
-This guide covers RotorREC v1.4.1. The settings and recording controls have passed software tests. The [verification log](verification-status.md) and [recording test plan](recording-completion-plan.md) identify the checks that still require hardware.
+This guide covers RotorREC v1.5.0. The settings and recording controls have passed software tests. The [verification log](verification-status.md) and [recording test plan](recording-completion-plan.md) identify the checks that still require hardware.
 
 ## Save settings
 
@@ -47,7 +47,7 @@ python tools/rotorrec_manager.py --port COM7 --direct dji-wake on --peer 1823170
 
 ### Wake results and status recovery
 
-On 1.4.1, open **Device → Camera** or **Tools → Control history** over USB after the startup test. Connecting during the first 30 seconds cancels remaining wake attempts. The count records Bluetooth advertising starts. Only a fresh normal-power report confirms that the camera is awake. The result distinguishes an already awake camera, a report after a broadcast, a timeout with no connection, missing status, continued sleep and a radio error. A later reconnect leaves the original wake result intact. Export diagnostics before cycling power or entering Wi-Fi.
+On 1.5.0, open **Device → Camera** or **Tools → Control history** over USB after the startup test. Connecting during the first 30 seconds cancels remaining wake attempts. The count records Bluetooth advertising starts. Only a fresh normal-power report confirms that the camera is awake. The result distinguishes an already awake camera, a report after a broadcast, a timeout with no connection, missing status, continued sleep and a radio error. A later reconnect leaves the original wake result intact. Export diagnostics before cycling power or entering Wi-Fi.
 
 If Bluetooth stays connected but the R SDK status stream goes silent for five seconds, RotorREC waits for fresh data and blocks shutter commands. It requests the status stream up to twice per connection, three seconds apart. After another three seconds of silence it tries to reconnect the saved address and address type. Recovery disconnects are limited to one per minute. Setup pauses radio recovery, but arriving reports can still confirm recovery. A valid photo or sleep report proves the stream is working and leaves recording control unavailable.
 
@@ -63,11 +63,11 @@ If Bluetooth stays connected but the R SDK status stream goes silent for five se
 
 Hold the selected USER input inactive for at least 200 ms after startup or signal recovery. This establishes the initial position without stopping a recording already in progress. ARM and Combi can act on a valid armed state at startup. Rearming cancels a delayed stop. A manual BOOT stop takes effect without the delay.
 
-In v1.4.1, USER mode remembers a switch from active to inactive held for 200 ms even if the camera is offline. If the flight controller signal also drops or enters failsafe, RotorREC waits for 200 ms of stable input after recovery. Inactive keeps the unsent stop and active cancels it. A switch change during signal loss alone cannot create a stop. On reconnection, RotorREC checks that the camera is ready and still recording. It cannot tell whether you started a different clip on the same camera while disconnected.
+In v1.5.0, USER mode remembers a switch from active to inactive held for 200 ms even if the camera is offline. If the flight controller signal also drops or enters failsafe, RotorREC waits for 200 ms of stable input after recovery. Inactive keeps the unsent stop and active cancels it. A switch change during signal loss alone cannot create a stop. On reconnection, RotorREC checks that the camera is ready and still recording. It cannot tell whether you started a different clip on the same camera while disconnected.
 
 ### Changing batteries
 
-Wait for standby and let the camera finish saving before disconnecting power. In v1.4.1, a pending stop saved in nonvolatile storage becomes a **reminder only** after a restart or a reset of flight control during configuration. This also applies to old saved countdowns. Matching camera protocol and control settings cannot identify a particular clip.
+Wait for standby and let the camera finish saving before disconnecting power. In v1.5.0, a pending stop saved in nonvolatile storage becomes a **reminder only** after a restart or a reset of flight control during configuration. This also applies to old saved countdowns. Matching camera protocol and control settings cannot identify a particular clip.
 
 - **`!REC STILL ON`** means the camera reports recording and the previous stop is unconfirmed. RotorREC leaves the clip running. To end it, use the camera or briefly press BOOT while recording is confirmed. Verify standby on the camera. Check the recording before removing power if `!STOP NOT SAVED` appears.
 - In ARM or Combi, a valid armed state held for 200 ms takes over. An existing recording continues without another start. The next disarm follows the current automatic stop settings. In USER, establish a low position, then move high to take over and low to stop. Button and Combi accept a fresh button press after release.
@@ -82,7 +82,7 @@ On supporting firmware, **Device** shows what the controller was waiting for whe
 
 With automatic start active in ARM or Combi, stopping on the camera can lead to another start while the module still requests recording. The 20-second minimum is measured from the last attempt. A successful BOOT stop overrides automatic start until rearming. A retry entry indicates a repeated request, never proof of a new file.
 
-In 1.4.0 and later, open **Tools → Activity and diagnostics → Control history** while the module is still powered. Use USB and refresh the status. The Python manager also shows this information. Firmware before 1.4.0 can still connect but cannot report this history. Wake results and status recovery require 1.4.1.
+In 1.4.0 and later, open **Tools → Activity and diagnostics → Control history** while the module is still powered. Use USB and refresh the status. The Python manager also shows this information. Firmware before 1.4.0 can still connect but cannot report this history. Wake results and status recovery require 1.4.1 or later.
 
 1. Check the last FC response, ARM state and USER switch position. If the switch was waiting for its initial low position, start with it low for at least 200 ms after leaving setup.
 2. Compare the last requested action with anything still pending when setup paused control. A request alone cannot confirm that the camera recorded a clip.
@@ -152,7 +152,7 @@ DJI R SDK status expires after 5 seconds, on disconnect or after a command while
 
 ### Storage checks before recording
 
-These checks are included in v1.4.1. A fresh zero free-space reading blocks a new recording even with the low-time threshold and heads-up warnings disabled. An unsupported capacity field stays unknown. If the recording state itself goes stale, controls wait for fresh status.
+These checks are included in v1.5.0. A fresh zero free-space reading blocks a new recording even with the low-time threshold and heads-up warnings disabled. An unsupported capacity field stays unknown. If the recording state itself goes stale, controls wait for fresh status.
 
 | OSD or LCD | Meaning |
 | --- | --- |

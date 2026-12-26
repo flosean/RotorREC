@@ -2,6 +2,11 @@
   <section class="card">
     <h1>Install RotorREC</h1>
     <p>For a new board, version 1.0 or USB recovery. Already running 1.1 or later? <a href="./">Connect via your flight controller</a> for a normal update.</p>
+    <div class="route wired">
+          <span><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h20v13H2zM12 17v3m-5 1h10"/></svg>Computer</span>
+          <i class="trace" aria-hidden="true"></i>
+          <span><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14v14H5z M9 9h6v6H9z M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg>ESP32 USB</span>
+        </div>
     <div class="notice warning"><strong>Use the ESP32 USB port.</strong> Remove the propellers, disconnect the flight battery and stop recording. Close other serial tools. Never select the flight controller.</div>
     <div id="detect-row" class="actions"><button class="primary" id="detect" disabled>Detect ESP32</button></div>
     <div id="detected" hidden>

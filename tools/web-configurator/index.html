@@ -13,17 +13,17 @@
   <header class="masthead">
     <div class="bar">
       <span class="brand" translate="no"><svg aria-hidden="true" width="36" height="36" viewBox="0 0 36 36">
-        <rect width="36" height="36" rx="10" fill="#191c22"/>
-        <path d="M8 13v-2a3 3 0 0 1 3-3h2m10 0h2a3 3 0 0 1 3 3v2m0 10v2a3 3 0 0 1-3 3h-2m-10 0h-2a3 3 0 0 1-3-3v-2" stroke="#fff" stroke-width="2.3" fill="none" stroke-linecap="round"/>
-        <circle cx="18" cy="18" r="5.4" fill="#ff5139"/>
-      </svg>RotorREC</span>
+          <rect width="36" height="36" rx="10" fill="#191c22"/>
+          <path d="M8 13v-2a3 3 0 0 1 3-3h2m10 0h2a3 3 0 0 1 3 3v2m0 10v2a3 3 0 0 1-3 3h-2m-10 0h-2a3 3 0 0 1-3-3v-2" stroke="#fff" stroke-width="2.3" fill="none" stroke-linecap="round"/>
+          <circle cx="18" cy="18" r="5.4" fill="#ff5139"/>
+        </svg>RotorREC</span>
       <nav aria-label="Settings">
         <a href="#connection" aria-current="page">Device</a>
         <a href="#recording">Recording</a>
         <a href="#layout">OSD</a>
         <a href="#tools">Tools</a>
       </nav>
-      <a href="#connection" id="connection-badge" class="badge">Disconnected</a>
+      <div class="utilities"><a href="#connection" id="connection-badge" class="badge">Offline</a><button type="button" id="theme" aria-label="Toggle dark mode" aria-pressed="false"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14A9 9 0 1110 3.5 8 8 0 0020.5 14Z"/></svg><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16 12a4 4 0 11-8 0 4 4 0 018 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></svg></button></div>
     </div>
   </header>
   <main id="main" tabindex="-1">
@@ -37,7 +37,7 @@
       <div class="card hero">
         <div class="intro">
           <div class="transport"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6v-2a5 5 0 0 0 3-4.6V9H6v2.4A5 5 0 0 0 9 16Zm3 0v4M8.5 9V3a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v6"/><path d="M10 12h4"/></svg><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8.3a15.7 15.7 0 0 1 20 0M5.4 12a10.7 10.7 0 0 1 13.2 0M8.7 15.6a5.8 5.8 0 0 1 6.6 0"/><circle cx="12" cy="19" r="1.45" stroke="none" fill="currentColor"/></svg><span id="transport-label">USB · MSP 115200</span></div>
-          <h1 id="connection-title">Connect RotorREC</h1>
+          <h1 id="connection-title">Connect to RotorREC</h1>
           <p id="connection-description">Connect your flight controller via USB. Close Betaflight Configurator and make sure RotorREC has power.</p>
           <div class="connection-row">
             <label>RotorREC UART<input id="uart" name="uart" autocomplete="off" type="number" inputmode="numeric" min="1" max="20" step="1" placeholder="Auto…" aria-describedby="connection-hint"></label>
@@ -45,221 +45,253 @@
           </div>
           <p id="connection-hint" class="hint">Enter 2 for UART2. Leave blank only if one UART has MSP enabled.</p>
         </div>
-        <svg class="hardware" aria-hidden="true" viewBox="0 0 460 326" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <linearGradient id="board-face" x2=".88" y2=".9">
-              <stop stop-color="#515d6b"/><stop offset=".58" stop-color="#313945"/><stop offset="1" stop-color="#202631"/>
-            </linearGradient>
-            <linearGradient id="silicon" x2="1" y2=".85"><stop stop-color="#333b48"/><stop offset="1" stop-color="#171b23"/></linearGradient>
-            <linearGradient id="alloy" x2="0" y2="1">
-              <stop stop-color="#9ca6b1"/><stop offset=".19" stop-color="#eef2f5"/><stop offset=".63" stop-color="#c6cfd9"/>
-              <stop offset=".7" stop-color="#f9fafc"/><stop offset=".79" stop-color="#8f99a6"/><stop offset="1" stop-color="#636d7c"/>
-            </linearGradient>
-            <linearGradient id="housing" x2=".12" y2="1">
-              <stop stop-color="#667180"/><stop offset=".55" stop-color="#414a57"/><stop offset=".69" stop-color="#303947"/>
-              <stop offset=".85" stop-color="#1c2330"/><stop offset="1" stop-color="#121722"/>
-            </linearGradient>
-            <radialGradient id="shade"><stop stop-color="#1e2834" stop-opacity=".35"/><stop offset="1" stop-color="#1e2834" stop-opacity="0"/></radialGradient>
-          </defs>
-          <g class="signal" fill="none" stroke="#ef442d" stroke-width="6" stroke-linecap="round">
-            <path d="M290 48a47 47 0 0 1 60 0m-49 12a31 31 0 0 1 38 0m-26 12a13 13 0 0 1 14 0"/>
-            <circle cx="320" cy="84" r="4" fill="#ef442d" stroke="none"/>
-          </g>
-          <ellipse cx="194" cy="199" rx="193" ry="96" fill="url(#shade)"/>
-          <g transform="matrix(1 .57 -1 .57 191 43)">
-            <rect x="7" y="7" width="178" height="178" rx="22" fill="#131821"/>
-            <rect x="3" y="3" width="178" height="178" rx="22" fill="#222b38"/>
-            <rect width="178" height="178" rx="22" fill="url(#board-face)" stroke="#697584"/>
-            <g fill="none" stroke="#697583" stroke-width="1.4" stroke-linejoin="round">
-              <path d="M18 44v20l17 17v29l18 18v22m-30-106v17l17 17v28l18 18v26M42 38h18l16 16v15m-34-36h20l19 19v17"/>
-              <path d="M50 18h26l14 14h25l14-14m-79 5h24l14 14h29l14-14m-24 48V50h23l12-12m-31 33V55h21l15-15"/>
-              <path d="M69 116v12l14 14h26l16 16h10m-61-42v10l11 11h26l16 16h10m-58-37v8l8 8h26l16 16h8M43 158h31l8-8h19l11 11"/>
-            </g>
-            <g stroke="#d8b784" stroke-width="5" fill="#10151c">
-              <circle cx="21" cy="21" r="10"/><circle cx="157" cy="21" r="10"/>
-              <circle cx="21" cy="157" r="10"/><circle cx="157" cy="157" r="10"/>
-            </g>
-            <path stroke="#e1bf8b" stroke-width="8" stroke-linecap="round" stroke-dasharray="2 11" d="M43 9h93M9 43v93m34 33h93m33-126v15m0 63v15"/>
-            <path stroke="#aeb7c0" stroke-dasharray="3 3" stroke-width="8" d="M54 63v51m67-51v51M63 54h51m-51 67h51"/>
-            <rect x="58" y="58" width="61" height="61" rx="5" fill="#0b0f15"/>
-            <rect x="54" y="54" width="61" height="61" rx="5" fill="url(#silicon)" stroke="#798493" stroke-width="1.3"/>
-            <g transform="translate(63 63) scale(1.2)"><path d="M8 13v-2a3 3 0 0 1 3-3h2m10 0h2a3 3 0 0 1 3 3v2m0 10v2a3 3 0 0 1-3 3h-2m-10 0h-2a3 3 0 0 1-3-3v-2" stroke="#fff" stroke-width="2.3" fill="none" stroke-linecap="round"/><circle cx="18" cy="18" r="5.4" fill="#ff5139"/></g>
-            <path stroke="#b3bdc9" stroke-width="12" stroke-dasharray="5 5" d="M37 46v30m-11 38v20m111-70h20m-19 55h20m-87 33h20M65 41h20"/>
-            <path stroke="#6c7582" stroke-width="7" stroke-dasharray="5 5" d="M37 46v30m-11 38v20m111-70h20m-19 55h20m-87 33h20M65 41h20"/>
-            <g fill="#1a202a" stroke="#6b7581">
-              <rect x="39" y="87" width="8" height="21" rx="2"/>
-              <rect x="92" y="18" width="19" height="9" rx="2"/>
-              <rect x="113" y="30" width="16" height="16" rx="2"/>
-              <rect x="126" y="127" width="13" height="13" rx="2"/>
-            </g>
-            <rect x="44" y="130" width="7" height="17" rx="2" fill="#f55037"/>
-            <path stroke="#ffebe6" stroke-width="2" stroke-linecap="round" d="M47.5 134v9"/>
-          </g>
-          <g class="cable" transform="translate(0 47)">
-            <path d="M340 173 296 148" stroke="#e3472f" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="3 7"/>
-            <path d="M257 158 223 139Q215 134 221 124L256 104Q261 102 266 105L300 124Z" fill="url(#alloy)"/>
-            <path d="M236 123l6-3m10-6 6-3m-8 20 6-3m10-6 6-3" stroke="#78828d" stroke-width="3" stroke-linecap="round"/>
-            <g transform="translate(282 140) rotate(-29.7)">
-              <rect x="-28" y="-10" width="56" height="20" rx="10" fill="#a5afbb" stroke="#e4e8ed" stroke-width="1.5"/>
-              <rect x="-25" y="-7" width="50" height="14" rx="7" fill="#121822"/>
-              <path d="M-16 0h32" stroke="#87919c" stroke-width="3" stroke-linecap="round"/>
-            </g>
-            <path d="M408 212q33 20 68 20" stroke="#202732" stroke-width="21" fill="none"/>
-            <path d="M408 208q33 20 68 20" stroke="#485261" stroke-width="8" fill="none"/>
-            <path d="M325 190q-3-6 3-9l30-17q5-3 10 0l28 16-40 28Z" fill="url(#alloy)" stroke="#96a1b0"/>
-            <path d="M330 182l28 16m4-32 26 15" stroke="#edf0f4" fill="none" stroke-width="2"/>
-            <path d="M349 194l35-20q6-4 14 0l34 20q11 7 5 21l-38 23q-6 4-14 0l-35-20q-10-5-8-15 1-6 7-9Z" fill="url(#housing)"/>
-            <path d="M350 196l35-20q6-3 12 0l34 20q8 5 0 10l-34 19q-6 3-13-1l-34-19q-7-5 0-9Z" fill="#515c6b"/>
-            <path d="m379 201 17-10m-11 14 17-10m-10 14 17-10" stroke="#374251" stroke-width="3" stroke-linecap="round"/>
-          </g>
-        </svg>
+        <div class="route wired">
+          <span><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h20v13H2zM12 17v3m-5 1h10"/></svg>Computer</span>
+          <i class="trace" aria-hidden="true"></i>
+          <span><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l10 19-10-5-10 5Z M12 9v7"/></svg>FC USB</span>
+        </div>
+        <div class="route wireless">
+          <span><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2M11 18h2"/></svg>Phone</span>
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8q10-9 20 0M5 12q7-6 14 0M9 16q3-3 6 0M12 20h.1"/></svg>
+          <span><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14v14H5z M9 9h6v6H9z M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg>Module Wi-Fi</span>
+        </div>
         <div class="safety"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.2c2.2 1.6 5.2 2.8 8 3.1v5.2c0 5.1-3.2 8.9-8 11.2-4.8-2.3-8-6.1-8-11.2V5.3c2.8-.3 5.8-1.5 8-3.1Z"/><path d="m8.6 11.8 2.3 2.3 4.8-5"/></svg><span id="maintenance-notice"><strong>Remove propellers and keep the FC disarmed.</strong> After setup, power-cycle the FC, including USB, to restore radio controls and OSD.</span></div>
       </div>
       <div class="card guides">
+        <details id="phone-help"><summary><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2M11 18h2"/></svg>Connect from a phone</summary>
+          <p>Save your Wi-Fi details from Tools first. With the propellers removed and the FC disarmed, hold BOOT for 8 seconds after startup and release. Join the module hotspot and open http://192.168.4.1. Bluetooth and FC control pause until you exit Wi-Fi.</p>
+        </details>
         <details id="first-use"><summary><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.5C9.6 4.7 6.2 4.1 2 5v13c4.2-.9 7.6-.3 10 1.5 2.4-1.8 5.8-2.4 10-1.5V5c-4.2-.9-7.6-.3-10 1.5Zm0 0v13"/></svg>First installation or reconnecting?</summary>
           <label class="check"><input id="direct" name="direct" autocomplete="off" type="checkbox"><span>Already in passthrough mode<small>Use only if the same FC stayed powered after a previous connection.</small></span></label>
           <ol><li>New boards and version 1.0 need a full dual-slot installation via ESP USB. With power off, cross TX and RX and connect ground and power.</li>
-        <li>In Betaflight, enable MSP at 115200 on the wired UART. Assign USER1 to a two-position switch for the default mode. Place Custom Messages 1 and 2 in the OSD.</li>
-        <li>After setup, remove all FC power including USB. On restart, keep the switch low, check live OSD and verify start and stop on the camera. Wait for the file to finish saving.</li></ol>
+            <li>In Betaflight, enable MSP at 115200 on the wired UART. Assign USER1 to a two-position switch for the default mode. Place Custom Messages 1 and 2 in the OSD.</li>
+            <li>After setup, remove all FC power including USB. On restart, keep the switch low, check live OSD and verify start and stop on the camera. Wait for the file to finish saving.</li></ol>
         </details>
         <a href="bf-setup.html" target="_blank" rel="noopener"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5.7 5.5h12.6a3 3 0 0 1 3 2.7l.6 6.7a3 3 0 0 1-3 3.3h-2.1c-1 0-1.8-.5-2.4-1.3L13.2 15a1.5 1.5 0 0 0-2.4 0l-1.2 1.9c-.6.8-1.4 1.3-2.4 1.3H5.1a3 3 0 0 1-3-3.3l.6-6.7a3 3 0 0 1 3-2.7Z"/><path d="M6.5 10h2m7 0h2"/></svg>Betaflight AUX and OSD setup<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 4H20v6.5M20 4l-9 9"/><path d="M9 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3"/></svg></a>
       </div>
-      <div id="live" class="card" hidden>
-        <div class="section-heading">
-          <h1>Device status</h1>
-          <div class="actions"><button id="disconnect" disabled>Disconnect</button><button id="wifi-exit" class="primary" hidden>Exit Wi-Fi</button></div>
-        </div>
-        <div class="stats"><div><small>Board</small><strong id="board">—</strong></div><div><small>Firmware</small><strong id="version">—</strong></div><div><small>Camera link</small><strong id="phase">—</strong></div><div><small>Camera battery</small><strong id="battery">—</strong></div></div>
-        <div class="status-row"><span id="device-status">Connect to read device status.</span><button id="refresh" disabled>Refresh status</button></div>
-        <p id="camera-warnings" role="status"></p>
-        <details><summary>Camera telemetry</summary><p id="camera-telemetry" class="hint"></p></details>
-        <p id="preflight-status" class="hint"></p>
-        <p id="flight-observation" class="hint" hidden></p>
-        <details id="uart-options" hidden>
-          <summary>Module UART direction</summary>
-          <p id="uart-state" class="hint"></p>
-          <div class="connection-row">
-            <label>Direction at next startup<select id="uart-direction" autocomplete="off"><option value="0">Auto</option><option value="1">Standard</option><option value="2">Reversed</option></select></label>
-            <button type="button" id="save-uart">Save direction</button>
+      <div id="live" hidden>
+        <div class="camera-head">
+          <div class="identity">
+            <svg class="camera-icon" viewBox="0 0 56 48" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.35"><rect x="2.5" y="9" width="51" height="33" rx="6.5"/><path d="M10 5h9"/><circle cx="37.5" cy="24.5" r="10"/><path d="M33 24.5a4.5 4.5 0 0 1 4.5-4.5M10 33h10"/><circle cx="12" cy="18" r="2.65" stroke="none" fill="var(--red)"/></svg>
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8q10-9 20 0M5 12q7-6 14 0M9 16q3-3 6 0M12 20h.1"/></svg>
+            <div>
+              <h1 id="camera-name"></h1>
+              <div class="metadata"><span id="phase"></span><span id="camera-protocol"></span></div>
+            </div>
           </div>
-          <p class="hint">Use Auto unless detection fails. Standard uses the board’s marked TX and RX pins. Reversed swaps them. If USB passthrough fails, use module Wi-Fi to restore Auto.</p>
-        </details>
+          <div class="actions">
+            <button id="pair" class="primary" disabled><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9V5q0-2 2-2h4m6 0h4q2 0 2 2v4M3 15v4q0 2 2 2h4m6 0h4q2 0 2-2v-4M8 12h8m-4-4v8"/></svg><span id="pair-label">Pair camera</span></button>
+            <button id="wifi-exit" class="primary" hidden>Exit Wi-Fi</button>
+            <button id="camera-toggle" aria-controls="camera-panel" aria-expanded="false"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h3m5 0h10M3 18h10m5 0h3M3 12h7m5 0h6M6 4h5v4H6zM10 10h5v4h-5zM13 16h5v4h-5z"/></svg>Settings</button>
+          </div>
+        </div>
+        <p id="pair-hint" class="hint" role="status"></p>
+        <div id="camera-section" hidden>
+          <div id="camera-panel" class="card" hidden>
+            <h2>Camera settings</h2>
+            <fieldset id="camera-controls" disabled><legend class="sr-only">Camera protocol</legend><div class="connection-row"><label>Camera model or protocol<select id="camera" name="camera" autocomplete="off"><option value="2">DJI Action 2</option><option value="1">DJI R SDK</option><option value="3">GoPro</option><option id="nano-option" value="4" disabled>DJI Osmo Nano</option></select></label><button id="save-camera" class="primary">Save camera and restart</button></div></fieldset>
+            <p class="hint" id="camera-info"></p>
+            <div id="dji-wake" hidden>
+              <p class="hint" id="wake-result" hidden></p>
+              <div class="status-row wake-row"><span id="dji-wake-state"></span><button id="set-dji-wake" type="button">Enable auto wake</button></div>
+              <p class="hint">Experimental. When enabled, RotorREC tries to wake this camera during the first 30 seconds of each normal startup. Requires a recent connection and no more than 30 minutes of sleep. Check the camera before flying.</p>
+            </div>
+          </div>
+          <dialog id="picker" aria-labelledby="picker-heading">
+            <h2 id="picker-heading">Nearby cameras</h2>
+            <p class="hint" id="scan-status" role="status"></p>
+            <div id="nearby" role="radiogroup" aria-label="Choose a camera"></div>
+            <p class="hint">Check the camera name and Bluetooth address. Pairing replaces the saved camera for this protocol only after verification.</p>
+            <div class="actions"><button id="cancel-scan">Cancel</button><button id="choose-camera" class="primary" disabled>Pair selected camera</button></div>
+          </dialog>
+          <p id="nano-hint" class="hint" hidden>Wake the Osmo Nano manually. RotorREC cannot wake it automatically. You may need to attach the Vision Dock to confirm the code the first time you pair.</p>
+          <p id="nano-update" class="hint" hidden>Update the module firmware to select DJI Osmo Nano.</p>
+        </div>
+        <div id="readings" class="readings">
+          <div><small><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h14q2 0 2 2v8q0 2-2 2H3q-2 0-2-2V8q0-2 2-2M22 10v4M5 10v4m3-4v4m3-4v4m3-4v4"/></svg>Battery</small><strong id="battery">—</strong></div>
+          <div><small><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9l6-7h8q2 0 2 2v16q0 2-2 2H6q-2 0-2-2Z M11 6v3m4-3v3M8 17h8"/></svg>Free space</small><strong id="free-space">—</strong></div>
+          <div><small><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12a10 10 0 11-20 0 10 10 0 0120 0M12 6v6l4 2"/></svg>Time left</small><strong id="time-left">—</strong></div>
+        </div>
+        <p id="device-status" role="status"></p>
+        <p id="camera-warnings" role="status"></p>
+        <div class="overview">
+          <details id="wiring">
+            <summary><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14v14H5z M9 9h6v6H9z M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg><strong>Module</strong>
+              <span class="row-value"><span id="board">—</span><small><span id="port-name"></span></small></span>
+              <span class="row-action">Wiring guide</span></summary>
+            <div class="module-grid">
+              <div>
+                <h2>Wiring guide</h2>
+                <div class="pinmap" id="pinmap">
+                  <strong>Flight controller</strong><i></i><strong id="pin-board"></strong>
+                  <span>RX</span><i class="trace reverse" aria-hidden="true"></i><span id="pin-tx"></span>
+                  <span>TX</span><i class="trace" aria-hidden="true"></i><span id="pin-rx"></span>
+                  <span>GND</span><i aria-hidden="true" class="trace ground"></i><span>GND</span>
+                </div>
+                <p class="hint">Disconnect power before wiring. Use 3.3 V logic and a common ground. Check the labels on your board.</p>
+              </div>
+              <div>
+                <h2>Module UART</h2>
+                <p class="hint">Firmware <span id="version"></span> · MSP 115200</p>
+                <div id="uart-options" hidden>
+                  <p id="uart-state" class="hint"></p>
+                  <div class="connection-row">
+                    <label>Direction at next startup<select id="uart-direction" autocomplete="off"><option value="0">Auto</option><option value="1">Standard</option><option value="2">Reversed</option></select></label>
+                    <button type="button" id="save-uart">Save direction</button>
+                  </div>
+                  <p class="hint">Use Auto unless detection fails. Standard uses the board’s marked TX and RX pins. Reversed swaps them. If USB passthrough fails, use module Wi-Fi to restore Auto.</p>
+                </div>
+              </div>
+            </div>
+          </details>
+          <a href="#recording"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12a10 10 0 11-20 0 10 10 0 0120 0 M16 12a4 4 0 11-8 0 4 4 0 018 0"/></svg><strong>Recording</strong>
+            <span class="row-value"><span id="trigger">—</span><small><span id="trigger-info"></span></small></span>
+            <span class="row-action">Edit trigger</span><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></a>
+          <a href="#layout" id="osd-link"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6h14q3 0 3 4v5q0 3-3 3h-3l-3-3h-2l-3 3H5q-3 0-3-3v-5q0-4 3-4Z M6 10h3m6 0h3"/></svg><strong>OSD</strong>
+            <span class="row-value"><span id="line-count">—</span><small>16 characters per line</small></span>
+            <span class="row-action">Edit layout</span><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></a>
+        </div>
+        <details id="telemetry"><summary>Camera telemetry</summary><p id="camera-telemetry" class="hint"></p></details>
+        <p id="flight-observation" class="hint" hidden></p>
+        <div class="status-row">
+          <p id="preflight-status" class="hint"></p>
+          <div class="actions"><button id="refresh" disabled>Refresh status</button><button id="disconnect" disabled>Disconnect</button></div>
+        </div>
       </div>
     </section>
-    <section id="camera-section" class="card" hidden>
-      <h2>Camera</h2>
-      <fieldset id="camera-controls" disabled><legend class="sr-only">Camera protocol</legend><div class="connection-row"><label>Camera model or protocol<select id="camera" name="camera" autocomplete="off"><option value="2">DJI Action 2</option><option value="1">DJI Action 4 / 5 Pro / 6 / Osmo 360 (R SDK)</option><option value="3">GoPro (Open GoPro BLE)</option><option id="nano-option" value="4" disabled>DJI Osmo Nano (experimental)</option></select></label><button id="save-camera" class="primary">Save camera and restart</button><button id="pair">Pair camera</button></div></fieldset>
-      <p id="pair-hint" class="hint" role="status"></p>
-      <div id="dji-wake" hidden>
-        <p class="hint" id="wake-result" hidden></p>
-        <div class="status-row wake-row"><span id="dji-wake-state"></span><button id="set-dji-wake" type="button">Enable auto wake</button></div>
-        <p class="hint">Experimental. When enabled, RotorREC tries to wake this camera during the first 30 seconds of each normal startup. Requires a recent connection and no more than 30 minutes of sleep. Check the camera before flying.</p>
-      </div>
-      <dialog id="picker" aria-labelledby="picker-heading">
-        <h2 id="picker-heading">Nearby cameras</h2>
-        <p class="hint" id="scan-status" role="status"></p>
-        <div id="nearby" role="radiogroup" aria-label="Choose a camera"></div>
-        <p class="hint">Check the camera name and Bluetooth address. Pairing replaces the saved camera for this protocol only after verification.</p>
-        <div class="actions"><button id="cancel-scan">Cancel</button><button id="choose-camera" class="primary" disabled>Pair selected camera</button></div>
-      </dialog>
-      <p id="nano-hint" class="hint" hidden>Wake the Osmo Nano manually. RotorREC cannot wake it automatically. You may need to attach the Vision Dock to confirm the code the first time you pair.</p>
-      <p id="nano-update" class="hint" hidden>Update the module firmware to select DJI Osmo Nano.</p>
-      <a class="next" href="#recording">Recording settings <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></a>
-    </section>
-    <section class="card" id="recording" hidden>
-      <h1>Recording</h1>
+    <section id="recording" hidden>
+      <div class="section-heading"><h1>Recording</h1><a class="bf-link" href="bf-setup.html" target="_blank" rel="noopener">Betaflight setup</a></div>
       <p class="hint" id="settings-hint"></p>
       <fieldset id="settings-controls" disabled><legend class="sr-only">Recording settings</legend>
-        <div class="settings-grid">
-          <label>Recording mode<select id="record-mode" name="record-mode" autocomplete="off"><option value="0">USER switch</option><option value="1">ARM · Automatic</option><option value="2">Button</option><option value="3">Combi · ARM + button</option><option value="4">Off · Monitor only</option></select></label>
-          <label>Recording switch<select id="user" name="user" autocomplete="off"><option value="40">USER1</option><option value="41">USER2</option><option value="42">USER3</option><option value="43">USER4</option></select></label>
-        <label>OSD lines<select id="osd" name="osd" autocomplete="off"><option value="2">2 lines · Basic</option><option value="4">4 lines · Extended</option></select></label>
-    </div>
-        <p id="mode-hint" class="hint"></p>
-        <fieldset id="record-controls" disabled><legend class="sr-only">Automation and warnings</legend>
-          <div id="automatic">
-            <p class="hint">While armed, a stop on the camera can lead to another start if automatic recording is still requested. Retries are at least 20 seconds apart. A successful stop with BOOT overrides automatic start until rearming.</p>
-            <label class="check"><input id="auto-record" name="auto-record" autocomplete="off" type="checkbox" checked>Start recording on arm</label>
-            <label class="check"><input id="auto-stop" name="auto-stop" autocomplete="off" type="checkbox" checked>Stop recording after disarm</label>
-            <label class="delay">Stop delay after disarm (s)<input id="stop-delay" name="stop-delay" autocomplete="off" type="number" inputmode="numeric" required min="0" max="30" value="5"><small>0–30 seconds. Arming again cancels the countdown.</small></label>
+        <div class="columns">
+          <div class="card">
+            <h2>Trigger</h2>
+            <div class="settings-grid" id="trigger-controls">
+              <label>Recording mode<select id="record-mode" name="record-mode" autocomplete="off"><option value="0">USER switch</option><option value="1">ARM · Automatic</option><option value="2">Button</option><option value="3">Combi · ARM + button</option><option value="4">Off · Monitor only</option></select></label>
+              <label>Recording switch<select id="user" name="user" autocomplete="off"><option value="40">USER1</option><option value="41">USER2</option><option value="42">USER3</option><option value="43">USER4</option></select></label>
+            </div>
+            <p id="mode-hint" class="hint"></p>
+            <fieldset id="record-controls" disabled><legend class="sr-only">Automation and warnings</legend>
+              <div id="automatic">
+                <p class="hint">While armed, a stop on the camera can lead to another start if automatic recording is still requested. Retries are at least 20 seconds apart. A successful stop with BOOT overrides automatic start until rearming.</p>
+                <label class="check"><input id="auto-record" name="auto-record" autocomplete="off" type="checkbox" checked>Start recording on arm</label>
+                <label class="check"><input id="auto-stop" name="auto-stop" autocomplete="off" type="checkbox" checked>Stop recording after disarm</label>
+                <label class="delay">Stop delay after disarm (s)<input id="stop-delay" name="stop-delay" autocomplete="off" type="number" inputmode="numeric" required min="0" max="30" value="5"><small>0–30 seconds. Arming again cancels the countdown.</small></label>
+              </div>
+              <label>GoPro HiLight<select id="hilight-user" name="hilight-user" autocomplete="off"><option value="0">Off</option><option value="1">USER1</option><option value="2">USER2</option><option value="3">USER3</option><option value="4">USER4</option></select><small>Assign a separate momentary USER button. Hold it for about half a second while recording to add one tag per press. Disabled in Off mode.</small></label>
+              <p id="switch-conflict" class="hint" role="alert"></p>
+              <label class="check"><input id="gopro-auto-wake" name="gopro-auto-wake" autocomplete="off" type="checkbox" checked><span>Wake GoPro automatically<small>Requires Bluetooth advertising. When off, RotorREC connects only to a camera it confirms is awake.</small></span></label>
+            </fieldset>
           </div>
-          <label>GoPro HiLight<select id="hilight-user" name="hilight-user" autocomplete="off"><option value="0">Off</option><option value="1">USER1</option><option value="2">USER2</option><option value="3">USER3</option><option value="4">USER4</option></select><small>Assign a separate momentary USER button. Hold it for about half a second while recording to add one tag per press. Disabled in Off mode.</small></label>
-          <label class="check"><input id="gopro-auto-wake" name="gopro-auto-wake" autocomplete="off" type="checkbox" checked><span>Wake GoPro automatically<small>Requires Bluetooth advertising. When off, RotorREC connects only to a camera it confirms is awake.</small></span></label>
-    </fieldset>
-        <label id="action2-option" class="check" hidden><input id="action2-auto-video" name="action2-auto-video" autocomplete="off" type="checkbox" disabled><span>Switch Action 2 to video automatically<small>When you start recording, switch an idle camera from photo to video. Recording waits for confirmation.</small></span></label>
-      <p id="action2-update" class="hint" hidden>Update the module firmware to enable automatic video mode on Action 2.</p>
-        <details id="advanced"><summary><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7h3m5 0h11m-19 10h11m5 0h3"/><circle cx="8" cy="7" r="2.5"/><circle cx="16" cy="17" r="2.5"/></svg>Warnings, LED and Link Pause</summary>
-          <div class="settings-grid">
-            <label>LED brightness (%)<input id="led" name="led" autocomplete="off" type="number" inputmode="numeric" required min="1" max="100" value="5"></label>
-        <label>Low battery warning (%)<input id="low-battery" name="low-battery" autocomplete="off" type="number" inputmode="numeric" required min="0" max="100" value="0"><small>Set to 0 to disable.</small></label>
-            <label>Time remaining warning (s)<input id="low-remaining" name="low-remaining" autocomplete="off" type="number" inputmode="numeric" required min="0" max="3600" value="0"><small>Warn when recording time left falls below this value, if the camera reports it. Set to 0 to disable.</small></label>
-    </div>
-          <label class="check"><input id="heads-up" name="heads-up" autocomplete="off" type="checkbox" checked><span>Show camera alerts<small>Critical errors such as recording failures always appear.</small></span></label>
-          <label class="check"><input id="link-pause" name="link-pause" autocomplete="off" type="checkbox"><span>Link Pause<small>Let your phone connect to the camera. Save and restart to pause Bluetooth and recording controls. Pairing is kept. Turn this off and restart to resume.</small></span></label>
-        </details>
-        <div class="actions"><button id="save-settings" class="primary">Save settings and restart</button><span class="hint" id="lines-hint"></span></div>
+          <div class="card">
+            <h2>Camera link</h2>
+            <label id="action2-option" class="check" hidden><input id="action2-auto-video" name="action2-auto-video" autocomplete="off" type="checkbox" disabled><span>Switch Action 2 to video automatically<small>When you start recording, switch an idle camera from photo to video. Recording waits for confirmation.</small></span></label>
+            <p id="action2-update" class="hint" hidden>Update the module firmware to enable automatic video mode on Action 2.</p>
+            <label class="check"><input id="heads-up" name="heads-up" autocomplete="off" type="checkbox" checked><span>Show camera alerts<small>Critical errors such as recording failures always appear.</small></span></label>
+            <label class="check"><input id="link-pause" name="link-pause" autocomplete="off" type="checkbox"><span>Link Pause<small>Let your phone connect to the camera. Save and restart to pause Bluetooth and recording controls. Pairing is kept. Turn this off and restart to resume.</small></span></label>
+            <details id="advanced"><summary><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7h3m5 0h11m-19 10h11m5 0h3"/><circle cx="8" cy="7" r="2.5"/><circle cx="16" cy="17" r="2.5"/></svg>Warning thresholds and LED</summary>
+              <div class="settings-grid">
+                <label>LED brightness (%)<input id="led" name="led" autocomplete="off" type="number" inputmode="numeric" required min="1" max="100" value="5"></label>
+                <label>Low battery warning (%)<input id="low-battery" name="low-battery" autocomplete="off" type="number" inputmode="numeric" required min="0" max="100" value="0"><small>Set to 0 to disable.</small></label>
+                <label>Time remaining warning (s)<input id="low-remaining" name="low-remaining" autocomplete="off" type="number" inputmode="numeric" required min="0" max="3600" value="0"><small>Warn when recording time left falls below this value, if the camera reports it. Set to 0 to disable.</small></label>
+              </div>
+            </details>
+            <a href="#layout" class="next">Edit OSD layout <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></a>
+          </div>
+        </div>
+        <div class="actions"><span class="hint" id="lines-hint"></span><button id="save-settings" class="primary">Save settings and restart</button></div>
       </fieldset>
     </section>
-    <section class="card" id="layout" hidden>
+    <section id="layout" hidden>
       <div class="section-heading"><h1>Goggle display</h1><span class="label">16 characters per line</span></div>
       <p class="hint">Choose a preset, insert a field at the cursor or type a template. Blank lines use the built-in layout. Alerts and stop countdowns take over line 1.</p>
-      <label class="scenario">Preview example<select id="scenario" autocomplete="off">
-        <option value="recording">Recording</option><option value="standby">Standby</option>
-        <option value="starting">Starting</option><option value="countdown">Stop countdown</option>
-        <option value="review">Still recording after restart</option>
-        <option value="saving">Saving</option><option value="low">Low battery</option>
-        <option value="hot">Overheating</option><option value="offline">Camera offline</option>
-        <option value="failed">Failed to stop</option>
-      </select></label>
       <p class="hint" id="layout-hint" hidden>Update the firmware to edit the goggle display.</p>
       <fieldset id="layout-controls" disabled><legend class="sr-only">OSD layout</legend>
-        <div class="osd-editor">
-          <div id="templates">
-            <div class="template"><label for="layout-0">Line 1</label><select aria-label="Line 1 preset" id="preset-0"></select><input id="layout-0" name="layout-0" autocomplete="off" maxlength="63" placeholder="Default…" spellcheck="false"></div>
-            <div class="template"><label for="layout-1">Line 2</label><select aria-label="Line 2 preset" id="preset-1"></select><input id="layout-1" name="layout-1" autocomplete="off" maxlength="63" placeholder="Default…" spellcheck="false"></div>
-            <div class="template"><label for="layout-2">Line 3</label><select aria-label="Line 3 preset" id="preset-2"></select><input id="layout-2" name="layout-2" autocomplete="off" maxlength="63" placeholder="Default…" spellcheck="false"></div>
-            <div class="template"><label for="layout-3">Line 4</label><select aria-label="Line 4 preset" id="preset-3"></select><input id="layout-3" name="layout-3" autocomplete="off" maxlength="63" placeholder="Default…" spellcheck="false"></div>
+        <div class="columns">
+          <div class="card">
+            <h2>OSD preview</h2>
+            <div class="sample">
+              <div class="reticle" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+              <pre id="osd-preview" aria-live="polite"></pre>
+              <span aria-hidden="true" class="cross">+</span>
+            </div>
+            <span id="clip-hint" role="status"></span>
+            <label class="scenario">Preview example<select id="scenario" autocomplete="off">
+                <option value="recording">Recording</option><option value="standby">Standby</option>
+                <option value="starting">Starting</option><option value="countdown">Stop countdown</option>
+                <option value="review">Still recording after restart</option>
+                <option value="saving">Saving</option><option value="low">Low battery</option>
+                <option value="hot">Overheating</option><option value="offline">Camera offline</option>
+                <option value="failed">Failed to stop</option>
+              </select></label>
+            <a class="next bf-link" href="bf-setup.html#placement-card" target="_blank" rel="noopener">Position in Betaflight <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></a>
           </div>
-          <div class="sample"><small>Simulated goggle display</small><pre id="osd-preview" aria-live="polite"></pre><span id="clip-hint" role="status"></span></div>
+          <div class="card">
+            <div id="layout-heading" class="section-heading">
+              <h2>Layout</h2>
+              <div class="segments" id="line-buttons" role="group" aria-label="OSD lines">
+                <button type="button" data-count="2" aria-pressed="true">2 lines</button>
+                <button type="button" data-count="4" aria-pressed="false">4 lines</button>
+              </div>
+              <label id="line-selector" hidden><span class="sr-only">OSD lines</span><select id="osd" name="osd" autocomplete="off"><option value="2">2 lines</option><option value="4">4 lines</option></select></label>
+            </div>
+            <div id="templates">
+              <div class="template"><label for="layout-0">Line 1</label><select aria-label="Line 1 preset" id="preset-0"></select><input id="layout-0" name="layout-0" autocomplete="off" maxlength="63" placeholder="Default…" spellcheck="false"></div>
+              <div class="template"><label for="layout-1">Line 2</label><select aria-label="Line 2 preset" id="preset-1"></select><input id="layout-1" name="layout-1" autocomplete="off" maxlength="63" placeholder="Default…" spellcheck="false"></div>
+              <div class="template"><label for="layout-2">Line 3</label><select aria-label="Line 3 preset" id="preset-2"></select><input id="layout-2" name="layout-2" autocomplete="off" maxlength="63" placeholder="Default…" spellcheck="false"></div>
+              <div class="template"><label for="layout-3">Line 4</label><select aria-label="Line 4 preset" id="preset-3"></select><input id="layout-3" name="layout-3" autocomplete="off" maxlength="63" placeholder="Default…" spellcheck="false"></div>
+            </div>
+            <p id="layout-state" class="hint"></p>
+            <div class="actions layout-actions"><button id="reset-layout">Load defaults</button><button id="save-layout" class="primary">Save layout and restart</button></div>
+          </div>
         </div>
         <details><summary>Custom fields and limits</summary>
           <p class="hint">{state} status · {battery} battery level · {elapsed} recording time · {remaining} time left · {format} video format · {space} free space · {mode} camera mode · {preset} preset ID · {tags} GoPro HiLight count · {eis} DJI stabilization</p>
-      <p id="action2-tokens" class="hint" hidden>{voltage} battery voltage · {bat_temp} battery temperature · {current} battery current (experimental) · {total} total capacity</p>
+          <p id="action2-tokens" class="hint" hidden>{voltage} battery voltage · {bat_temp} battery temperature · {current} battery current (experimental) · {total} total capacity</p>
           <p class="hint">Up to 63 printable ASCII characters and 8 fields per line. Readings depend on the camera. The sample uses example values. Link Pause blanks the OSD.</p>
         </details>
-        <div class="actions"><button id="save-layout" class="primary">Save layout and restart</button><button id="reset-layout">Load defaults</button></div>
-        <p class="hint">Load defaults clears all four draft lines. Save the line count separately in <a href="#recording">Recording</a>. Position the matching Custom Messages in Betaflight.</p>
+        <p class="hint">Load defaults clears all four draft lines. Position the matching Custom Messages in Betaflight.</p>
       </fieldset>
     </section>
-    <section id="tools" class="card" hidden>
+    <section id="tools" hidden>
       <h1>Tools</h1>
-      <details id="wifi-section"><summary><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8.3a15.7 15.7 0 0 1 20 0M5.4 12a10.7 10.7 0 0 1 13.2 0M8.7 15.6a5.8 5.8 0 0 1 6.6 0"/><circle cx="12" cy="19" r="1.45" stroke="none" fill="currentColor"/></svg>Wi-Fi maintenance</summary><fieldset id="wifi-controls" disabled><p class="hint">Save the module’s Wi-Fi details before restarting in Wi-Fi mode. Connect your phone to the module’s hotspot and open http://192.168.4.1 in a browser. Stay connected even if the phone reports no internet access. Use Wi-Fi only on the ground. Camera and flight controller controls are disabled.</p>
-      <div class="actions"><button id="wifi-info">Show Wi-Fi details</button><button id="wifi-enter" disabled>Restart in Wi-Fi mode</button></div>
-      <pre id="wifi-credentials"></pre><p class="hint">Once you have saved the password, you can enter Wi-Fi mode after a normal startup. Hold BOOT for 8 seconds and release. The C3-Zero flashes blue and the C6 displays connection details. To exit, hold BOOT for 1.2 seconds and release. The module also exits after 10 minutes of inactivity with no task in progress or when you power cycle it.</p></fieldset></details>
-      <details id="firmware-section"><summary><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3m-5 5 5-5 5 5M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>Update RotorREC firmware</summary>
-      <label class="file-picker">Choose a local update package<input id="package" name="package" autocomplete="off" type="file" accept=".zip,application/zip"><span>RotorREC update.zip · Automatic board and SHA-256 checks</span></label>
-      <p id="package-info" class="hint">Select the update ZIP created by the RotorREC pack tool. Bootloader images, factory images and standalone BIN files cannot be used here.</p>
-      <p id="package-error" class="hint" role="status"></p>
-      <div class="actions"><button id="flash" class="primary" disabled>Start update</button><button id="cancel" class="danger" disabled>Cancel update</button><span id="progress-text" role="status">Ready</span></div>
-      <progress id="progress" value="0" max="100" aria-label="Firmware transfer progress"></progress>
-      <p class="hint">Only RotorREC will be updated. The flight controller firmware stays unchanged. At 100% transfer, wait for verification and restart to finish. Keep this tab in the foreground and your computer awake. Use firmware from trusted sources.</p>
-    </details>
-      <details id="log-section"><summary><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h4l3.4-9 5.2 18 3.4-9h4"/></svg>Activity and diagnostics</summary>
-        <div id="control-history" hidden>
-          <h2>Control history</h2>
-          <p class="hint">Flight controller polling pauses during setup. In USB mode the module can still receive Bluetooth camera updates. Times are relative to the last refresh. Restarting the module clears this history.</p>
-          <dl id="control-snapshot"></dl>
+      <div class="columns">
+        <div class="card">
+          <h2>Setup</h2>
+          <a class="tool-link" href="#wiring" id="wiring-link"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14v14H5z M9 9h6v6H9z M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg>Wiring guide</a>
+          <a class="tool-link bf-link" href="bf-setup.html" target="_blank" rel="noopener"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10q0-3 4-3h12q4 0 4 3v8q0 4-4 2l-3-3H9l-3 3q-4 2-4-2ZM12 7V2m-7 10h4m-2-2v4m9-2h2"/></svg>Betaflight setup</a>
+          <details id="wifi-section"><summary><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8.3a15.7 15.7 0 0 1 20 0M5.4 12a10.7 10.7 0 0 1 13.2 0M8.7 15.6a5.8 5.8 0 0 1 6.6 0"/><circle cx="12" cy="19" r="1.45" stroke="none" fill="currentColor"/></svg>Wi-Fi maintenance</summary><fieldset id="wifi-controls" disabled><p class="hint">Save the module’s Wi-Fi details before restarting in Wi-Fi mode. Connect your phone to the module’s hotspot and open http://192.168.4.1 in a browser. Stay connected even if the phone reports no internet access. Use Wi-Fi only on the ground. Camera and flight controller controls are disabled.</p>
+              <div class="actions"><button id="wifi-info">Show Wi-Fi details</button><button id="wifi-enter" disabled>Restart in Wi-Fi mode</button></div>
+              <pre id="wifi-credentials"></pre><p class="hint">Once you have saved the password, you can enter Wi-Fi mode after a normal startup. Hold BOOT for 8 seconds and release. The C3-Zero flashes blue and the C6 displays connection details. To exit, hold BOOT for 1.2 seconds and release. The module also exits after 10 minutes of inactivity with no task in progress or when you power cycle it.</p></fieldset></details>
         </div>
-        <div class="actions"><button id="export-diagnostics" disabled>Export diagnostics (JSON)</button><button id="clear-log">Clear log</button></div>
-        <pre id="log" aria-label="Activity log"></pre>
-      </details>
-      <details id="reset-section"><summary><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 4v5.5H9M3.8 9.3a8.5 8.5 0 1 1 .9 7.1"/></svg>Clear pairings or reset</summary><fieldset id="reset-controls" disabled>
-      <label for="reset-scope">Reset scope</label><select id="reset-scope" name="reset-scope" autocomplete="off"><option value="1">Clear all camera pairings</option><option value="2">Factory reset</option></select>
-      <p class="hint">Clearing pairings removes saved cameras and Bluetooth bonds for all protocols. It keeps your settings and enables Link Pause. A factory reset also clears settings, the OSD layout, pending stop requests and the Wi-Fi password.</p>
-      <label class="check"><input type="checkbox" id="reset-confirm" name="reset-confirm">I have confirmed that recording has stopped and agree to delete the selected data.</label>
-      <div class="actions"><button class="danger" id="reset-device" disabled>Reset and restart</button></div>
-      <p class="hint">A factory reset over Wi-Fi clears the password and returns the module to normal operation. Reconnect via flight controller USB to verify the reset. On C6, hold BOOT for 8 seconds after startup and release to see the new Wi-Fi details.</p>
-    </fieldset></details>
+        <div class="card">
+          <h2>Maintenance</h2>
+          <details id="firmware-section"><summary><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3m-5 5 5-5 5 5M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>Update RotorREC firmware</summary>
+            <label class="file-picker">Choose a local update package<input id="package" name="package" autocomplete="off" type="file" accept=".zip,application/zip"><span>RotorREC update.zip · Automatic board and SHA-256 checks</span></label>
+            <p id="package-info" class="hint">Select the update ZIP created by the RotorREC pack tool. Bootloader images, factory images and standalone BIN files cannot be used here.</p>
+            <p id="package-error" class="hint" role="status"></p>
+            <div class="actions"><button id="flash" class="primary" disabled>Start update</button><button id="cancel" class="danger" disabled>Cancel update</button><span id="progress-text" role="status">Ready</span></div>
+            <progress id="progress" value="0" max="100" aria-label="Firmware transfer progress"></progress>
+            <p class="hint">Only RotorREC will be updated. The flight controller firmware stays unchanged. At 100% transfer, wait for verification and restart to finish. Keep this tab in the foreground and your computer awake. Use firmware from trusted sources.</p>
+          </details>
+          <details id="log-section"><summary><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h4l3.4-9 5.2 18 3.4-9h4"/></svg>Activity and diagnostics</summary>
+            <div id="control-history" hidden>
+              <h2>Control history</h2>
+              <p class="hint">Flight controller polling pauses during setup. In USB mode the module can still receive Bluetooth camera updates. Times are relative to the last refresh. Restarting the module clears this history.</p>
+              <dl id="control-snapshot"></dl>
+            </div>
+            <div class="actions"><button id="export-diagnostics" disabled>Export diagnostics (JSON)</button><button id="clear-log">Clear log</button></div>
+            <pre id="log" aria-label="Activity log"></pre>
+          </details>
+          <details id="reset-section"><summary><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 4v5.5H9M3.8 9.3a8.5 8.5 0 1 1 .9 7.1"/></svg>Clear pairings or reset</summary><fieldset id="reset-controls" disabled>
+              <label for="reset-scope">Reset scope</label><select id="reset-scope" name="reset-scope" autocomplete="off"><option value="1">Clear all camera pairings</option><option value="2">Factory reset</option></select>
+              <p class="hint">Clearing pairings removes saved cameras and Bluetooth bonds for all protocols. It keeps your settings and enables Link Pause. A factory reset also clears settings, the OSD layout, pending stop requests and the Wi-Fi password.</p>
+              <label class="check"><input type="checkbox" id="reset-confirm" name="reset-confirm">I have confirmed that recording has stopped and agree to delete the selected data.</label>
+              <div class="actions"><button class="danger" id="reset-device" disabled>Reset and restart</button></div>
+              <p class="hint">A factory reset over Wi-Fi clears the password and returns the module to normal operation. Reconnect via flight controller USB to verify the reset. On C6, hold BOOT for 8 seconds after startup and release to see the new Wi-Fi details.</p>
+            </fieldset></details>
+        </div>
+      </div>
     </section>
     <footer><span>RotorREC Configurator</span><a id="help-link" href="README.md" target="_blank" rel="noopener">User guide <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 4H20v6.5M20 4l-9 9"/><path d="M9 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3"/></svg></a></footer>
   </main>

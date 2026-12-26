@@ -1,6 +1,14 @@
 # RotorREC verification status
 
-Updated 2026-12-26. [RotorREC 1.4.1](https://github.com/flosean/RotorREC/releases/tag/v1.4.1) is a software-tested release. Hardware verification is incomplete.
+Updated 2026-12-26. [RotorREC 1.5.0](https://github.com/flosean/RotorREC/releases/tag/v1.5.0) is a software-tested release. Hardware verification is incomplete.
+
+## 2026-12-26 Release 1.5.0
+
+- Clean ESP-IDF v5.5.5 builds produced a 1,654,960-byte C3-Zero application and a 2,124,512-byte C6-LCD-1.47 application. Both identify as 1.5.0. Their board configurations, partition tables and flash arguments match 1.4.1.
+- Python and JavaScript read the same update manifests. Both USB installers contain exactly the same applications as the corresponding update ZIPs. All eight embedded web files match the source on both boards. Package checks also covered SHA-256, bootloaders, OTA data, flash offsets, the offline pages and license notices.
+- All 21 native programs, 46 Python tests, one Tk test and 79 Node tests passed. The installer tests used the 1.5.0 release packages. Chrome and Edge passed simulated USB and Wi-Fi sessions. Both browsers also passed the offline USB tests and the offline Betaflight setup tests for MSP APIs 1.47, 1.48 and 1.49.
+- Browser checks covered 108 views across widths from 320 to 1280 pixels, including light and dark themes. No horizontal overflow, clipped controls or missing form labels were detected.
+- No release image was flashed or flown. Verify the Wi-Fi interface on a phone, USB passthrough, camera pairing and OSD placement on the bench. Check the recording indicator and play back a test clip before flight.
 
 ## 2026-12-26 Release 1.4.1
 

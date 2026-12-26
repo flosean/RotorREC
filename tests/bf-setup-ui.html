@@ -112,6 +112,9 @@ try {
   $('x-0').value = ''; await click('preview');
   check(!$('placement').disabled && $('apply').disabled && $('proposal').textContent.includes('16 characters'), 'invalid preview keeps editing available');
   await click('preset'); await click('preview'); check($('apply').disabled, 'preview alone cannot apply changes');
+  check($('canvas-preview').children.length === 4 &&
+    $('canvas-preview').getAttribute('aria-label').includes('Line 4 (1, 3)'),
+    'canvas follows the actual visible positions in the four-line preview');
   frame.style.width = '320px';
   check(doc.documentElement.scrollWidth <= doc.documentElement.clientWidth, 'OSD preview fits a 320 px screen');
   $('ground').checked = true; $('ground').dispatchEvent(new win.Event('change'));

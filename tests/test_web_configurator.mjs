@@ -9,6 +9,26 @@ import { sha256Fallback, sha256 } from '../tools/web-configurator/sha256.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { settingsPolicy, pairingBlock, sampleLayout, controlHistory } from '../tools/web-configurator/setup.mjs';
 
+test('combined layout save verifies the count and reports a partial write without claiming success', async () => {
+  const client = new Client({}), rows = ['A', 'B', 'C', 'D'], requests = [];
+  const base = {osd_layout_version: 1, settings_raw: 0x01000050, saved_osd_layout: rows};
+  client.info = async () => base;
+  client.request = async cmd => requests.push(cmd);
+  await assert.rejects(client.setLayout(rows, 3), /line count/);
+  assert.deepEqual(requests, []);
+  client.setSettings = async changes => {
+    assert.deepEqual(changes, {osd_lines: 4});
+    throw new Error('interrupted');
+  };
+  await assert.rejects(client.setLayout(rows, 4), /OSD save incomplete.*interrupted/);
+  assert.deepEqual(requests, [CMD.SET_OSD_LAYOUT]);
+  client.reboot = async () => ({...base, osd_layout: rows, settings_raw: 0x01040054});
+  await assert.rejects(client.setLayout(rows, 2), /line count differs/);
+  client.reboot = async () => ({...base, osd_layout: rows});
+  await client.setLayout(rows, 2);
+  assert.ok(requests.every(cmd => cmd === CMD.SET_OSD_LAYOUT), 'no settings write for matching count');
+});
+
 test('module UART direction requires firmware support and readback before restart', async () => {
   const client = new Client({}), writes = [];
   client.request = async (cmd, data) => writes.push([cmd, ...data]);

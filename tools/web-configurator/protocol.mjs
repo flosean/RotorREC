@@ -291,15 +291,26 @@ export class Client {
     if (extended) { expected.control_raw = encodeControl(value); payload = join(payload, u32(expected.control_raw)); }
     await this.request(CMD.SETTINGS, payload); return this.reboot(expected);
   }
-  async setLayout(rows) {
+  async setLayout(rows, lines) {
     const current = await this.info();
     if (current.osd_layout_version !== 1) throw new Error('Update the firmware to edit the OSD layout.');
+    if (lines !== undefined && (![2, 4].includes(lines) || current.settings_raw === undefined))
+      throw new Error('Cannot set the line count on this device.');
     await this.request(CMD.SET_OSD_LAYOUT, encodeLayout(rows, current.action2_controls === 1));
-    const saved = await this.info();
-    if (JSON.stringify(saved.saved_osd_layout) !== JSON.stringify(rows)) throw new Error('The saved OSD layout differs from the requested layout.');
-    const value = await this.reboot();
-    if (JSON.stringify(value.osd_layout) !== JSON.stringify(rows)) throw new Error('The OSD layout differs after restart.');
-    return value;
+    // Layout and line count live in separate records. Merge only the count
+    // into the device's saved settings and verify both after a single reboot.
+    try {
+      const saved = await this.info();
+      if (JSON.stringify(saved.saved_osd_layout) !== JSON.stringify(rows)) throw new Error('The saved OSD layout differs from the requested layout.');
+      const changeCount = lines !== undefined && decodeSettings(saved.saved_settings_raw ?? saved.settings_raw).osd_lines !== lines;
+      const value = changeCount ? await this.setSettings({osd_lines: lines}) : await this.reboot();
+      if (JSON.stringify(value.osd_layout) !== JSON.stringify(rows)) throw new Error('The OSD layout differs after restart.');
+      if (lines !== undefined && decodeSettings(value.settings_raw).osd_lines !== lines)
+        throw new Error('The OSD line count differs after restart.');
+      return value;
+    } catch (error) {
+      throw new Error('OSD save incomplete. Reconnect and check the line count and layout. ' + error.message, {cause: error});
+    }
   }
   async update(pkg, progress = () => {}, cancelled = () => false, expectedDevice) {
     const { metadata, image } = pkg, current = await this.info();

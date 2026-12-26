@@ -21,7 +21,31 @@ function controls() {
   $('ground').disabled = busy || !reviewed;
   $('apply').disabled = busy || !reviewed || !$('ground').checked; $('export').disabled = busy || !snapshot;
 }
-function invalidate() { reviewed = null; $('ground').checked = false; $('proposal').textContent = 'Preview the updated positions before applying them.'; controls(); }
+function drawCanvas() {
+  if (!snapshot) return;
+  const {cols, rows} = snapshot.canvas;
+  const canvas = $('canvas-preview'), labels = [];
+  canvas.style.setProperty('--cols', cols);
+  canvas.style.setProperty('--rows', rows);
+  canvas.replaceChildren();
+  for (let i = 0; i < 4; i++) {
+    if (!$('enable-' + i).checked) continue;
+    const x = $('x-' + i).valueAsNumber, y = $('y-' + i).valueAsNumber;
+    if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || x + 16 > cols || y < 0 || y >= rows) {
+      labels.push('Line ' + (i + 1) + ' outside canvas');
+      continue;
+    }
+    const line = document.createElement('span');
+    line.textContent = 'CAM ' + (i + 1);
+    Object.assign(line.style, {left: x / cols * 100 + '%', top: y / rows * 100 + '%',
+      width: 1600 / cols + '%', height: 100 / rows + '%'});
+    canvas.append(line);
+    labels.push('Line ' + (i + 1) + ' (' + x + ', ' + y + ')');
+  }
+  canvas.setAttribute('aria-label', labels.join(', ') || 'All four lines hidden');
+  $('canvas-summary').textContent = cols + ' × ' + rows + ' · Custom Messages only. Check for overlap with other elements in your goggles.';
+}
+function invalidate() { drawCanvas(); reviewed = null; $('ground').checked = false; $('proposal').textContent = 'Preview the updated positions before applying them.'; controls(); }
 function clearSnapshot() {
   snapshot = reviewed = null;
   clearAux();
@@ -43,6 +67,7 @@ function show(value) {
     const p = unpackPosition(raw, value.profile); $(`x-${i}`).value = p.x; $(`y-${i}`).value = p.y; $(`enable-${i}`).checked = p.enabled;
     $(`old-${i}`).textContent = `Current ${p.enabled ? 'visible' : 'hidden'} (${p.x}, ${p.y})`;
   });
+  drawCanvas();
   $('proposal').textContent = 'No changes to preview.'; controls();
 }
 async function run(action, onError) {

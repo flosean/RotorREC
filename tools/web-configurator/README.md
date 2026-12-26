@@ -2,7 +2,7 @@
 
 Pair a camera, set up recording controls and update RotorREC from a browser. The configurator runs in your browser. The online version fetches stable firmware from GitHub Pages. The offline package needs no internet connection.
 
-Start on **Device**. Once connected, choose your camera there. Use **Recording** for the trigger and number of OSD lines, **OSD** to preview and edit the text, and **Tools** for Wi-Fi, updates, diagnostics and resets. Switching pages keeps your drafts. Save changes on each page before disconnecting.
+Start on **Device**. Once connected, choose your camera in **Settings**. Use **Recording** for the trigger, **OSD** to preview and edit the line count and text, and **Tools** for Wi-Fi, updates, diagnostics and resets. Switching pages keeps your drafts. Save changes on each page before disconnecting.
 
 | Connection | What you can do |
 | --- | --- |
@@ -16,7 +16,7 @@ For a blank ESP32, version 1.0 or recovery, use the [online installer via ESP32 
 
 Remove the propellers, keep the flight controller (FC) disarmed and wait for the camera to finish saving. In Betaflight Configurator, enable MSP at 115200 on the UART wired to RotorREC. Close Betaflight Configurator and any serial monitor. Check that RotorREC has power. Some FCs leave peripherals unpowered when connected by USB.
 
-Open the [online configurator](https://flosean.github.io/RotorREC/) in Chrome or Edge. For offline use, extract the [desktop ZIP](https://github.com/flosean/RotorREC/releases/download/v1.4.1/RotorREC-1.4.1-configurator.zip) and open its **index.html** in Chrome or Edge. Keep **bf-setup.html** beside it. You can build the ZIP and the two standalone pages with `python tools/build_configurator.py` from this checkout. The output is in `build-configurator/`. Never use this ZIP as a firmware update.
+Open the [online configurator](https://flosean.github.io/RotorREC/) in Chrome or Edge. For offline use, extract the [desktop ZIP](https://github.com/flosean/RotorREC/releases/download/v1.5.0/RotorREC-1.5.0-configurator.zip) and open its **index.html** in Chrome or Edge. Keep **bf-setup.html** beside it. You can build the ZIP and the two standalone pages with `python tools/build_configurator.py` from this checkout. The output is in `build-configurator/`. Never use this ZIP as a firmware update.
 
 For the unbundled source files, start a local server with Python 3 from the repository root.
 
@@ -27,7 +27,7 @@ python -m http.server 8000 --bind 127.0.0.1 --directory tools/web-configurator
 1. Use the online configurator, the offline package or [the local server](http://127.0.0.1:8000/) in desktop Chrome or Edge. The source page in `tools/web-configurator/` needs the server to load its modules.
 2. Enter the wired UART number in **RotorREC UART**, such as `2` for UART2. Leave it blank only when exactly one eligible hardware UART has MSP enabled.
 3. Click **Select port and connect** and choose the **flight controller USB port**. The configurator identifies Betaflight, reads its UART assignments, starts serial passthrough and reads the module.
-4. Under **Camera model or protocol**, choose the adapter. If it changed, click **Save camera and restart** and wait for verification. Allow a saved camera to reconnect first. To replace it on supported firmware, put the replacement in pairing mode and click **Find cameras** over USB. Select the matching Bluetooth address, click **Pair selected camera** and check the camera screen for approval. The list expires one minute after scanning starts. The configurator waits up to 140 seconds after selection. See [what happens on cancellation or failure](../../docs/passthrough.md#choose-a-specific-camera).
+4. In **Device → Settings → Camera model or protocol**, choose the adapter. If it changed, click **Save camera and restart** and wait for verification. Allow a saved camera to reconnect first. To replace it on supported firmware, put the replacement in pairing mode and click **Find cameras** over USB. Select the matching Bluetooth address, click **Pair selected camera** and check the camera screen for approval. The list expires one minute after scanning starts. The configurator waits up to 140 seconds after selection. See [what happens on cancellation or failure](../../docs/passthrough.md#choose-a-specific-camera).
 
    Published v1.3.0 shows **Pair camera** and waits up to 120 seconds. Put only the intended camera in pairing mode. **On that firmware a fresh GoPro search clears the saved address and Bluetooth bond.**
 5. When finished, click **Disconnect** and **fully power-cycle the FC**. Remove USB and any other supply keeping it powered. Restarting only the ESP32 leaves the FC in passthrough, with normal MSP, OSD updates and radio recording controls unavailable.
@@ -38,7 +38,7 @@ Use **Already in passthrough mode** only if the same FC has stayed powered and i
 
 The camera, recording settings and OSD layout have separate save buttons. **Refresh status** and saving another section preserve your drafts. Reconnecting, resetting or updating firmware reloads all fields. To reconnect without cycling power, expand **Wiring and reconnection help** (**First installation or reconnecting?** offline) and select passthrough again. **Tools → Activity and diagnostics** exports a local report without the Wi-Fi password.
 
-If pairing reports a storage error, keep the camera idle, check storage and try pairing again. The previous camera may reconnect after reboot. Confirm the correct camera reconnects before flying. If Link Pause is on, expand **Warnings, LED and Link Pause**, clear Link Pause and save. In Wi-Fi mode, exit Wi-Fi after saving before you pair.
+If pairing reports a storage error, keep the camera idle, check storage and try pairing again. The previous camera may reconnect after reboot. Confirm the correct camera reconnects before flying. If Link Pause is on, open **Recording → Camera link**, clear Link Pause and save. In Wi-Fi mode, exit Wi-Fi after saving before you pair.
 
 ## Set recording controls and OSD text
 
@@ -60,7 +60,7 @@ On supporting firmware, connect over USB before cycling power. **Device** shows 
 
 Open **Tools → Control history** for the last stop request and outcome, blocked start, confirmed recording and automatic retry. Times refer to the last refresh. A stop request can remain unconfirmed. Check the camera before removing power. Export diagnostics before restarting or entering Wi-Fi setup, which clears the flight history.
 
-To let your phone control the camera, enable **Recording → Warnings, LED and Link Pause → Link Pause** and save. After restart, connect your phone to the camera. Disconnect the phone, disable Link Pause and save again to resume module control. The pairing is kept.
+To let your phone control the camera, enable **Recording → Camera link → Link Pause** and save. After restart, connect your phone to the camera. Disconnect the phone, disable Link Pause and save again to resume module control. The pairing is kept.
 
 ### Camera-specific controls
 
@@ -77,7 +77,7 @@ Use **Preview example** to compare recording, standby, starting, the stop countd
 
 Each line displays up to 16 characters. The preview shows any text cut off in that example. Actual readings vary in length. Choose **Replace line** for a preset or **Insert at cursor** to add a field. Unsupported fields are disabled in the menu. If you switch camera types, existing templates remain editable and unavailable fields show placeholders. Leave a template blank to use its built-in line.
 
-Switching to two lines keeps the drafts for lines 3 and 4. **Load defaults** clears all four draft lines. Use **Save layout and restart** to apply the templates. Save the line count separately in Recording and position the corresponding messages in Betaflight.
+Switching to two lines keeps the drafts for lines 3 and 4. **Load defaults** clears all four draft lines. Use **Save layout and restart** to apply the line count and templates together. The configurator verifies both after one restart and keeps unsaved recording changes separate. If the save is interrupted, reconnect and check both values. On older firmware without the layout editor, set the line count in **Recording**. Position the corresponding messages in Betaflight.
 
 | Information | Template fields |
 | --- | --- |
@@ -89,7 +89,7 @@ The Action 2 temperature reading comes from the battery sensor. It cannot tell y
 
 ## Module UART direction
 
-On 1.4.1, leave **Device → Module UART direction** on **Auto** unless both lines stay high and detection fails. Save your Wi-Fi details first. Check the [board pin table](../../docs/betaflight-setup.md#automatic-uart-direction) before choosing **Standard** or **Reversed**. Select **Save direction**, check the next startup setting, exit setup and power-cycle. If passthrough stops working, enter Wi-Fi with BOOT and restore Auto. This selection only affects the two module signal pins.
+On 1.5.0, leave **Device → Module → Wiring guide** on **Auto** unless both lines stay high and detection fails. Save your Wi-Fi details first. Check the [board pin table](../../docs/betaflight-setup.md#automatic-uart-direction) before choosing **Standard** or **Reversed**. Select **Save direction**, check the next startup setting, exit setup and power-cycle. If passthrough stops working, enter Wi-Fi with BOOT and restore Auto. This selection only affects the two module signal pins.
 
 For DJI R SDK, read **Tools → Control history** over USB to see startup broadcast count, wake result and status recovery separately. Entering Wi-Fi starts a new boot with the camera link off.
 
