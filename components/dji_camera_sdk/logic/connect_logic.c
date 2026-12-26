@@ -61,6 +61,11 @@ int connect_logic_ble_init(void) {
     return 0;
 }
 
+/* Poll promptly during a normal handshake, then back off for slow peers. */
+static unsigned poll_interval_ms(unsigned elapsed_ms) {
+    return elapsed_ms < 500 ? 20 : 100;
+}
+
 int connect_logic_ble_connect(bool is_reconnecting) {
     connect_state = BLE_SEARCHING;
 
@@ -75,13 +80,13 @@ int connect_logic_ble_connect(bool is_reconnecting) {
     }
 
     ESP_LOGI(TAG, "Waiting up to 30s for BLE to connect...");
-    for (int i = 0; i < 300 && !s_ble_profile.connection_status.is_connected; ++i) {
+    for (unsigned ms = 0; ms < 30000 && !s_ble_profile.connection_status.is_connected; ms += poll_interval_ms(ms)) {
         if (ble_connect_attempt_finished()) {
             ESP_LOGI(TAG, "Scan/open finished without connection; retry promptly");
             connect_state = BLE_INIT_COMPLETE;
             return -1;
         }
-        vTaskDelay(pdMS_TO_TICKS(100));
+        vTaskDelay(pdMS_TO_TICKS(poll_interval_ms(ms)));
     }
     if (!s_ble_profile.connection_status.is_connected) {
         ESP_LOGW(TAG, "BLE connection timed out");
@@ -96,7 +101,7 @@ int connect_logic_ble_connect(bool is_reconnecting) {
 
     ESP_LOGI(TAG, "Waiting up to 30s for characteristic handles discovery...");
     bool handles_found = false;
-    for (int i = 0; i < 300; i++) { // 300 * 100ms = 30s
+    for (unsigned ms = 0; ms < 30000; ms += poll_interval_ms(ms)) {
         if (!s_ble_profile.connection_status.is_connected) {
             ESP_LOGW(TAG, "Link lost during service discovery; retry immediately");
             connect_state = BLE_INIT_COMPLETE;
@@ -108,7 +113,7 @@ int connect_logic_ble_connect(bool is_reconnecting) {
             handles_found = true;
             break;
         }
-        vTaskDelay(pdMS_TO_TICKS(100));
+        vTaskDelay(pdMS_TO_TICKS(poll_interval_ms(ms)));
     }
     if (!handles_found) {
         ESP_LOGW(TAG, "Characteristic handles not found within timeout");

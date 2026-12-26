@@ -108,6 +108,11 @@ static void route_gap_event(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t
 
 static TimerHandle_t scan_timer;
 static atomic_bool s_scan_finished;
+static atomic_bool s_registered;
+
+bool ble_client_registered(void) {
+    return s_registered;
+}
 static atomic_bool s_scan_stop_requested;
 static atomic_bool s_target_absent;
 static bool s_target_type_conflict;
@@ -157,6 +162,7 @@ static esp_err_t trigger_scan_task(void) {
 }
 
 esp_err_t ble_init(void) {
+    s_registered = false;
     esp_err_t ret = nvs_flash_init();
     if (ret != ESP_OK) return ret; // Never erase settings implicitly.
 
@@ -229,7 +235,10 @@ esp_err_t ble_start_scanning_and_connect(bool reconnect) {
         memset(best_addr, 0, sizeof(best_addr));
         best_addr_type = BLE_ADDR_TYPE_PUBLIC;
     }
-    /* The first scan after boot may already target a saved camera. */
+    /* Listen for the full interval only on the first saved-peer scan. */
+    static bool first_scan = true;
+    s_ble_scan_params.scan_window = first_scan && reconnect ? s_ble_scan_params.scan_interval : 0x30;
+    first_scan = false;
     return esp_ble_gap_set_scan_params(&s_ble_scan_params);
 }
 
@@ -524,6 +533,7 @@ static void gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t gattc_
     case ESP_GATTC_REG_EVT: {
         if (param->reg.status == ESP_GATT_OK) {
             s_ble_profile.gattc_if = gattc_if;
+            s_registered = true;
             ESP_LOGI(TAG, "GATTC register OK, app_id=%d, gattc_if=%d",
                      param->reg.app_id, gattc_if);
         } else {

@@ -558,10 +558,23 @@ done:
     s_command_busy = false;
 }
 
+static void wait_for_dji_startup(void)
+{
+    /* Only shorten the startup grace period for a known peer. Keep the
+     * original window for discovery, slow GATT registration and maintenance. */
+    bool saved = s_selected == CAMERA_PROTOCOL_DJI_ACTION2
+        ? dji_action2_get_profile(NULL, NULL) : s_rs_saved;
+    unsigned step_ms = saved ? 20 : 100;
+    for (unsigned elapsed = 0; elapsed < 500; elapsed += step_ms) {
+        vTaskDelay(pdMS_TO_TICKS(step_ms));
+        if (saved && ble_client_registered() && !management_active()) break;
+    }
+}
+
 static void auto_connect_task(void *argument)
 {
     (void)argument;
-    vTaskDelay(pdMS_TO_TICKS(500));
+    wait_for_dji_startup();
     if (s_selected == CAMERA_PROTOCOL_DJI_ACTION2 && dji_action2_get_profile(NULL, NULL)) {
         s_protocol = CAMERA_PROTOCOL_DJI_ACTION2;
         s_phase = CAMERA_PHASE_RECONNECTING;

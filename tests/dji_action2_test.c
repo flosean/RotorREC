@@ -103,9 +103,16 @@ static void push_status(uint8_t raw) {
     const uint8_t data[6] = {0, raw};
     reply(1, 0x53, 9, 0x0270, data, sizeof(data));
 }
+static bool delay_identity, identity_pending;
+static uint16_t identity_seq;
+static const uint8_t identity[] = {0, 0xff, 0x55, 0x53, 0};
 void vTaskDelay(TickType_t ms)
 {
     tick += ms;
+    if (identity_pending) {
+        identity_pending = false;
+        reply(7, 2, identity_seq, 0x0719, identity, sizeof(identity));
+    }
     if (ms == 250 && after_switch) push_status(after_switch);
     if (ms == 500 && --cycles == 0) longjmp(pause_worker, 1);
 }
@@ -115,9 +122,11 @@ static int ble_write_without_response(uint16_t conn, uint16_t h, const uint8_t *
     assert(conn == 4 && h == 20 && duml_parse(p, n, &f));
     unsigned cmd = ((unsigned)f.command_set << 8) | f.command_id;
     if (cmd == 0x0719) {
-        const uint8_t id[] = {0, 0xff, 0x55, 0x53, 0};
         assert(p[4] == 2 && p[5] == 7);
-        reply(7, 2, f.sequence, 0x0719, id, sizeof(id));
+        if (delay_identity) {
+            identity_pending = true;
+            identity_seq = f.sequence;
+        } else reply(7, 2, f.sequence, 0x0719, identity, sizeof(identity));
         return ESP_OK;
     }
     assert(p[4] == 0x53);
@@ -223,7 +232,11 @@ int main(void)
 {
     storage_limits();
     dji_action2_init(NULL);
+    delay_identity = true;
+    TickType_t before_probe = tick;
     assert(dji_action2_begin_session() == ESP_OK && state().stage == DJI_ACTION2_WAITING_APPROVAL);
+    assert(tick - before_probe == 200 + 20 + 120 && !identity_pending);
+    delay_identity = false;
     const uint8_t paired[] = {0,1}, ok = 0;
     fail_commit = true;
     reply(7, 0x53, pair_seq, 0x0745, paired, sizeof(paired));

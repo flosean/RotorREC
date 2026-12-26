@@ -16,8 +16,32 @@ static void capture(const uint8_t *data, size_t length)
     ++received;
 }
 
+static void check_all_lengths(void)
+{
+    uint8_t bytes[1023], payload[1010];
+    for (size_t i = 0; i < sizeof(payload); ++i) payload[i] = (uint8_t)(i * 73);
+    for (size_t n = 0; n <= sizeof(payload); ++n) {
+        size_t len = duml_build(bytes, sizeof(bytes), 0x53, 1, (uint16_t)n,
+                                0x20, 2, 0x70, payload, n);
+        assert(len == n + 13);
+        unsigned header = 0x77, frame = 0x3692;
+        for (size_t i = 0; i < len - 2; ++i) {
+            frame ^= bytes[i];
+            if (i < 3) header ^= bytes[i];
+            for (unsigned bit = 0; bit < 8; ++bit) {
+                frame = (frame >> 1) ^ ((frame & 1) ? 0x8408 : 0);
+                if (i < 3) header = (header >> 1) ^ ((header & 1) ? 0x8c : 0);
+            }
+        }
+        assert(header == bytes[3] && frame == (bytes[len-2] | ((unsigned)bytes[len-1] << 8)));
+        duml_frame_t parsed;
+        assert(duml_parse(bytes, len, &parsed) && parsed.payload_length == n);
+    }
+}
+
 int main(void)
 {
+    check_all_lengths();
     uint8_t buffer[1023], payload[1010] = {0};
     duml_frame_t frame;
     assert(duml_build(buffer, sizeof(buffer), 0x53, 1, 0x0400,

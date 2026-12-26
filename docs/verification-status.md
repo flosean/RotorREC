@@ -1,6 +1,31 @@
 # QuadREC verification status
 
-Updated 2026-12-26. [QuadREC 1.5.1](https://github.com/flosean/QuadREC/releases/tag/v1.5.1) is a software-tested release. Hardware verification is incomplete.
+Updated 2026-12-26. [QuadREC 1.5.2](https://github.com/flosean/QuadREC/releases/tag/v1.5.2) is a software-tested release. Hardware verification is incomplete.
+
+## 2026-12-26 Release 1.5.2
+
+Clean ESP-IDF v5.5.5 builds produced a 1,663,696-byte C3-Zero application and a 2,133,056-byte C6-LCD application. Each USB application matched its update ZIP byte for byte. The board configuration, partition table and flash arguments matched 1.5.1. The 1.5.0 and 1.5.1 web and Python updaters completed simulated transfers of both 1.5.2 images through the reboot request. All 82 Node tests passed against sites built with each of the 1.5.1 and 1.5.2 release asset sets. The Mini R1 and R4 builds were verified locally.
+
+The comparison starts from the local 1.5.1 development tree with the earlier GATT registration check and management changes already applied. These measurements cover individual stages. They cannot be added together to predict power-on time.
+
+| Test | Before | After |
+| --- | ---: | ---: |
+| C3 application C recompilation, no cache | 3.709 s | 4.186 s |
+| C3 application C recompilation, first cache fill | 3.709 s | 5.037 s |
+| C3 application C recompilation, 33 cache hits | 3.709 s | 0.445 s |
+| Saved DJI, GATT already registered at startup | 100 ms | 20 ms |
+| DJI BLE open at 45 ms, handles ready at 117 ms | 200 ms | 120 ms |
+| DJI BLE open at 701 ms, handles ready at 1,341 ms | 1,400 ms | 1,400 ms |
+| GoPro setup through first valid status, immediately ready | 11 ms | 11 ms |
+| GoPro setup through first valid status, one negative hardware reply | 513 ms | 113 ms |
+
+Build times are local wall-clock medians of three runs on Windows with ESP-IDF 5.5.5, four workers and the C3-Zero compile commands for the 33 application and DJI C files. Each round used an empty ccache followed by an identical rebuild. CMake configuration, IDF libraries, linking and packaging are excluded. A normal Ninja build can already skip unchanged objects.
+
+Camera times use scripted callbacks and virtual clocks. The GoPro test begins after BLE connection and uses 1 ms per queued event. The DJI link test ends at notification registration. The first targeted BLE scan can listen for the whole 50 ms interval instead of 30 ms, increasing radio activity until it finds the peer or times out. Later retries use the original window. Actual RF discovery, power draw, camera wake time and time to the first recorded frame remain unmeasured. For a bench comparison on the same board and camera, log `Camera ready to start recording` over repeated cold starts with an idle camera, the same profile and no maintenance session. This log samples eligibility every 50 ms. Confirm recording separately on the camera.
+
+RV32 instruction traces from the four application ELFs gave the same counts for each fixed input. Building an empty MSPv2 command 101 request took 463 → 72 instructions. Parsing the captured 14-byte Action 2 DUML frame took 1,365 → 225, and a 128-byte test frame took 10,689 → 1,365. A service-only GoPro advertisement took 71 → 72. These are instructions executed in emulation. Flash wait states, radio time and RTOS scheduling require hardware measurement.
+
+The four development builds retained byte-identical sdkconfig files, partition tables and flash arguments. Applications grew by 6,560 bytes on C3-Zero, 6,576 on Mini R1, 6,752 on Mini R4 and 6,368 on C6-LCD. All four fit their OTA slots and passed Python and browser-module package validation. Software checks passed for 21 native executables, 46 Python tests, one GUI test, 82 Node tests, Chrome and Edge simulations and additional GoPro and DJI BLE simulations. Storage faults, stale status, pairing rejection, interrupted links, rearming and cross-boot stop protection remain covered.
 
 ## 2026-12-26 Release 1.5.1
 

@@ -412,6 +412,12 @@ static void hilight_tests(void)
 
 int main(void)
 {
+    unsigned elapsed = 0;
+    for (unsigned attempt = 0; attempt <= 10; ++attempt) {
+        assert(elapsed == (attempt == 0 ? 0 : attempt == 1 ? 100 : (attempt - 1) * 500));
+        elapsed += gopro_hardware_retry_ms(attempt);
+    }
+    assert(elapsed == 4500 && !gopro_hardware_retry_ms(11));
     storage_tests();
     packet_tests(); capability_tests(); request_tests(); status_tests(); telemetry_tests();
     wide_status_tests(); wide_format_tests(); advertisement_tests(); bridge_tests(); hilight_tests();

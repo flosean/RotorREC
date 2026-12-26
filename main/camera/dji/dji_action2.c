@@ -42,9 +42,9 @@ static TaskHandle_t s_keepalive_task;
 static uint32_t s_official_heartbeat_replies;
 static atomic_uint s_polled_status_replies;
 static atomic_uchar s_polled_status_raw;
-static volatile uint8_t s_sender = 0x02;
-static volatile bool s_identity_probe_received;
-static volatile bool s_identity_probe_waiting;
+static atomic_uchar s_sender = 0x02;
+static atomic_bool s_identity_probe_received;
+static atomic_bool s_identity_probe_waiting;
 static atomic_bool s_record_state_received, s_saving;
 static _Atomic(TickType_t) s_record_state_tick;
 static TickType_t s_record_command_tick;
@@ -522,10 +522,10 @@ esp_err_t dji_action2_trigger_pairing(void)
         s_identity_probe_waiting = true;
         esp_err_t probe_result = send_duml(0x07, 0x40, 0x07, 0x19, NULL, 0);
         ESP_LOGI(TAG, "07/19 identity probe sent: %s", esp_err_to_name(probe_result));
-        for (unsigned attempt = 0; probe_result == ESP_OK &&
-             !s_identity_probe_received && attempt < 20 &&
-             connect_logic_get_state() == BLE_CONNECTED; ++attempt) {
-            vTaskDelay(pdMS_TO_TICKS(100));
+        for (unsigned ms = 0; probe_result == ESP_OK &&
+             !s_identity_probe_received && ms < 2000 &&
+             connect_logic_get_state() == BLE_CONNECTED; ms += 20) {
+            vTaskDelay(pdMS_TO_TICKS(20));
         }
         s_identity_probe_waiting = false;
         ESP_LOGI(TAG, "Pairing with sender=0x%02x (identifier unchanged)", s_sender);

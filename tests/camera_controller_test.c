@@ -17,6 +17,8 @@ static esp_err_t rs_init_result;
 static TickType_t action_started[3];
 static bool maintenance, manual_pair, re_pair_during_delay;
 static bool live_status;
+static unsigned registered_at;
+bool ble_client_registered(void) { return xTaskGetTickCount() >= registered_at; }
 static bool profile_present, wake_saved, wrong_type, missing, sleeping, recording_now;
 static unsigned wake_count;
 static unsigned subscriptions, shutters;
@@ -185,6 +187,22 @@ static void run_worker(dji_rs_sdk_connect_result_t failure, bool active) {
 }
 static void test_wake_worker(void)
 {
+    s_selected = CAMERA_PROTOCOL_DJI_RSDK;
+    maintenance = false;
+    s_rs_saved = false;
+    tick = 0; wait_for_dji_startup(); assert(tick == 500);
+    s_rs_saved = true;
+    tick = 0; wait_for_dji_startup(); assert(tick == 20);
+    registered_at = 201;
+    tick = 0; wait_for_dji_startup(); assert(tick == 220);
+    registered_at = 700;
+    tick = 0; wait_for_dji_startup(); assert(tick == 500);
+    registered_at = 0;
+    maintenance = true;
+    tick = 0; wait_for_dji_startup(); assert(tick == 500);
+    maintenance = false;
+    s_selected = CAMERA_PROTOCOL_DJI_ACTION2;
+    tick = 0; wait_for_dji_startup(); assert(tick == 20);
     selected = CAMERA_PROTOCOL_DJI_RSDK;
     settings.link_paused = false;
     maintenance = manual_pair = false;

@@ -328,6 +328,24 @@ for (const sample of uartCases) test('CLI UART: ' + sample.name, async () => {
   } else await assert.rejects(result, /UART|MSP/);
   assert.deepEqual(writes, expected);
 });
+test('CLI recognizes fragmented full and compact entry banners before checking the UART', async () => {
+  for (const banner of ['Entering CLI Mode, type help', 'CLI']) {
+    const queue = [], writes = [];
+    const port = {
+      clear() { assert.equal(queue.length, 0); },
+      async write(bytes) {
+        const command = new TextDecoder().decode(bytes).trim(); writes.push(command);
+        if (command === '#') queue.push('\r\n' + banner + '\r\n\r\n#', ' ');
+        if (command === 'version') queue.push('# Betaflight / STM32\r\n# ');
+        if (command === 'serial') queue.push('serial 2 1 115200 0 0 0\r\n# ');
+        if (command.startsWith('serialpassthrough')) queue.push('Forwarding');
+      },
+      async read() { return text.encode(queue.shift() ?? ''); }
+    };
+    assert.equal(await enterPassthrough(port), 3);
+    assert.deepEqual(writes, ['#', 'version', 'serial', 'serialpassthrough 2 115200 rxtx']);
+  }
+});
 test('CLI handles fragmented # Betaflight prefix and waits for an idle prompt', async () => {
   let queue = [], command = ''; const writes = [];
   const port = {
@@ -384,6 +402,36 @@ class Peripheral {
   async read() { return this.queue.shift() ?? new Uint8Array(); }
 }
 
+test('settings read only INFO before saving, then verify the full response after reboot', async () => {
+  const client = new Client({}), calls = [];
+  let raw = 0x01000050;
+  client.request = async (cmd, payload, timeout) => {
+    calls.push(cmd);
+    if (cmd === CMD.SETTINGS) raw = dataView(payload).getUint32(0, true);
+    if (cmd === CMD.INFO || cmd === CMD.HELLO) return text.encode(JSON.stringify({
+      product: 'RotorREC', board: 'rotorrec_esp32c3', protocol: 1, settings_raw: raw,
+      telemetry_version: 1, diag_v: 1, osd_layout_version: 1
+    }));
+    if (cmd === CMD.OSD_LAYOUT) return join(encodeLayout(['','','','']), encodeLayout(['','','','']));
+    if (cmd === CMD.TELEMETRY || cmd === CMD.DIAGNOSTICS) {
+      assert.ok(timeout > 4000); return text.encode('{}');
+    }
+  };
+  const value = await client.setSettings({led_percent: 8});
+  assert.equal(decodeSettings(value.settings_raw).led_percent, 8);
+  assert.deepEqual(calls, [CMD.INFO, CMD.SETTINGS, CMD.REBOOT, CMD.HELLO, CMD.TELEMETRY, CMD.DIAGNOSTICS, CMD.OSD_LAYOUT]);
+});
+test('lost boot HELLO backs off without repeating the write or changing session', async () => {
+  const client = new Client({}), probes = [];
+  client.request = async (command, payload, timeout, retries) => {
+    assert.equal(command, CMD.HELLO); assert.equal(retries, 1);
+    probes.push([timeout, client.session, client.sequence]);
+    if (probes.length < 9) throw new TimeoutError('booting');
+    return text.encode(JSON.stringify({product: 'RotorREC', board: 'rotorrec_esp32c3', protocol: 1, camera: 3}));
+  };
+  await client.waitForBoot({camera: 3});
+  assert.deepEqual(probes, [250, 250, 500, 1000, 1000, 1000, 1200, 5000, 5000].map(ms => [ms, client.session, 0]));
+});
 test('optional pilot diagnostics preserve past STOP and REC after a newer request', async () => {
   const client = new Client({}), calls = [];
   const diag = {wait: 'Waiting for a Betaflight status reply', sample_age_s: 2,

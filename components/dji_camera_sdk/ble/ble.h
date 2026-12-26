@@ -76,6 +76,7 @@ esp_err_t ble_start_scanning_and_connect(bool reconnect);
 void ble_set_reconnect_target(const uint8_t address[ESP_BD_ADDR_LEN], uint8_t address_type);
 
 bool ble_connect_attempt_finished(void);
+bool ble_client_registered(void);
 bool ble_reconnect_target_absent(void);
 
 esp_err_t ble_cancel_pending_connect(void);

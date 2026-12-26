@@ -23,6 +23,32 @@ else()
     project(rotorrec_${IDF_TARGET})
 endif()
 
+# Keep the SDK, bootloader and diagnostics on the selected IDF settings.
+option(QUADREC_OPTIMIZE "Use -O2 for application code in the default IDF debug profile" ON)
+option(QUADREC_CCACHE "Cache application recompiles when ccache is available" ON)
+set(quadrec_launcher "")
+if(QUADREC_CCACHE AND NOT CCACHE_ENABLE AND NOT CMAKE_C_COMPILER_LAUNCHER)
+    find_program(QUADREC_CCACHE_PROGRAM ccache)
+    if(QUADREC_CCACHE_PROGRAM)
+        set(quadrec_launcher "${QUADREC_CCACHE_PROGRAM}")
+        # Reuse Ninja's -MD dependency file on misses. Older ccache releases
+        # without per-command configuration can still use the default mode.
+        execute_process(COMMAND "${QUADREC_CCACHE_PROGRAM}" --help OUTPUT_VARIABLE ccache_help)
+        if(CMAKE_GENERATOR STREQUAL "Ninja" AND ccache_help MATCHES "KEY=VALUE")
+            list(APPEND quadrec_launcher "depend_mode=true")
+        endif()
+    endif()
+endif()
+foreach(component IN ITEMS main dji_camera_sdk)
+    idf_component_get_property(quadrec_lib ${component} COMPONENT_LIB)
+    if(QUADREC_OPTIMIZE AND CONFIG_COMPILER_OPTIMIZATION_DEBUG)
+        target_compile_options(${quadrec_lib} PRIVATE "$<$<COMPILE_LANGUAGE:C>:-O2>")
+    endif()
+    if(quadrec_launcher)
+        set_property(TARGET ${quadrec_lib} PROPERTY C_COMPILER_LAUNCHER "${quadrec_launcher}")
+    endif()
+endforeach()
+
 # Refuse stale single-app sdkconfigs: successful compilation must imply rollback support.
 if(NOT CONFIG_PARTITION_TABLE_CUSTOM OR NOT CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
    OR NOT CONFIG_BF_CAM_UART_ENABLED OR NOT CONFIG_BF_CAM_UART_BAUD EQUAL 115200)

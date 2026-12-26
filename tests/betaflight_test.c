@@ -21,7 +21,14 @@ static size_t response(uint16_t command, const uint8_t *payload, size_t length,
 static bool codec_tests(void)
 {
     CHECK(betaflight_protocol_self_check());
-    CHECK(msp_v2_crc8_dvb_s2(0, 0) == 0);
+    for (unsigned seed = 0; seed <= 255; ++seed) {
+        for (unsigned byte = 0; byte <= 255; ++byte) {
+            uint8_t crc = (uint8_t)(seed ^ byte);
+            for (unsigned bit = 0; bit < 8; ++bit)
+                crc = (uint8_t)((crc << 1) ^ ((crc & 0x80) ? 0xd5 : 0));
+            CHECK(msp_v2_crc8_dvb_s2((uint8_t)seed, (uint8_t)byte) == crc);
+        }
+    }
     uint8_t frame[MSP_V2_MAX_PAYLOAD + 9];
     uint8_t payload[MSP_V2_MAX_PAYLOAD];
     for (unsigned i = 0; i < sizeof(payload); ++i) payload[i] = (uint8_t)i;

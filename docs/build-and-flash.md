@@ -2,21 +2,21 @@
 
 ## Release packages
 
-Download the firmware for your board from [QuadREC v1.5.1 on GitHub](https://github.com/flosean/QuadREC/releases/tag/v1.5.1). Both boards support the same camera protocols. Each needs its own firmware image.
+Download the firmware for your board from [QuadREC v1.5.2 on GitHub](https://github.com/flosean/QuadREC/releases/tag/v1.5.2). Both boards support the same camera protocols. Each needs its own firmware image.
 
 | Board | Blank board, migration from 1.0 or USB recovery | Existing dual-slot installation (1.1 or later) |
 | --- | --- | --- |
-| Waveshare ESP32-C3-Zero (4 MB) | `QuadREC-1.5.1-c3-usb.zip` | `QuadREC-1.5.1-c3-update.zip` |
-| Waveshare ESP32-C6-LCD-1.47 (8 MB) | `QuadREC-1.5.1-c6-usb.zip` | `QuadREC-1.5.1-c6-update.zip` |
+| Waveshare ESP32-C3-Zero (4 MB) | `QuadREC-1.5.2-c3-usb.zip` | `QuadREC-1.5.2-c3-update.zip` |
+| Waveshare ESP32-C6-LCD-1.47 (8 MB) | `QuadREC-1.5.2-c6-usb.zip` | `QuadREC-1.5.2-c6-update.zip` |
 
-Compare the ZIP's SHA-256 hash with its entry in `SHA256SUMS.txt` before installing. In PowerShell, for example, run `Get-FileHash -Algorithm SHA256 .\QuadREC-1.5.1-c3-usb.zip` for the C3 USB package. If the hashes differ, stop and download the file again. Keep `QuadREC-1.5.1-notices.zip` with any firmware you redistribute. See the [third-party notices](../THIRD_PARTY_NOTICES.md#before-distributing-firmware).
+Compare the ZIP's SHA-256 hash with its entry in `SHA256SUMS.txt` before installing. In PowerShell, for example, run `Get-FileHash -Algorithm SHA256 .\QuadREC-1.5.2-c3-usb.zip` for the C3 USB package. If the hashes differ, stop and download the file again. Keep `QuadREC-1.5.2-notices.zip` with any firmware you redistribute. See the [third-party notices](../THIRD_PARTY_NOTICES.md#before-distributing-firmware).
 
 ### Install over ESP32 USB
 
 1. Extract the matching **USB ZIP**, preserving its directory structure. Open the included `INSTALL.md` and follow its setup instructions.
 2. Connect the ESP32 directly to the computer. Close any serial monitor and identify the ESP32 port.
 3. From the extracted directory containing `flash_args`, run the flash command in `INSTALL.md` with that port. The ESP-IDF argument file supplies flash settings and offsets for `bootloader/bootloader.bin`, `partition_table/partition-table.bin`, `ota_data_initial.bin` and the board's `rotorrec_esp32c3.bin` or `rotorrec_esp32c6.bin`. Keep these files together. The app alone cannot install or migrate the partition layout.
-4. Wait for flash verification to finish. Restart the board and check the USB log for `QuadREC 1.5.1`. Continue with [Betaflight setup](user-journey.md#3-configure-betaflight).
+4. Wait for flash verification to finish. Restart the board and check the USB log for `QuadREC 1.5.2`. Continue with [Betaflight setup](user-journey.md#3-configure-betaflight).
 
 ### Update a dual-slot installation
 
@@ -25,6 +25,12 @@ Keep the matching **update ZIP** intact. Connect the [wired manager](passthrough
 ## Toolchain
 
 To build from source, use ESP-IDF v5.5.5. Open the ESP-IDF terminal or run your SDK's export script so that `idf.py`, Python, CMake, Ninja and the RISC-V compiler are available.
+
+### Application optimization and build cache
+
+With IDF's default debug optimization profile, QuadREC uses `-O2` for C sources in `main` and `dji_camera_sdk`. IDF libraries, the bootloader, assertion level, watchdogs and CPU clock still use the board configuration. A non-default IDF optimization profile takes precedence. To step through the application at IDF's original optimization level, configure the same build directory with `-DQUADREC_OPTIMIZE=OFF`.
+
+When available, ccache caches those two components. A first build must populate the cache. Rebuilding matching objects can then skip compilation. Ninja can already skip unchanged files. An existing compiler launcher or IDF-wide ccache setting takes precedence. Use `-DQUADREC_CCACHE=OFF` to disable the project launcher. CMake remembers both switches per build directory. Pass `ON` to restore either default.
 
 ## Board builds and first USB installation
 
@@ -47,7 +53,7 @@ Component Manager downloads LVGL on the first C6 build. C3 excludes LCD dependen
 
 ## Output and version
 
-`version.txt` supplies the firmware version, `1.5.1` for release **v1.5.1**. Application files are `rotorrec_esp32c3.bin` and `rotorrec_esp32c6.bin`. The update receiver checks the app descriptor against the board identity. Each image contains all camera adapters. The selection is stored in NVS.
+`version.txt` supplies the firmware version, `1.5.2` for release **v1.5.2**. Application files are `rotorrec_esp32c3.bin` and `rotorrec_esp32c6.bin`. The update receiver checks the app descriptor against the board identity. Each image contains all camera adapters. The selection is stored in NVS.
 
 For a first installation from source, `idf.py flash` or the wrapper above writes the bootloader, partition table, initial OTA metadata and app. Avoid `erase-flash` to retain existing pairing profiles. NVS remains at 0x9000 with size 0x6000.
 

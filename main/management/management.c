@@ -526,7 +526,7 @@ static const char *json_number(char text[21], bool valid, int64_t value)
     snprintf(text, 21, "%lld", (long long)value);
     return text;
 }
-static void json_label(char out[41], const char input[21])
+static void json_label(char out[41], const char *input)
 {
     unsigned n = 0;
     for (unsigned i = 0; i < 20 && input[i]; ++i) {

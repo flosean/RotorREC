@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.2](https://github.com/flosean/QuadREC/releases/tag/v1.5.2) - 2026-12-26
+
+- Listen throughout the first targeted BLE scan and check DJI registration and connection progress sooner. GoPro can retry a busy hardware query after 100 ms. Existing pairing, storage, recording confirmation and restart safeguards remain in place.
+- Check for a responsive module earlier after a reboot. The web configurator can also proceed as soon as Betaflight finishes its CLI greeting.
+- Reduce packet processing work for Betaflight, DJI DUML and module management. Optimize application code and cache repeated builds when ccache is available.
+- See the [performance measurements](docs/verification-status.md#2026-12-26-release-152) for test conditions and trade-offs. Camera timings come from simulations.
+
 ## [1.5.1](https://github.com/flosean/QuadREC/releases/tag/v1.5.1) - 2026-12-26
 
 - Rename RotorREC to **QuadREC**. Bookmark the [new configurator address](https://flosean.github.io/QuadREC/). Earlier release filenames retain the RotorREC name.

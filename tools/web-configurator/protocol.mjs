@@ -8,9 +8,13 @@ export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const view = bytes => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 export const u32 = number => { const bytes = new Uint8Array(4); view(bytes).setUint32(0, number, true); return bytes; };
 const join = (a, b) => { const bytes = new Uint8Array(a.length + b.length); bytes.set(a); bytes.set(b, a.length); return bytes; };
+const crcTable = Uint32Array.from({ length: 256 }, (_, n) => {
+  for (let bit = 0; bit < 8; bit++) n = (n >>> 1) ^ ((n & 1) ? 0xedb88320 : 0);
+  return n;
+});
 export function crc32(bytes) {
   let crc = 0xffffffff;
-  for (const byte of bytes) { crc ^= byte; for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0); }
+  for (let i = 0; i < bytes.length; i++) crc = (crc >>> 8) ^ crcTable[(crc ^ bytes[i]) & 255];
   return (crc ^ 0xffffffff) >>> 0;
 }
 export function encode(command, session, sequence, payload = new Uint8Array()) {
@@ -164,6 +168,9 @@ export function updateProblem({metadata, image}, current) {
 }
 export class TimeoutError extends Error {}
 export class DeviceError extends Error {}
+// Probe at 0, 250, 500, 1000, 2000, 3000, 4000 and 5200 ms. The last
+// probe coincides with the original first retry, then normal timeouts resume.
+const bootProbeWindows = [250, 250, 500, 1000, 1000, 1000, 1200];
 export class Client {
   constructor(port) { this.port = port; this.reset(); }
   reset() { this.session = crypto.getRandomValues(new Uint32Array(1))[0] || 1; this.sequence = 0; this.parser = new Parser(); this.uncertain = false; }
@@ -186,9 +193,10 @@ export class Client {
     this.uncertain = true;
     throw new TimeoutError('No response from the device. Check power and UART settings. The last operation is unconfirmed. Wait 30 seconds before refreshing the status.');
   }
-  async info(hello = false, timeout = 5000, retries = 3) {
-    const value = JSON.parse(decoder.decode(await this.request(hello ? CMD.HELLO : CMD.INFO, undefined, timeout, retries)));
+  async info(hello = false, timeout = 5000, retries = 3, { summaryOnly = false, helloTimeout = timeout } = {}) {
+    const value = JSON.parse(decoder.decode(await this.request(hello ? CMD.HELLO : CMD.INFO, undefined, hello ? helloTimeout : timeout, retries)));
     if (value.product !== 'RotorREC' || value.protocol !== 1 || !Object.hasOwn(BOARDS, value.board)) throw new Error('Unsupported device or protocol.');
+    if (summaryOnly) return value;
     if (value.telemetry_version === 1) value.telemetry = JSON.parse(decoder.decode(await this.request(CMD.TELEMETRY, undefined, timeout, retries)));
     if (value.diag_v === 1) value.diagnostics = JSON.parse(decoder.decode(await this.request(CMD.DIAGNOSTICS, undefined, timeout, retries)));
     if (value.osd_layout_version === 1) {
@@ -240,9 +248,12 @@ export class Client {
   }
   async waitForBoot(expected = {}) {
     this.reset(); const deadline = performance.now() + 40000;
+    let probe = 0;
     while (performance.now() < deadline) {
       try {
-        const value = await this.info(this.sequence === 0, Math.min(5000, Math.max(1, deadline - performance.now())), 1);
+        const timeout = Math.min(5000, Math.max(1, deadline - performance.now()));
+        const helloTimeout = Math.min(bootProbeWindows[probe] ?? timeout, timeout);
+        const value = await this.info(this.sequence === 0, timeout, 1, { helloTimeout });
         if (value.pending_verify) { await sleep(500); continue; }
         for (const [key, expectedValue] of Object.entries(expected)) if (value[key] !== expectedValue) throw new Error(`The value of ${key} differs after restart. The device may have rolled back.`);
         return value;
@@ -250,8 +261,16 @@ export class Client {
         if (!(error instanceof TimeoutError)) throw error;
         // An acknowledged pending image can crash and reboot before the next INFO.
         // Start a fresh session in that case. Otherwise retry the same unacknowledged HELLO.
-        if (this.sequence > 0) this.reset(); else this.uncertain = false;
-        await sleep(200);
+        if (this.sequence > 0) {
+          this.reset(); probe = 0;
+          await sleep(200);
+        } else {
+          // A reboot can drop the first HELLO. Replay only that same, read-only
+          // packet. Slow links still get the full response window on later tries.
+          this.uncertain = false;
+          if (probe < bootProbeWindows.length) probe++;
+          else await sleep(200);
+        }
       }
     }
     throw new TimeoutError('Could not verify the restart. Reconnect and check the version, fingerprint and settings.');
@@ -274,7 +293,8 @@ export class Client {
     return value;
   }
   async setSettings(changes) {
-    const current = await this.info();
+    // INFO includes both saved settings words and all capability flags.
+    const current = await this.info(false, 5000, 3, { summaryOnly: true });
     const extended = current.control_raw !== undefined;
     const extra = extended ? decodeControl(current.saved_control_raw ?? current.control_raw) : {};
     const keys = [...Object.keys(decodeSettings(current.settings_raw)), ...Object.keys(extra)];
@@ -292,7 +312,7 @@ export class Client {
     await this.request(CMD.SETTINGS, payload); return this.reboot(expected);
   }
   async setLayout(rows, lines) {
-    const current = await this.info();
+    const current = await this.info(false, 5000, 3, { summaryOnly: true });
     if (current.osd_layout_version !== 1) throw new Error('Update the firmware to edit the OSD layout.');
     if (lines !== undefined && (![2, 4].includes(lines) || current.settings_raw === undefined))
       throw new Error('Cannot set the line count on this device.');
@@ -389,7 +409,20 @@ async function cliResponse(port, command) {
   throw new TimeoutError('No response from the Betaflight CLI. Close Betaflight Configurator. If passthrough is active, select “Already in passthrough mode”.');
 }
 export async function enterPassthrough(port, requested = '', log = () => {}) {
-  await port.write(encoder.encode('#')); await sleep(300); port.clear();
+  // A complete Betaflight banner and prompt let us proceed immediately.
+  // Keep the original 300 ms entry window for silent or older CLI builds.
+  port.clear();
+  await port.write(encoder.encode('#'));
+  let banner = '';
+  const entryDeadline = performance.now() + 300;
+  while (performance.now() < entryDeadline) {
+    const chunk = await port.read(Math.max(1, entryDeadline - performance.now()));
+    if (!chunk.length) break;
+    banner += new TextDecoder().decode(chunk);
+    if (banner.length > 65536) throw new Error('CLI response too long.');
+    if (/(?:^|\n)(?:Entering CLI Mode[^\n]*|CLI\r?)\n/.test(banner) && /\n# $/.test(banner)) break;
+  }
+  port.clear();
   const version = await cliResponse(port, 'version'); if (!version.includes('Betaflight')) throw new Error('Betaflight was not detected on this serial port.');
   const selected = mspPort(await cliResponse(port, 'serial'), requested);
   if (selected.baud === undefined) {

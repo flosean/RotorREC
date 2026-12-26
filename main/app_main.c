@@ -73,11 +73,18 @@ void app_main(void)
         boot_button_start(camera_controller_short_press, management_button_pair, management_button_wifi);
     }
     bool checked = false;
+    bool camera_ready_logged = false;
     unsigned startup_cycles = 0;
 
     while (true) {
         camera_controller_state_t state = {0};
         if (!wifi_mode) camera_controller_get_state(&state);
+        if (!camera_ready_logged && !management_active() && !state.recording &&
+            camera_can_set_recording(&state, true)) {
+            camera_ready_logged = true;
+            ESP_LOGI(TAG, "Camera ready to start recording: protocol=%u, uptime=%lld ms",
+                     (unsigned)state.protocol, (long long)(esp_timer_get_time() / 1000));
+        }
 #ifdef CONFIG_BF_CAM_LCD
         if (!wifi_mode) dashboard_refresh(&state, management_active());
         display_process();

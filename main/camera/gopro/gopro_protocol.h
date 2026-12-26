@@ -38,6 +38,15 @@ enum {
     GOPRO_STATUS_PRESET_GROUP = 96,
 };
 bool gopro_api_version_supported(const uint8_t *data, size_t length);
+/* A complete negative hardware-info reply permits one early read, then
+ * the original 500 ms retry points through 4.5 s. Zero ends the probe. */
+static inline unsigned gopro_hardware_retry_ms(unsigned attempt)
+{
+    if (attempt == 0) return 100;
+    if (attempt == 1) return 400;
+    return attempt < 10 ? 500 : 0;
+}
+
 bool gopro_legacy_model(const uint8_t *hardware, size_t length);
 bool gopro_parse_capabilities(const uint8_t *data, size_t length, bool *two_byte_ids);
 

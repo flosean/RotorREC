@@ -318,6 +318,17 @@ static bool connect_camera(void)
     phase(s_remembered ? CAMERA_PHASE_RECONNECTING : CAMERA_PHASE_SCANNING);
     atomic_store(&s_overflow, false);
     xQueueReset(s_events);
+    /* Only the first automatic scan of a saved camera uses a full window. */
+    static bool first_scan = true;
+    if (s_scan.scan_window != 0x30 && (!first_scan || !s_remembered)) {
+        s_scan.scan_window = 0x30;
+        if (esp_ble_gap_set_scan_params(&s_scan) != ESP_OK ||
+            !wait_event(EV_SCAN_PARAMS, 0, 5000, &event)) {
+            s_scan.scan_window = s_scan.scan_interval; /* Retry configuration next time. */
+            return false;
+        }
+    }
+    first_scan = false;
     if (esp_ble_gap_start_scanning(10) != ESP_OK) return false;
     TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(10500);
     bool found = false;
@@ -399,10 +410,12 @@ static bool setup_camera(void)
     phase(CAMERA_PHASE_WAITING_STATUS);
     const uint8_t hardware[] = {1, GOPRO_CMD_HARDWARE_INFO};
     bool ready = false;
-    for (unsigned attempt = 0; attempt < 10 && s_connected; ++attempt) {
+    for (unsigned attempt = 0; s_connected; ++attempt) {
         if (exchange(0, hardware, 3000) != EXCHANGE_REPLIED) return false;
         if (s_rx[0].data[1] == 0) { ready = true; break; }
-        vTaskDelay(pdMS_TO_TICKS(500));
+        unsigned wait_ms = gopro_hardware_retry_ms(attempt);
+        if (!wait_ms) break;
+        vTaskDelay(pdMS_TO_TICKS(wait_ms));
     }
     if (!ready) return false;
     bool legacy = gopro_legacy_model(s_rx[0].data, s_rx[0].used);
@@ -517,9 +530,10 @@ static void worker(void *argument)
     event_t event;
     if (!wait_event(EV_REGISTER, 0, 5000, &event)) goto failed;
     s_interface = event.interface;
+    load_profile();
+    if (s_remembered) s_scan.scan_window = s_scan.scan_interval;
     if (esp_ble_gap_set_scan_params(&s_scan) != ESP_OK ||
         !wait_event(EV_SCAN_PARAMS, 0, 5000, &event)) goto failed;
-    load_profile();
     bool paused = false;
     for (;;) {
         bool discover = atomic_load(&s_pair_requested);
