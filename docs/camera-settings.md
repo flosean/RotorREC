@@ -40,7 +40,20 @@ For [Osmo Nano](osmo-nano.md), wake the camera manually and select normal video.
 
 Hold the selected USER input inactive for at least 200 ms after startup or signal recovery. This establishes the initial position without stopping a recording already in progress. ARM and Combi can act on a valid armed state at startup. Rearming cancels a delayed stop. A manual BOOT stop takes effect without the delay.
 
+In firmware built from this checkout, USER mode remembers a switch from active to inactive held for 200 ms even if the camera is offline. If the flight controller signal also drops or enters failsafe, RotorREC waits for 200 ms of stable input after recovery. Inactive keeps the unsent stop and active cancels it. A switch change during signal loss alone cannot create a stop. On reconnection, RotorREC checks that the camera is ready and still recording. It cannot tell whether you started a different clip on the same camera while disconnected.
+
 An accepted pending stop is saved in nonvolatile storage (NVS). On restart, RotorREC restores it if the camera protocol and recording controls still match and the mode is not Off. A newer valid command can supersede it. Loss of contact never confirms a stop. If `!STOP NOT SAVED` appears, confirm the camera has stopped before removing power.
+
+## Check a missed recording or stop
+
+In builds from this checkout, open **Tools → Activity and diagnostics → Control history** while the module is still powered. Use USB and refresh the status. The Python manager also shows this information. Older firmware can still connect but cannot report this history.
+
+1. Check the last FC response, ARM state and USER switch position. If the switch was waiting for its initial low position, start with it low for at least 200 ms after leaving setup.
+2. Compare the last requested action with anything still pending when setup paused control. A request alone cannot confirm that the camera recorded a clip.
+3. Check the latest camera observation and the last issue. A warning shown beside an issue was observed at the same time. The warning may have a different cause. USB setup can continue receiving camera updates while MSP polling is paused.
+4. Compare the last OSD write with the last acknowledged write. An acknowledgement means the FC received a line. Check that the goggles actually displayed it.
+
+Times are relative to the last status refresh. Export the JSON before restarting or entering Wi-Fi mode. History is held in RAM for this boot only. A Wi-Fi boot starts with no flight history. The saved pending stop is handled separately.
 
 ## Command-line examples
 
@@ -101,13 +114,28 @@ DJI R SDK status expires after 5 seconds, on disconnect or after a command while
 
 **Once you enable four lines, RotorREC keeps control of lines 3 and 4.** Returning to two lines clears their text. Installations that have always used two lines leave them untouched. Link Pause clears only the lines RotorREC controls. If UART or module power fails, the FC can retain old text. See [OSD limitations](betaflight-setup.md).
 
+### Storage checks before recording
+
+These checks require the local firmware built after v1.3.0. A fresh zero free-space reading blocks a new recording even with the low-time threshold and heads-up warnings disabled. An unsupported capacity field stays unknown. If the recording state itself goes stale, controls wait for fresh status.
+
+| OSD or LCD | Meaning |
+| --- | --- |
+| `!CHECK STORAGE` | The camera reports zero available space without a specific cause. Check the selected storage medium. |
+| `!NO SD CARD`, `!SD FULL`, `!SD ERROR` | GoPro reports a missing card, a full card or a format error. |
+| `!SD BUSY`, `!SD CHANGED`, `!SD TOO SLOW` | GoPro reports a busy card, a card change or a current write-speed error. Wait for the camera to clear the fault. |
+| `!STORAGE FULL`, `!INT FULL` | Action 2 reports a full selected medium or Nano reports full internal storage. |
+
+DJI R SDK and Nano use the latest fresh camera report at dispatch. GoPro and Action 2 also request a new reading before starting. Some models omit individual fields. Confirm usable storage on the camera before flight. The configurators use the optional `storage_block` telemetry flag to identify an active restriction on new recordings.
+
+Storage warnings never send an automatic stop or prevent a stop on a confirmed recording. A failed stop stays visible. A held USER switch or ARM request can start recording when the fault clears. A blocked single button press requires a new press. Turn the switch off if you no longer want to start.
+
 ### Templates and warnings
 
 Leave a row blank to use its default. Each template can contain up to 63 printable ASCII characters and eight tokens. Only the first 16 characters of the expanded text appear on screen.
 
 Use `{state}`, `{battery}`, `{elapsed}`, `{remaining}`, `{format}`, `{space}`, `{mode}`, `{preset}`, `{tags}` or `{eis}` for custom rows. Firmware reporting `action2_controls=1` also supports `{voltage}`, `{bat_temp}`, `{current}` and `{total}`. These readings work independently of automatic video switching. Temperature is measured at the battery. Current is experimental.
 
-Line 1 prioritizes recording failures, uncertain results, other camera warnings and stop countdowns, even with a custom template. The manager can show multiple active warnings. Check storage, mode and temperature on the camera. A command acknowledgment alone cannot confirm recording.
+Line 1 prioritizes recording failures, uncertain results, other camera warnings and stop countdowns, even with a custom template. An active storage fault explains a failed start in place of the generic failure message. The manager can show multiple active warnings. Check storage, mode and temperature on the camera. A command acknowledgment alone cannot confirm recording.
 
 The default second line can show `LOW BAT 20%`. A 20% threshold triggers at or below 20% and clears at 23%. The recovery point is capped at 100%, and a threshold of 100% warns for every valid reading. Low remaining time clears 10 seconds above its threshold. Disabling a threshold or losing valid data clears its warning.
 

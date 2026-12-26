@@ -169,6 +169,24 @@ int main(void)
     camera_status_callback(&report); dji_rs_sdk_get_snapshot(&snapshot);
     assert(snapshot.pre_recording && !snapshot.recording_valid && !snapshot.record_time_valid);
     report.camera_status = CAMERA_STATUS_LIVE_STREAMING;
+    /* The zero-space guard belongs at the actual command boundary too.
+     * A status push may have arrived since the controller queued a start. */
+    unsigned baseline = record_commands;
+    report.remain_capacity = report.remain_time = 0;
+    camera_status_callback(&report);
+    dji_rs_sdk_get_snapshot(&snapshot);
+    assert(snapshot.remain_capacity_valid && !snapshot.storage_valid);
+    assert(camera_storage_warnings(CAMERA_PROTOCOL_DJI_RSDK, &snapshot) == CAMERA_WARN_CHECK_STORAGE);
+    assert(dji_rs_sdk_set_recording(true) == -1 && record_commands == baseline);
+    report.remain_capacity = 12000; report.remain_time = 120;
+    camera_status_callback(&report); next_report = report;
+    assert(dji_rs_sdk_set_recording(true) == 0 && record_commands == baseline + 1);
+    report.remain_capacity = report.remain_time = 0;
+    report.camera_status = CAMERA_STATUS_PHOTO_OR_RECORDING;
+    camera_status_callback(&report); next_report = report;
+    assert(dji_rs_sdk_set_recording(false) == 0 && record_commands == baseline + 2);
+    report.camera_status = CAMERA_STATUS_LIVE_STREAMING;
+    report.remain_capacity = report.remain_time = UINT32_MAX;
     report.temp_over = 3; camera_status_callback(&report); dji_rs_sdk_get_snapshot(&snapshot);
     assert(snapshot.temperature_valid && snapshot.temperature == 3 && snapshot.mode_valid && snapshot.video_mode);
     assert(dji_rs_sdk_set_recording(true) == -1);

@@ -39,6 +39,13 @@ class ManagerGuiTests(unittest.TestCase):
                 value["camera"] = m.CAMERAS[args.camera]
             if getattr(args, "action2_auto_video", False):
                 value["settings_raw"] |= 1 << 19
+            if args.action in ("scan", "pair"):
+                value["camera"] = m.CAMERAS[args.camera]
+                value["telemetry"] = dict(picker_version=1)
+                log(json.dumps(value))
+                if args.action == "scan":
+                    args.on_scan([dict(name="Twin", address=prefix + ":11:22:33:44:55", type=1, rssi=-50)
+                                  for prefix in ["AA", "BB"]])
             log(json.dumps(value))
 
         def widgets(parent):
@@ -56,6 +63,7 @@ class ManagerGuiTests(unittest.TestCase):
         def exercise():
             all_widgets = list(widgets(root))
             combos = [w for w in all_widgets if isinstance(w, ttk.Combobox)]
+            peers = combos.pop()
             port, camera, user, osd, led, battery = combos[:6]
             auto_wake, auto_video = combos[-2:]
             uart = next(w for w in all_widgets if isinstance(w, ttk.Entry) and not isinstance(w, ttk.Combobox))
@@ -69,7 +77,7 @@ class ManagerGuiTests(unittest.TestCase):
             self.assertIn("Read status on this connection", output.get("1.0", "end"))
             buttons["Read status"].invoke()
             self.assertTrue(entered.wait(1))
-            for control in (*combos, uart, direct):
+            for control in (*combos, peers, uart, direct):
                 self.assertEqual(str(control.cget("state")), "disabled")
             self.assertTrue(all(button.instate(["disabled"]) for button in buttons.values()))
             buttons["Read status"].invoke()
@@ -159,6 +167,16 @@ class ManagerGuiTests(unittest.TestCase):
             self.assertTrue(calls[-1].action2_auto_video)
             self.assertEqual(auto_video.get(), "On")
             self.assertIn("Action 2 auto video on", output.get("1.0", "end"))
+            buttons["Scan nearby"].invoke()
+            pump_until(lambda: str(port.cget("state")) == "normal")
+            self.assertEqual(peers.current(), -1)
+            buttons["Pair camera"].invoke()
+            self.assertEqual(calls[-1].action, "scan")
+            peers.current(1)
+            buttons["Pair camera"].invoke()
+            pump_until(lambda: str(port.cget("state")) == "normal")
+            self.assertEqual(calls[-1].address, "BB:11:22:33:44:55/1")
+            self.assertEqual(peers.current(), -1)
             entered.clear()
             release.clear()
             with patch("tkinter.filedialog.askopenfilename", return_value="fake.zip"):

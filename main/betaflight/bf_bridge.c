@@ -1,7 +1,6 @@
+#ifndef RR_HOST_TEST
 #include "bf_bridge.h"
-#include "management/management.h"
-
-#include <string.h>
+#include "esp_rom_sys.h"
 #include "sdkconfig.h"
 #include "driver/uart.h"
 #include "driver/gpio.h"
@@ -9,6 +8,10 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#endif
+#include "management/management.h"
+
+#include <string.h>
 #include "camera/camera_controller.h"
 #include "bf_control.h"
 #include "msp_v2.h"
@@ -17,10 +20,107 @@
 static const char *TAG = "BF_BRIDGE";
 #define BF_UART UART_NUM_1
 #define BF_RESPONSE_MS 150
+#define DEFAULT_TX CONFIG_BF_CAM_UART_TX_GPIO
+#define DEFAULT_RX CONFIG_BF_CAM_UART_RX_GPIO
 
 static uint32_t now_ms(void)
 {
     return (uint32_t)(esp_timer_get_time() / 1000);
+}
+
+/* An idle FC transmitter normally holds its line high against a weak pull-down.
+ * An undriven input follows both weak pulls. Never probe by driving both ways. */
+static esp_err_t release_pair(void)
+{
+    const gpio_config_t inputs = {
+        .pin_bit_mask = (1ULL << DEFAULT_TX) | (1ULL << DEFAULT_RX),
+        .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE, .intr_type = GPIO_INTR_DISABLE,
+    };
+    return gpio_config(&inputs);
+}
+
+static int pair_levels(void)
+{
+    return gpio_get_level(DEFAULT_TX) | (gpio_get_level(DEFAULT_RX) << 1);
+}
+
+static int sense_rx(void)
+{
+    int previous = 0;
+    for (unsigned i = 0; i < 3; ++i) {
+        esp_rom_delay_us(100);
+        if (pair_levels() != 3) return -1;
+        if (gpio_set_pull_mode(DEFAULT_TX, GPIO_PULLDOWN_ONLY) != ESP_OK ||
+            gpio_set_pull_mode(DEFAULT_RX, GPIO_PULLDOWN_ONLY) != ESP_OK) return -1;
+        esp_rom_delay_us(100);
+        int levels = pair_levels();
+        esp_rom_delay_us(60);
+        bool stable = levels == pair_levels();
+        if (gpio_set_pull_mode(DEFAULT_TX, GPIO_PULLUP_ONLY) != ESP_OK ||
+            gpio_set_pull_mode(DEFAULT_RX, GPIO_PULLUP_ONLY) != ESP_OK) return -1;
+        if (!stable || (levels != 1 && levels != 2) || (i && previous != levels)) return -1;
+        previous = levels;
+        vTaskDelay(1);
+    }
+    if (pair_levels() != 3) return -1;
+    return previous == 1 ? DEFAULT_TX : DEFAULT_RX;
+}
+
+/* Some receivers also hold the line high. Listen on alternating pins for a
+ * complete management HELLO. Never join frames across pins or dispatch data
+ * (including update commands) until we have selected a return path. */
+static bool listen_hello(int rx, uint8_t hello[20])
+{
+    if (uart_set_pin(BF_UART, UART_PIN_NO_CHANGE, rx, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) != ESP_OK ||
+        uart_flush_input(BF_UART) != ESP_OK) return false;
+    rr_parser_t parser = {0};
+    rr_packet_t packet;
+    uint32_t start = now_ms();
+    /* Stagger the two receive windows against 5 s HELLO retries. */
+    /* Give a fragmented frame at the boundary time to complete on this
+     * pin. A noisy line still cannot keep us from checking the other pin. */
+    while ((uint32_t)(now_ms() - start) < (parser.used ? 490U : 430U)) {
+        uint8_t bytes[64];
+        int count = uart_read_bytes(BF_UART, bytes, sizeof(bytes), pdMS_TO_TICKS(10));
+        management_tick();
+        for (int i = 0; i < count; ++i) {
+            if (rr_feed(&parser, bytes[i], &packet) && packet.command == RR_HELLO &&
+                packet.session && !packet.sequence && !packet.length)
+                return rr_encode(&packet, hello) == 20;
+        }
+    }
+    return false;
+}
+
+/* The bridge task exclusively owns the pins. A confirmed route lasts until
+ * reboot, including across MSP silence, camera operations and OTA sessions. */
+static bool route_uart(int *listen_pin, int *selected_rx)
+{
+    if (uart_wait_tx_done(BF_UART, pdMS_TO_TICKS(150)) != ESP_OK || release_pair() != ESP_OK)
+        return false;
+    int rx = sense_rx();
+    uint8_t hello[20];
+    bool passive = rx < 0;
+    if (passive) {
+        rx = *listen_pin;
+        *listen_pin = rx == DEFAULT_RX ? DEFAULT_TX : DEFAULT_RX;
+        if (release_pair() != ESP_OK || !listen_hello(rx, hello) || pair_levels() != 3) return false;
+    }
+    int tx = rx == DEFAULT_RX ? DEFAULT_TX : DEFAULT_RX;
+    if (uart_flush_input(BF_UART) != ESP_OK ||
+        uart_set_pin(BF_UART, tx, rx, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) != ESP_OK) {
+        release_pair();
+        return false;
+    }
+    *selected_rx = rx;
+    management_observe_uart(tx, rx, rx != DEFAULT_RX, false);
+    ESP_LOGI(TAG, "UART1 TX=%d RX=%d (%s, %s)", tx, rx, rx == DEFAULT_RX ? "normal" : "swapped",
+             passive ? "management HELLO" : "checking MSP");
+    if (passive) {
+        for (unsigned i = 0; i < sizeof(hello); ++i) management_feed(hello[i]);
+    }
+    return true;
 }
 
 /* The only FC write permitted is volatile OSD text. No RC, ARM, config or EEPROM writes. */
@@ -104,12 +204,15 @@ static void bridge_task(void *argument)
     uint32_t map_ms = 0;
     unsigned failures = 0;
     bool last_input_valid = false;
+    int listen_pin = DEFAULT_RX, selected_rx = -1;
+    bool locked = false, waiting = false;
 
     for (;;) {
         uint32_t cycle_start = now_ms();
         /* Consume the reset even when HELLO and EXIT arrived in the same read. */
         bool active = management_active();
         if (management_take_control_reset() || active) {
+            locked = selected_rx >= 0;
             connected = false; map_valid = false; last_input_valid = false;
             policy = (bf_automation_t){0};
             camera_controller_stop_countdown(0, 0);
@@ -118,6 +221,17 @@ static void bridge_task(void *argument)
         if (active) {
             service_for(20);
             continue;
+        }
+        if (!locked) {
+            management_tick();
+            if (!route_uart(&listen_pin, &selected_rx)) {
+                if (!waiting) ESP_LOGW(TAG, "UART direction unknown. Waiting for FC power or a management HELLO");
+                waiting = true;
+                vTaskDelay(pdMS_TO_TICKS(20));
+                continue;
+            }
+            waiting = false;
+            if (management_active()) continue;
         }
         if (restore_stop) {
             bool pending;
@@ -144,6 +258,9 @@ static void bridge_task(void *argument)
                 continue;
             }
             connected = true;
+            locked = true;
+            management_observe_uart(selected_rx == DEFAULT_RX ? DEFAULT_TX : DEFAULT_RX,
+                                    selected_rx, selected_rx != DEFAULT_RX, true);
             management_fc_state(false, false, false);
             failures = 0;
             osd_supported = true;
@@ -179,20 +296,35 @@ static void bridge_task(void *argument)
 
         bool status_ok = query(MSP_STATUS, &reply);
         bf_mode_status_t mode = {0};
-        bool input_valid = !settings->link_paused && status_ok && map_valid &&
-            bf_mode_status_parse(&map, reply.payload, reply.length, &mode) && !mode.failsafe;
+        bool mapped = status_ok && map_valid && bf_mode_status_parse(&map, reply.payload, reply.length, &mode);
+        bool input_valid = !settings->link_paused && mapped && !mode.failsafe;
         bf_mode_status_t ground = {0};
         bool ground_valid = status_ok && ground_map_valid &&
             bf_mode_status_parse(&ground_map, reply.payload, reply.length, &ground) && ground.arm_valid;
         management_fc_state(ground_valid, ground.armed, ground.failsafe);
         camera_controller_state_t camera;
         camera_controller_get_state(&camera);
-        if (camera.manual_command_sequence != manual_sequence) {
+        bool manual = camera.manual_command_sequence != manual_sequence;
+        if (manual) {
             manual_sequence = camera.manual_command_sequence;
-            bf_automation_manual(&policy, now_ms(), camera.manual_record_target);
+            if (camera.manual_pairing) policy = (bf_automation_t){0};
+            else bf_automation_manual(&policy, now_ms(), camera.manual_record_target);
         }
         bf_record_action_t action = bf_automation_step(&policy, now_ms(), input_valid, &mode, settings, &camera);
         camera.stop_delay_remaining = bf_stop_delay_remaining(&policy, now_ms(), settings);
+        bool uses_user = settings->record_mode != RR_RECORD_ARM && settings->record_mode != RR_RECORD_OFF;
+        management_observe_control((rr_control_sample_t){
+            .received = status_ok, .mapped = mapped,
+            .failsafe = mode.failsafe || (ground_valid && ground.failsafe),
+            .armed = ground_valid ? ground.armed : -1,
+            .user = mapped && uses_user ? mode.active : -1,
+            .waiting_low = input_valid && uses_user && !policy.user.low_seen,
+            .pending_stop = policy.intent_valid && !policy.target,
+            .pending_start = policy.user.pending && policy.user.stable,
+            .countdown = policy.stop_delay_active,
+            .request = action != BF_RECORD_NONE ? action == BF_RECORD_START :
+                manual && !camera.manual_pairing ? camera.manual_record_target : -1,
+        }, &camera);
         camera_controller_stop_countdown(camera.stop_delay_remaining, manual_sequence);
         if (!restore_stop) {
             esp_err_t saved = camera_controller_persist_stop(policy.intent_valid && !policy.target,
@@ -240,20 +372,22 @@ static void bridge_task(void *argument)
                     (uint32_t)(now_ms() - osd_attempt_ms[line]) < 5000) continue;
                 if (osd_attempted[line] && (uint32_t)(now_ms() - osd_attempt_ms[line]) < 500) continue;
                 uint8_t frame[BETAFLIGHT_OSD_MAX_FRAME_LENGTH];
-                size_t length = betaflight_osd_build_custom_message(line, desired[line], frame, sizeof(frame));
+                size_t length = betaflight_osd_build_custom_message((uint8_t)line, desired[line], frame, sizeof(frame));
                 osd_attempted[line] = true;
                 osd_attempt_ms[line] = now_ms();
                 /* A lost ACK may still mean FC applied the text. Never trust the old cache. */
                 osd_acked[line] = false;
                 if (exchange(MSP_V2_SET_TEXT, frame, length, &reply)) {
                     if (reply.error) {
+                        management_observe_osd(false, true);
                         osd_supported = false;
                         ESP_LOGW(TAG, "FC rejected custom OSD text; camera control remains available");
                         break;
                     }
                     memcpy(osd_sent[line], desired[line], sizeof(osd_sent[line]));
                     osd_acked[line] = true;
-                }
+                    management_observe_osd(true, false);
+                } else management_observe_osd(false, false);
             }
         }
         uint32_t elapsed = now_ms() - cycle_start;
@@ -285,7 +419,7 @@ esp_err_t betaflight_bridge_start(void)
     int tx = CONFIG_BF_CAM_UART_TX_GPIO;
     int rx = CONFIG_BF_CAM_UART_RX_GPIO;
     if (tx == rx || !board_uart_pin_safe(tx) || !board_uart_pin_safe(rx) ||
-        !GPIO_IS_VALID_OUTPUT_GPIO(tx) || !GPIO_IS_VALID_GPIO(rx)) return ESP_ERR_INVALID_ARG;
+        !GPIO_IS_VALID_OUTPUT_GPIO(tx) || !GPIO_IS_VALID_OUTPUT_GPIO(rx)) return ESP_ERR_INVALID_ARG;
     uart_config_t config = {
         .baud_rate = CONFIG_BF_CAM_UART_BAUD,
         .data_bits = UART_DATA_8_BITS,
@@ -296,7 +430,7 @@ esp_err_t betaflight_bridge_start(void)
     };
     esp_err_t result = uart_param_config(BF_UART, &config);
     if (result != ESP_OK) return result;
-    result = uart_set_pin(BF_UART, tx, rx, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+    result = release_pair();
     if (result != ESP_OK) return result;
     result = uart_driver_install(BF_UART, 4096, 2048, 0, NULL, 0);
     if (result != ESP_OK) return result;
@@ -305,6 +439,6 @@ esp_err_t betaflight_bridge_start(void)
         return ESP_ERR_NO_MEM;
     }
     started = true;
-    ESP_LOGI(TAG, "MSPv2 UART1 TX=%d RX=%d baud=%d; no flight-setting writes", tx, rx, CONFIG_BF_CAM_UART_BAUD);
+    ESP_LOGI(TAG, "MSPv2 UART1 auto GPIO%d/%d baud=%d; no flight-setting writes", tx, rx, CONFIG_BF_CAM_UART_BAUD);
     return ESP_OK;
 }

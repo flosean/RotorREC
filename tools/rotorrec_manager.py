@@ -17,6 +17,7 @@ SET_SETTINGS = 11
 TELEMETRY = 12
 OSD_LAYOUT, SET_OSD_LAYOUT = 13, 14
 RESET = 18
+SCAN, NEARBY, CHOOSE, CANCEL_SCAN = range(19, 23)
 OSD_TOKENS = "{state} {battery} {elapsed} {remaining} {format} {space} {mode} {preset} {tags} {eis}"
 ACTION2_TOKENS = "{voltage} {bat_temp} {current} {total}"
 OSD_TOKEN = re.compile("|".join(map(re.escape, OSD_TOKENS.split() + ACTION2_TOKENS.split())))
@@ -207,10 +208,36 @@ def describe_status(value):
                     16: "Select video mode", 32: "Camera hot", 64: "Camera cold",
                     128: "Low remaining recording time", 256: "Low camera battery",
                     512: "Wake camera", 1024: "Pre-record buffer only", 2048: "Internal storage full",
-                    4096: "Storage full"}
+                    4096: "Storage full", 8192: "Check camera storage (zero free space)",
+                    16384: "SD card busy", 32768: "SD card changed"}
+        if telemetry.get("storage_block"):
+            result += "\nNew recordings are blocked. Check camera storage before the next clip."
         active = [message for bit, message in warnings.items() if telemetry.get("warnings", 0) & bit]
         if active:
             result += "\nWARNING: " + "; ".join(active)
+        history = telemetry.get("history")
+        if history:
+            if history.get("uart_tx", -1) >= 0 and history.get("uart_rx", -1) >= 0:
+                direction = "Swapped" if history.get("swapped") else "Standard"
+                handshake = "Betaflight identified this boot" if history.get("msp") else "Management only"
+                result += (f"\nModule UART | TX GPIO{history['uart_tx']} | RX GPIO{history['uart_rx']}"
+                           f" | {direction} | {handshake}")
+            def observed(label, key):
+                age = history.get(key + "_age_s")
+                return f"{label} ({age} s ago)" if age is not None else "no sample"
+
+            signal = history.get("input", "").replace("_", " ")
+            if history.get("user") in (0, 1):
+                signal += " / USER " + ("high" if history["user"] else "low")
+            if history.get("armed") in (0, 1):
+                signal += " / " + ("armed" if history["armed"] else "disarmed")
+            target = {0: "stop", 1: "start"}.get(history.get("request"), "unknown")
+            result += (f"\nHistory at refresh | FC {observed(signal, 'fc')} | Request {observed(target, 'request')}"
+                       f" | Pending at pause {history.get('pending', 'none')} | Camera {observed(history.get('camera'), 'camera')}"
+                       f" | OSD {history.get('osd') or 'unknown'} | Last {observed('ACK', 'ack')}")
+            if history.get("issue"):
+                issue = history["issue"].replace("_", " ")
+                result += f"\nLast issue this boot | {observed(issue, 'issue')} {history.get('issue_warning', '')}".rstrip()
     if "settings_raw" in value:
         settings = decode_settings(value["settings_raw"])
         result += (f"\nUSER{settings['user_mode_id'] - 39} | {settings['osd_lines']} OSD lines | "
@@ -319,6 +346,7 @@ class Client:
         self.parser = Parser()
         self.session = secrets.randbelow(0xFFFFFFFF) + 1
         self.sequence = 0
+        self.uncertain = False
 
     def request(self, command, payload=b"", timeout=5, retries=3):
         wire = encode(command, self.session, self.sequence, payload)
@@ -337,6 +365,7 @@ class Client:
                         raise DeviceError(f"Device rejected command {command}: 0x{error:x}")
                     return data[4:]
             self.parser = Parser()  # Drop a truncated reply before retrying the identical request.
+        self.uncertain = True
         raise TimeoutError("No response. Check power/UART; a previous session expires after 30 seconds.")
 
     def info(self, hello=False, **request_options):
@@ -505,6 +534,31 @@ def cli_response(port, command, timeout=3):
     raise TimeoutError("Betaflight CLI did not respond. Close Configurator; if already in passthrough use --direct.")
 
 
+def msp_port(text, uart):
+    ports, settings = [], {}
+    for line in text.splitlines():
+        row = re.match(r"^serial (UART)?([0-9]+) ([0-9]+) ([0-9]+) ", line)
+        if row and int(row[3]) & 1:
+            # Only legacy numeric port identifiers are zero-based.
+            number = int(row[2]) + (0 if row[1] else 1)
+            if 1 <= number <= 20:
+                target = f"UART{number}" if row[1] else str(number - 1)
+                ports.append((number, target, row[4], None))
+        field = re.fullmatch(r"set (msp_[0-9]+_(?:uart|baud)) = (\S+)", line)
+        if field:
+            if field[1] in settings:
+                raise ValueError("Duplicate MSP setting in Betaflight response")
+            settings[field[1]] = field[2]
+    for key, target in settings.items():
+        if key.endswith("_uart") and re.fullmatch(r"UART(?:[1-9]|1[0-9]|20)", target):
+            baud_key = key.removesuffix("_uart") + "_baud"
+            ports.append((int(target[4:]), target, settings.get(baud_key), baud_key))
+    matches = [p for p in ports if uart is None or p[0] == uart]
+    if len(matches) != 1:
+        raise ValueError(f"Select the UART wired to RotorREC with --uart. MSP candidates: {[p[0] for p in ports]}")
+    return matches[0]
+
+
 def enter_passthrough(port, uart=None, log=print):
     port.write(b"#")
     time.sleep(.3)
@@ -513,18 +567,17 @@ def enter_passthrough(port, uart=None, log=print):
     if "Betaflight" not in version:
         raise ValueError("This serial port did not identify itself as Betaflight")
     log("Betaflight identified; checking the selected UART.")
-    ports = cli_response(port, b"serial")
-    candidates = []
-    for identifier, functions, baud in re.findall(r"^serial (\d+) (\d+) (\d+) ", ports, re.M):
-        if 0 <= int(identifier) < 20 and int(functions) & 1:
-            candidates.append((int(identifier) + 1, int(baud)))
-    if uart is None:
-        if len(candidates) != 1:
-            raise ValueError(f"Select the UART wired to RotorREC with --uart. MSP candidates: {candidates}")
-        uart = candidates[0][0]
-    if (uart, 115200) not in candidates:
+    _, target, baud, baud_key = msp_port(cli_response(port, b"serial"), uart)
+    if baud is None:
+        # Newer CLI listings omit default rates. Read only the selected MSP slot.
+        reply = cli_response(port, f"get {baud_key}".encode())
+        values = [line for line in reply.splitlines() if line.startswith(f"{baud_key} = ")]
+        if len(values) != 1:
+            raise ValueError("Cannot verify the selected MSP baud rate")
+        baud = values[0].split(" = ", 1)[1]
+    if baud != "115200":
         raise ValueError("Selected UART must already have MSP enabled at 115200 in Betaflight")
-    port.write(f"serialpassthrough {uart - 1} 115200 rxtx\r\n".encode())
+    port.write(f"serialpassthrough {target} 115200 rxtx\r\n".encode())
     deadline = time.monotonic() + 3
     data = bytearray()
     while time.monotonic() < deadline:
@@ -556,6 +609,83 @@ def _settings_changes(args):
     if not changes:
         raise ValueError("Choose at least one setting")
     return changes
+
+
+def camera_key(camera):
+    return f"{camera['address']}/{camera['type']}"
+
+
+def camera_label(camera):
+    return f"{camera['name'] or 'Unnamed camera'}  {camera_key(camera)}  {camera['rssi']} dBm"
+
+
+def nearby(client):
+    report = json.loads(client.request(NEARBY))
+    if (not isinstance(report, dict) or type(report.get("id")) is not int or not 0 < report["id"] <= 0xffffffff
+            or not isinstance(report.get("cameras"), list) or len(report["cameras"]) > 8):
+        raise ValueError("Invalid scan report")
+    for c in report["cameras"]:
+        if (not isinstance(c, dict) or not isinstance(c.get("name"), str)
+                or not isinstance(c.get("address"), str) or not re.fullmatch(r"(?:[0-9A-F]{2}:){5}[0-9A-F]{2}", c["address"])
+                or type(c.get("type")) is not int or c["type"] not in (0, 1) or type(c.get("rssi")) is not int):
+            raise ValueError("Invalid camera in scan report")
+    return report
+
+
+def select_camera(client, args, log):
+    address = (getattr(args, "address", None) or "").upper()
+    if args.action == "pair" and not address:
+        raise ValueError("Scan nearby first and select a camera (CLI: pair --address AA:BB:CC:DD:EE:FF/0)")
+    client.request(SCAN)
+    selected = False
+    try:
+        deadline = time.monotonic() + 45
+        while time.monotonic() < deadline:
+            report = nearby(client)
+            if report.get("state") == "ready":
+                break
+            if report.get("state") not in ("waiting", "scanning"):
+                raise ValueError("Scan ended. Try again.")
+            time.sleep(.5)
+        else:
+            raise TimeoutError("Camera scan timed out")
+        cameras = report["cameras"]
+        if args.action == "scan":
+            if hasattr(args, "on_scan"):
+                args.on_scan(cameras)
+            for c in cameras:
+                log("  " + camera_label(c))
+            if not cameras:
+                log("No matching cameras. Wake your camera and enable pairing.")
+            return
+        slots = [i for i, c in enumerate(cameras) if address in (c["address"], camera_key(c))]
+        if len(slots) != 1:
+            raise ValueError("Camera missing or ambiguous. Scan again and select the full address including /0 or /1.")
+        client.request(CHOOSE, struct.pack("<IB", report["id"], slots[0]))
+        selected = True
+    finally:
+        # After a lost reply the device must expire the scan itself.
+        if not selected and getattr(client, "uncertain", False) is not True:
+            client.request(CANCEL_SCAN)
+    log(f"Pairing with {address}. Check the camera for an approval prompt.")
+    deadline = time.monotonic() + 140
+    while time.monotonic() < deadline:
+        time.sleep(1)
+        status = nearby(client)
+        if status["id"] != report["id"]:
+            break
+        state = status.get("state")
+        if state == "saved":
+            log(f"Verified and saved {address}.")
+            return client.info()
+        if state == "failed":
+            raise ValueError("Selected camera not verified. Previous pairing retained.")
+        if state == "save_error":
+            raise ValueError("Profile save failed. Verify the camera after restart.")
+        if state not in ("queued", "pairing"):
+            break
+        log(json.dumps(client.info()))
+    raise TimeoutError("Pairing unconfirmed. Check device status before trying again.")
 
 
 def run_device(args, log=print, entered=lambda: None, cancelled=lambda: False):
@@ -591,6 +721,13 @@ def run_device(args, log=print, entered=lambda: None, cancelled=lambda: False):
                 raise ValueError("Update RotorREC firmware to select DJI Osmo Nano")
             client.request(SET_CAMERA, bytes([choice]))
             value = client.reboot(camera=choice)
+        elif args.action in ("scan", "pair") and (value.get("telemetry", {}).get("picker_version") == 1
+                                                or args.action == "scan" or getattr(args, "address", None) is not None):
+            if value.get("telemetry", {}).get("picker_version") != 1:
+                raise ValueError("Update RotorREC firmware to select a specific camera")
+            if hasattr(args, "camera") and value.get("camera") != CAMERAS[args.camera]:
+                raise ValueError("Save the selected camera and restart before pairing")
+            value = select_camera(client, args, log) or value
         elif args.action == "pair":
             if hasattr(args, "camera") and value.get("camera") != CAMERAS[args.camera]:
                 raise ValueError("Save the selected camera and restart before pairing")
@@ -619,10 +756,11 @@ def run_device(args, log=print, entered=lambda: None, cancelled=lambda: False):
             value = client.reset_device(1 if args.scope == "pairings" else 2)
         elif args.action == "update":
             value = client.update(*package, progress=log, cancelled=cancelled)
-        log(json.dumps(value, indent=2))
+        if args.action != "scan":
+            log(json.dumps(value, indent=2))
         log("Completed. Power-cycle the flight controller to leave passthrough and restore normal control.")
     finally:
-        if connected:
+        if connected and getattr(client, "uncertain", False) is not True:
             try:
                 client.request(EXIT, timeout=.3, retries=1)
             except (OSError, DeviceError, ValueError):
@@ -692,6 +830,19 @@ def gui():
     ttk.Label(fields["action2_auto_video"].master, text=ACTION2_HINT, wraplength=600).pack(side="left", padx=3)
     last_info = {}
     ttk.Label(frame, text="Read status before saving. Settings / Link Pause restart the ESP; pairing is retained.").pack(anchor="w")
+    nearby_row = ttk.Frame(frame); nearby_row.pack(fill="x")
+    scan_button = ttk.Button(nearby_row, text="Scan nearby", command=lambda: start("scan"))
+    scan_button.pack(side="left", padx=3)
+    peers = ttk.Combobox(nearby_row, state="readonly", width=58)
+    peers.pack(side="left", padx=4)
+    candidates = []
+
+    def clear_peers(*_):
+        candidates.clear()
+        peers.set("")
+        peers.configure(values=())
+
+    camera.bind("<<ComboboxSelected>>", clear_peers)
     buttons = ttk.Frame(frame); buttons.pack(fill="x", pady=8)
     output = tk.Text(frame, wrap="word"); output.pack(fill="both", expand=True)
     events = queue.Queue()
@@ -715,6 +866,8 @@ def gui():
         for widget in (port, uart, direct_toggle):
             widget.configure(state="disabled" if busy else "normal")
         camera.configure(state="disabled" if busy else "readonly")
+        scan_button.configure(state="disabled" if busy else "normal")
+        peers.configure(state="disabled" if busy or not candidates else "readonly")
         for key, field in fields.items():
             state = "normal" if key in NUMERIC_LIMITS else "readonly"
             field.configure(state="disabled" if busy or unavailable(key) else state)
@@ -725,6 +878,7 @@ def gui():
 
     def forget_settings(*_):
         nonlocal last_info
+        clear_peers()
         last_info = {}
         direct.set(False)
         refresh_controls()
@@ -750,7 +904,11 @@ def gui():
                 return
             args = argparse.Namespace(action=action, port=port.get().strip(), uart=int(uart_text) if uart_text else None,
                                       direct=direct.get(), camera=camera.get(), file=file)
-            if action == "pair" and camera.get() == "gopro":
+            if action == "pair" and last_info.get("telemetry", {}).get("picker_version") == 1:
+                if peers.current() < 0:
+                    raise ValueError("Scan nearby and select a camera before pairing")
+                args.address = camera_key(candidates[peers.current()])
+            elif action == "pair" and camera.get() == "gopro":
                 if not messagebox.askyesno("Pair GoPro", "Clear the saved GoPro pairing and Bluetooth bond and start a new search?", parent=root):
                     return
                 args.confirm = True
@@ -789,6 +947,11 @@ def gui():
         active_action = action
         refresh_controls()
         cancel.clear()
+
+        if action == "scan":
+            args.on_scan = lambda cameras: events.put(("cameras", cameras))
+        if action != "info":
+            clear_peers()
 
         def worker():
             try:
@@ -856,6 +1019,8 @@ def gui():
 
     def display_status(value):
         nonlocal last_info
+        if value.get("camera") != last_info.get("camera") or value.get("telemetry", {}).get("picker_version") != 1:
+            clear_peers()
         text = describe_status(value)
         saved = _saved_settings(value) if "settings_raw" in value else {}
         last_info = value
@@ -884,7 +1049,11 @@ def gui():
             elif item is None:
                 active_action = None
                 refresh_controls()
+            elif isinstance(item, tuple) and item[0] == "cameras":
+                candidates[:] = item[1]
+                peers.configure(values=[camera_label(c) for c in candidates])
             elif isinstance(item, tuple):
+                clear_peers()
                 # A failed reboot can leave a different firmware running.
                 last_info = {}
                 show(f"FAILED: {item[1]}\nRead status again before saving changes.")
@@ -911,7 +1080,10 @@ def main():
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("gui")
     commands.add_parser("info")
-    commands.add_parser("pair").add_argument("--confirm", action="store_true", help="Allow clearing the saved GoPro pairing and Bluetooth bond")
+    commands.add_parser("scan", help="List nearby cameras matching the active protocol")
+    pair = commands.add_parser("pair")
+    pair.add_argument("--address", help="Camera from scan, including /0 (public) or /1 (random)")
+    pair.add_argument("--confirm", action="store_true", help="Allow legacy firmware to clear the saved GoPro pairing and bond")
     reset_command = commands.add_parser("reset", help="Remove all camera pairings or restore factory settings")
     reset_command.add_argument("scope", choices=("pairings", "factory"))
     reset_command.add_argument("--confirm", action="store_true", required=True)

@@ -115,11 +115,11 @@ static void request_tests(void)
     assert(sizeof(bytes) <= sizeof(actual) && (actual)[0] + 1U == sizeof(bytes)); \
     assert(memcmp((actual), bytes, sizeof(bytes)) == 0); } while (0)
     PACKET(gopro_legacy.all_status, 1,0x13);
-    PACKET(gopro_legacy.basic_status, 7,0x13,8,10,70,82,96,1);
+    PACKET(gopro_legacy.basic_status, 9,0x13,8,10,70,82,96,1,33,54);
     PACKET(gopro_legacy.format, 3,0x12,2,3);
     PACKET(gopro_legacy.keepalive, 3,0x5b,1,0x42);
     PACKET(gopro_extended.all_status, 1,0x16);
-    PACKET(gopro_extended.basic_status, 15,0x16,0,8,0,10,0,70,0,82,0,96,0,1,0,89);
+    PACKET(gopro_extended.basic_status, 19,0x16,0,8,0,10,0,70,0,82,0,96,0,1,0,89,0,33,0,54);
     PACKET(gopro_extended.format, 5,0x15,0,2,0,3);
     PACKET(gopro_extended.keepalive, 5,0xff,0,0x5b,1,0x42);
 #undef PACKET
@@ -170,6 +170,40 @@ static void telemetry_tests(void)
     assert(!gopro_parse_format(format, sizeof(format), parameters));
     assert(!strcmp(parameters, "5.3K 60"));
     for (size_t i = 0; i < sizeof(format); ++i) assert(!gopro_parse_format(format, i, parameters));
+}
+
+static void storage_tests(void)
+{
+    uint8_t tlv[] = {0x13,0, 8,1,0, 10,1,0, 70,1,90, 82,1,1, 96,4,0,0,3,232,
+        33,1,0, 54,8,0,0,0,0,0,0,4,0, 111,1,0, 112,1,7};
+    const uint8_t codes[] = {0,1,2,3,4,8,255};
+    const uint16_t expected[] = {0, CAMERA_WARN_SD_FULL, CAMERA_WARN_SD_MISSING, CAMERA_WARN_SD_ERROR,
+        CAMERA_WARN_SD_BUSY, CAMERA_WARN_SD_CHANGED, 0};
+    gopro_status_t s;
+    for (size_t i = 0; i < sizeof(codes); ++i) {
+        tlv[22] = codes[i];
+        assert(gopro_parse_status(tlv, sizeof(tlv), &s));
+        assert(camera_storage_warnings(CAMERA_PROTOCOL_GOPRO, &s.telemetry) == expected[i]);
+        assert(camera_start_blocked(CAMERA_PROTOCOL_GOPRO, &s.telemetry) == (expected[i] != 0));
+    }
+    tlv[22] = 0; tlv[31] = 0; tlv[32] = 1;
+    assert(gopro_parse_status(tlv, sizeof(tlv), &s));
+    assert(!camera_start_blocked(CAMERA_PROTOCOL_GOPRO, &s.telemetry)); /* 1 KiB is not zero. */
+    tlv[32] = 0;
+    assert(gopro_parse_status(tlv, sizeof(tlv), &s));
+    assert(camera_storage_warnings(CAMERA_PROTOCOL_GOPRO, &s.telemetry) == CAMERA_WARN_CHECK_STORAGE);
+    tlv[22] = 2;
+    assert(gopro_parse_status(tlv, sizeof(tlv), &s));
+    assert(camera_storage_warnings(CAMERA_PROTOCOL_GOPRO, &s.telemetry) == CAMERA_WARN_SD_MISSING);
+    memset(tlv+25, 255, 8); tlv[22] = 0; tlv[35] = 1;
+    assert(gopro_parse_status(tlv, sizeof(tlv), &s) && !s.telemetry.remain_capacity_valid);
+    assert(camera_storage_warnings(CAMERA_PROTOCOL_GOPRO, &s.telemetry) == CAMERA_WARN_SD_SLOW);
+    uint8_t wide[] = {0x16,0, 0,8,1,0, 0,10,1,0, 0,70,1,84, 0,82,1,1, 0,96,4,0,0,7,208,
+        0,89,1,12, 0,33,1,0, 0,54,8,0,0,0,0,0,0,0,0};
+    assert(gopro_parse_status(wide, sizeof(wide), &s) && s.telemetry.recording_valid);
+    assert(camera_start_blocked(CAMERA_PROTOCOL_GOPRO, &s.telemetry));
+    wide[sizeof(wide)-2] = 4;
+    assert(gopro_parse_status(wide, sizeof(wide), &s) && !camera_start_blocked(CAMERA_PROTOCOL_GOPRO, &s.telemetry));
 }
 
 static void status_tests(void)
@@ -373,6 +407,7 @@ static void hilight_tests(void)
 
 int main(void)
 {
+    storage_tests();
     packet_tests(); capability_tests(); request_tests(); status_tests(); telemetry_tests();
     wide_status_tests(); wide_format_tests(); advertisement_tests(); bridge_tests(); hilight_tests();
     puts("GoPro capabilities, 1/2-byte IDs, packets, status, advertisement and Betaflight integration tests passed");

@@ -17,6 +17,7 @@ $commands = @(
     if ($all -or $Suite -eq 'betaflight') {
         $feedback = "$control ../main/ui/status_indicator.c"
         New-RotorRecTestCommand betaflight "$feedback ../main/betaflight/msp_v2.c ../main/betaflight/osd_messages.c"
+        New-RotorRecTestCommand uart_direction "$control /I../tests ../main/betaflight/msp_v2.c ../main/betaflight/osd_messages.c ../main/management/protocol.c"
         New-RotorRecTestCommand dashboard "$common /I../main/camera /I../tests/ui"
         New-RotorRecTestCommand recording_feedback "$feedback ../main/camera/recording_feedback.c"
         New-RotorRecTestCommand recording_automation $control
@@ -32,16 +33,17 @@ $commands = @(
         New-RotorRecTestCommand dji_rs_sdk "$common /I../main/camera $dji"
         New-RotorRecTestCommand dji_duml "/utf-8 /I../main $duml"
         New-RotorRecTestCommand dji_scan '/utf-8'
+        New-RotorRecTestCommand camera_picker '/utf-8'
         New-RotorRecTestCommand dji_action2 "$common /utf-8 /experimental:c11atomics /I../main/camera /I../tests /I$sdk/logic $duml ../main/camera/dji/dji_action2_status.c"
-        New-RotorRecTestCommand dji_nano "$common /utf-8 /I../main/camera /I../tests /I$sdk/logic $duml"
+        New-RotorRecTestCommand dji_nano "$common /utf-8 /I$sdk/ble /I../main/camera /I../tests /I$sdk/logic $duml"
         New-RotorRecTestCommand dji_connect "$dji /experimental:c11atomics"
         New-RotorRecTestCommand dji_wire "$dji /experimental:c11atomics /I$sdk/utils/crc /I$sdk/data $sdk/protocol/dji_protocol_parser.c $sdk/utils/crc/custom_crc16.c $sdk/utils/crc/custom_crc32.c"
-        New-RotorRecTestCommand camera_controller "/utf-8 /experimental:c11atomics /I../main /I../tests /I$sdk/logic ../main/camera/recording_feedback.c ../main/camera/camera_telemetry.c"
+        New-RotorRecTestCommand camera_controller "/utf-8 /experimental:c11atomics /I../main /I../tests /I$sdk/logic ../main/camera/recording_feedback.c ../main/camera/camera_telemetry.c /I$sdk/ble"
     }
     if ($all -or $Suite -eq 'management') {
         $management = "$common /I../tests"
         $protocol = "$management /experimental:c11atomics ../main/management/protocol.c"
-        New-RotorRecTestCommand management "$protocol ../main/management/settings.c bcrypt.lib"
+        New-RotorRecTestCommand management "$protocol ../main/management/settings.c bcrypt.lib /I../components/dji_camera_sdk/ble"
         New-RotorRecTestCommand reset "$management ../main/management/settings.c"
         New-RotorRecTestCommand ground_wifi $protocol
         New-RotorRecTestCommand boot_button $management

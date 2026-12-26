@@ -78,7 +78,39 @@ enum {
     CAMERA_WARN_COLD = 64, CAMERA_WARN_LOW_TIME = 128, CAMERA_WARN_LOW_BATTERY = 256,
     CAMERA_WARN_SLEEP = 512, CAMERA_WARN_PRE_RECORD = 1024,
     CAMERA_WARN_INT_FULL = 2048, CAMERA_WARN_STORAGE_FULL = 4096,
+    CAMERA_WARN_CHECK_STORAGE = 8192, CAMERA_WARN_SD_BUSY = 16384, CAMERA_WARN_SD_CHANGED = 32768,
+    CAMERA_STORAGE_WARNINGS = CAMERA_WARN_SD_MISSING | CAMERA_WARN_SD_FULL | CAMERA_WARN_SD_ERROR |
+        CAMERA_WARN_SD_SLOW | CAMERA_WARN_INT_FULL | CAMERA_WARN_STORAGE_FULL |
+        CAMERA_WARN_CHECK_STORAGE | CAMERA_WARN_SD_BUSY | CAMERA_WARN_SD_CHANGED,
 };
+/* Only inspect fresh snapshots. A zero usable capacity does not prove that
+ * a removable card is missing. Absence of a capacity field is not zero. */
+static inline uint16_t camera_storage_warnings(camera_protocol_t protocol, const camera_snapshot_t *v)
+{
+    uint16_t flags = 0;
+    if (v->storage_valid) {
+        switch (v->storage) {
+        case 1: flags = protocol == CAMERA_PROTOCOL_DJI_NANO ? CAMERA_WARN_INT_FULL :
+                        protocol == CAMERA_PROTOCOL_DJI_ACTION2 ? CAMERA_WARN_STORAGE_FULL :
+                        CAMERA_WARN_SD_FULL; break;
+        case 2: flags = CAMERA_WARN_SD_MISSING; break;
+        case 3: flags = CAMERA_WARN_SD_ERROR; break;
+        case 4: flags = CAMERA_WARN_SD_BUSY; break;
+        case 8: flags = CAMERA_WARN_SD_CHANGED; break;
+        }
+    }
+    if (!flags && v->remain_capacity_valid && !v->remain_capacity)
+        flags = CAMERA_WARN_CHECK_STORAGE;
+    if (v->write_speed_valid && v->write_speed_error) flags |= CAMERA_WARN_SD_SLOW;
+    return flags;
+}
+
+static inline bool camera_start_blocked(camera_protocol_t protocol, const camera_snapshot_t *v)
+{
+    return camera_storage_warnings(protocol, v) != 0 ||
+        (v->temperature_valid && v->temperature >= 2) || v->sleeping || v->pre_recording;
+}
+
 static inline const char *camera_warning_message(uint16_t warnings)
 {
     if (warnings & CAMERA_WARN_SD_MISSING) return "!NO SD CARD";
@@ -86,6 +118,9 @@ static inline const char *camera_warning_message(uint16_t warnings)
     if (warnings & CAMERA_WARN_STORAGE_FULL) return "!STORAGE FULL";
     if (warnings & CAMERA_WARN_INT_FULL) return "!INT FULL";
     if (warnings & CAMERA_WARN_SD_ERROR) return "!SD ERROR";
+    if (warnings & CAMERA_WARN_SD_BUSY) return "!SD BUSY";
+    if (warnings & CAMERA_WARN_SD_CHANGED) return "!SD CHANGED";
+    if (warnings & CAMERA_WARN_CHECK_STORAGE) return "!CHECK STORAGE";
     if (warnings & CAMERA_WARN_SD_SLOW) return "!SD TOO SLOW";
     if (warnings & CAMERA_WARN_SLEEP) return "!WAKE CAMERA";
     if (warnings & CAMERA_WARN_MODE) return "!SELECT VIDEO";
@@ -128,6 +163,7 @@ typedef struct {
     camera_record_result_t record_result;
     uint32_t manual_command_sequence;
     bool manual_record_target;
+    bool manual_pairing;
     uint8_t stop_delay_remaining;
     bool stop_persistence_error;
     bool profile_save_error; /* A BLE link alone does not prove the target was saved. */
@@ -142,16 +178,24 @@ typedef struct {
     camera_snapshot_t snapshot;
 } camera_controller_state_t;
 
+static inline bool camera_can_set_recording(const camera_controller_state_t *state, bool start)
+{
+    if (state->phase != CAMERA_PHASE_READY || !state->recording_valid ||
+        state->saving || state->command_pending) return false;
+    if (!start || state->recording) return true;
+    return !(state->warnings & (CAMERA_WARN_MODE | CAMERA_STORAGE_WARNINGS)) &&
+        !(state->snapshot.valid && camera_start_blocked(state->protocol, &state->snapshot));
+}
+
 static inline bool camera_can_request_recording(const camera_controller_state_t *state)
 {
-    return state->phase == CAMERA_PHASE_READY && state->recording_valid &&
-        !state->saving && !state->command_pending &&
-        (state->protocol != CAMERA_PROTOCOL_DJI_ACTION2 || state->recording ||
-         !(state->warnings & (CAMERA_WARN_MODE | CAMERA_WARN_STORAGE_FULL)));
+    return camera_can_set_recording(state, !state->recording);
 }
 
 static inline const char *camera_alert(const camera_controller_state_t *state)
 {
+    if (state->record_result == CAMERA_RECORD_START_FAILED && (state->warnings & CAMERA_STORAGE_WARNINGS))
+        return camera_warning_message(state->warnings);
     if (state->record_result != CAMERA_RECORD_OK) return camera_record_message(state->record_result);
     if (state->stop_persistence_error) return "!STOP NOT SAVED";
     return camera_warning_message(state->warnings);

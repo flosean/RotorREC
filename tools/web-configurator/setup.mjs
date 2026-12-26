@@ -37,19 +37,84 @@ export function pairingBlock(info, selected) {
   return '';
 }
 
-// Example values for composing templates offline. Never feed these into live status.
-export function sampleLayout(rows, lines, camera, extended) {
+// A normal USB passthrough session interrupts FC polling. Ages always refer to
+// the last refresh and an empty history must never imply a disarmed FC.
+export function controlHistory(info) {
+  const h = info?.telemetry?.history;
+  if (!h) return [['History', 'Unavailable on this firmware.']];
+  const age = (label, seconds) => Number.isInteger(seconds) ? label + ' · ' + seconds + ' s ago' : 'No sample';
+  const inputs = {valid: 'Valid', paused: 'Link Pause', off: 'Control off', unmapped: 'Check mode assignments',
+    failsafe: 'Failsafe', waiting_low: 'Waiting for 200 ms with the switch low'};
+  const issues = {'!REC FAILED': 'Start failed', '!NOT STOPPED': 'Stop failed', '!REC UNKNOWN': 'Recording status lost',
+    '!REC STOPPED': 'Recording stopped unexpectedly', '!STOP NOT SAVED': 'Stop request could not be saved',
+    profile_save_failed: 'Camera could not be saved', scan_failed: 'Camera not found', pair_rejected: 'Pairing rejected',
+    unsupported_services: 'Unsupported camera services', subscribe_failed: 'Status subscription failed',
+    osd_rejected: 'Flight controller rejected OSD text'};
+  const input = [inputs[h.input], ['Disarmed', 'Armed'][h.armed],
+    [0, 1].includes(h.user) && 'USER' + (info.user_mode_id - 39) + (h.user ? ' high' : ' low')].filter(Boolean).join(' · ');
+  const issue = [issues[h.issue] || h.issue, h.issue_warning].filter(Boolean).join(' · ');
+  return [
+    ['Last issue', issue ? age(issue, h.issue_age_s) : 'None observed this boot'],
+    ...(Number.isInteger(h.uart_tx) && h.uart_tx >= 0 && Number.isInteger(h.uart_rx) && h.uart_rx >= 0 ?
+      [['Module UART', 'TX GPIO' + h.uart_tx + ' · RX GPIO' + h.uart_rx +
+        (h.swapped ? ' · Swapped' : ' · Standard') + (h.msp ? ' · Betaflight identified this boot' : ' · Management only')]] : []),
+    ['FC input', age(input, h.fc_age_s)],
+    ['Last request', age(['Stop', 'Start'][h.request], h.request_age_s)],
+    ['At pause', ({start: 'Waiting to start', stop: 'Stop unconfirmed', countdown: 'Stop countdown'})[h.pending] || 'No pending request observed'],
+    ['Camera', age(h.camera, h.camera_age_s)],
+    ['Last OSD write', ({ack: 'Acknowledged', no_ack: 'No acknowledgement', rejected: 'Rejected'})[h.osd] || 'No sample'],
+    ['Last OSD ACK', age('Text received by FC', h.ack_age_s)],
+  ];
+}
+
+// Only offer fields reported by the selected adapter. Templates remain portable.
+export const osdFields = {
+  state: 'Status', battery: 'Battery', elapsed: 'Elapsed', remaining: 'Time left',
+  format: 'Video format', space: 'Free space', mode: 'Camera mode', preset: 'Preset',
+  tags: 'HiLight count', eis: 'Stabilization', voltage: 'Voltage', bat_temp: 'Battery temperature',
+  current: 'Battery current', total: 'Total capacity',
+};
+export function supportsField(name, camera, extended) {
+  if (['voltage', 'bat_temp', 'current', 'total'].includes(name)) return camera === 2 && extended;
+  if (name === 'tags') return camera === 3;
+  if (name === 'eis') return camera === 1;
+  if (name === 'preset') return camera === 1 || camera === 3;
+  return name !== 'format' || camera !== 4;
+}
+
+// Examples mirror bf_camera_osd_layout. They never feed live status or saved settings.
+export function sampleLayout(rows, lines, camera, extended, scenario = 'recording') {
+  const offline = scenario === 'offline', low = scenario === 'low';
+  const elapsed = camera === 2 ? '~01:23' : '01:23';
+  const storage = camera === 4 ? 'INT' : camera === 2 ? 'MEM' : 'SD';
+  const alerts = {hot: '!CAM TOO HOT', failed: '!NOT STOPPED', starting: 'REC STARTING',
+    countdown: 'REC STOP IN 5S', low: '!LOW CAM BAT'};
+  const state = alerts[scenario] ?? ({standby: 'CAM STANDBY', offline: 'CAM NO LINK',
+    saving: 'CAM BUSY'})[scenario] ?? (lines === 4 ? 'CAM REC ' + elapsed : 'CAM REC');
   const values = {
-    state: lines === 4 ? 'CAM REC 01:23' : 'CAM REC', battery: 'B83%', elapsed: '01:23',
-    remaining: 'R12:34', format: '4K 60', space: (camera === 4 ? 'INT' : camera === 2 ? 'MEM' : 'SD') + ' 8240MB',
-    mode: 'VIDEO', preset: camera === 1 ? 'C1' : 'P1', tags: 'H2', eis: 'RS',
+    state, battery: offline ? 'B--' : low ? 'LOW BAT 8%' : 'B83%',
+    elapsed: ['recording', 'failed', 'countdown', 'low'].includes(scenario) ? elapsed : '--',
+    remaining: offline ? 'R--' : 'R12:34', format: '4K 60', space: storage + (offline ? ' --' : ' 8240MB'),
+    mode: offline ? 'MODE --' : 'VIDEO', preset: camera === 1 ? 'C1' : 'P1', tags: 'H2', eis: 'RS',
     voltage: '3.98V', bat_temp: '31.5C', current: '-320mA', total: '32000MB',
   };
-  const defaults = [values.state, lines === 4 ? 'B83% R12:34' : 'CAM BAT 83%', values.format, values.space];
+  for (const key of ['format', 'preset', 'tags', 'eis', 'voltage', 'bat_temp', 'current', 'total']) {
+    if (offline || !supportsField(key, camera, extended))
+      values[key] = key === 'tags' ? 'H--' : key === 'format' ? 'FORMAT --' : '--';
+  }
+  const defaults = [state, offline ? 'CAM BAT --' : low ? 'LOW BAT 8%' : lines === 4 ? 'B83% R12:34' : 'CAM BAT 83%',
+    values.format === 'FORMAT --' ? 'CAM SETTINGS --' : values.format, values.space];
   return rows.map((row, i) => {
     try { encodeLayout([row, '', '', ''], extended); }
     catch (error) { return { error: error.message }; }
-    const text = row ? row.replace(/\{([a-z_]+)\}/g, (_, name) => values[name]) : defaults[i];
-    return { text: text.slice(0, 16), clipped: text.length > 16 };
+    const unsupported = new Set();
+    let text = row ? row.replace(/\{([a-z_]+)\}/g, (token, name) => {
+      if (!supportsField(name, camera, extended)) unsupported.add(token);
+      return values[name];
+    }) : defaults[i];
+    const protectedLine = i === 0 && !!alerts[scenario];
+    if (protectedLine) text = state;
+    return {text: text.slice(0, 16), clipped: text.length > 16, overflow: text.slice(16),
+      protectedLine, unsupported: [...unsupported]};
   });
 }

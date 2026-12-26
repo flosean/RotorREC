@@ -74,7 +74,7 @@ Use only the official public Open GoPro BLE specification. The runtime-selected 
 UART and OSD functionality have been tested on hardware and confirmed working by the project owner. The following requirements remain the basis for implementation and regression checks.
 
 - Target Betaflight 2025.12 or newer with MSP API 1.47 or newer.
-- Use 3.3 V UART1, 115200 baud, 8N1; C6 uses GPIO18 TX/GPIO19 RX, C3 uses GP0 TX/GP1 RX. Cross TX/RX with an unused FC MSP UART and share ground. The supported update identity requires these fixed pins and baud rate.
+- Use 3.3 V UART1, 115200 baud, 8N1. Standard wiring uses GPIO18 TX/GPIO19 RX for C6 and GP0 TX/GP1 RX for C3. Cross TX/RX with an unused FC MSP UART and share ground. The update identity fixes the pin pair and baud rate. Local firmware can [swap signal roles at boot](betaflight-setup.md#automatic-uart-direction).
 - Check `MSP_API_VERSION` before enabling automatic control.
 - Read `MSP_FC_VARIANT`, `MSP_BOXIDS`, and `MSP_STATUS`. AUX assignment and ranges remain in BF Modes, without a fixed raw RC channel.
 - Write native MSPv2 `MSP2_SET_TEXT (0x3007)`, types 7-10 for Custom Messages 1-4, at most 16 bytes per line.

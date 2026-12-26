@@ -167,6 +167,24 @@ class Checks(unittest.TestCase):
         info["action2_controls"] = 1
         self.assertEqual(client.set_layout(rows)["osd_layout"], rows)
 
+    def test_history_distinguishes_last_observations_and_current_state(self):
+        history = dict(input="valid", user=0, armed=0, fc_age_s=12, request=0, request_age_s=15,
+                       camera="standby", camera_age_s=0, issue="!NOT STOPPED", issue_age_s=10,
+                       issue_warning="!CAM TOO HOT", osd="no_ack", ack_age_s=20)
+        value = dict(camera=2, recording_valid=1, recording=0, telemetry=dict(history=history))
+        self.assertNotIn("Module UART", m.describe_status(value))
+        history.update(uart_tx=0, uart_rx=1, swapped=0, msp=0)
+        self.assertIn("TX GPIO0 | RX GPIO1 | Standard | Management only", m.describe_status(value))
+        history.update(uart_tx=19, uart_rx=18, swapped=1, msp=1)
+        self.assertIn("TX GPIO19 | RX GPIO18 | Swapped | Betaflight identified", m.describe_status(value))
+        status = m.describe_status(value)
+        for text in ("Standby", "USER low / disarmed (12 s ago)", "stop (15 s ago)", "ACK (20 s ago)",
+                     "!NOT STOPPED (10 s ago) !CAM TOO HOT"):
+            self.assertIn(text, status)
+        value["telemetry"]["history"] = dict(fc_age_s=None, user=-1, armed=-1)
+        self.assertNotIn("disarmed", m.describe_status(value))
+        self.assertNotIn("History at refresh", m.describe_status(dict(camera=2, telemetry={})))
+
     def test_action2_telemetry_distinguishes_starting_and_storage(self):
         telemetry = dict(starting=1, remain_capacity=11176, total_capacity=22817, remain_time=740,
                          mode="VIDEO", parameters="4K30 16:9", battery_mv=4372, battery_ma=-103, battery_temp_c10=-3)
@@ -189,6 +207,16 @@ class Checks(unittest.TestCase):
         self.assertIn("0 mA", status)
         self.assertNotIn("None", status)
         self.assertNotIn("mV", status)
+
+    def test_storage_preflight(self):
+        for bit, reason in [(8192, "Check camera storage (zero free space)"),
+                            (16384, "SD card busy"), (32768, "SD card changed")]:
+            info = {"camera": 3, "phase": 7, "recording_valid": 1, "recording": 0,
+                    "telemetry": {"warnings": bit, "remain_capacity": 0}}
+            self.assertNotIn("New recordings are blocked", m.describe_status(info))
+            info["telemetry"]["storage_block"] = 1
+            self.assertIn("New recordings are blocked", m.describe_status(info))
+            self.assertIn(reason, m.describe_status(info))
 
     def test_telemetry_reply_and_warning_text(self):
         client = m.Client(types.SimpleNamespace())
@@ -295,6 +323,66 @@ class Checks(unittest.TestCase):
             self.assertIn("Pairing code: 0054", status)
             self.assertIn("Vision Dock", status)
         self.assertIn("Connecting Action 2", m.describe_status(dict(camera=2, phase=4)))
+
+    def test_targeted_pairing_and_scan(self):
+        address = "AA:BB:CC:DD:EE:FF"
+        cameras = [dict(name="Twin", address=address, type=t, rssi=-35-t) for t in (0, 1)]
+        calls = []
+        client = Mock()
+        client.info.return_value = dict(phase=7)
+        def request(cmd, payload=None):
+            calls.append((cmd, payload))
+            if cmd == m.NEARBY:
+                return json.dumps(dict(id=789, state=next(states), cameras=cameras))
+        client.request.side_effect = request
+        args = types.SimpleNamespace(action="scan")
+        states = iter(["waiting", "scanning", "ready"])
+        with patch.object(m.time, "sleep"):
+            messages = []
+            m.select_camera(client, args, messages.append)
+            self.assertIn(address + "/1", messages[1])
+            self.assertEqual(calls[-1][0], m.CANCEL_SCAN)
+            args.action = "pair"
+            for args.address in ("", address, "BB:00:00:00:00:00/1"):
+                states = iter(["ready"])
+                with self.assertRaises(ValueError):
+                    m.select_camera(client, args, messages.append)
+            self.assertNotIn(m.CHOOSE, [c for c, _ in calls])
+            args.address = address.lower() + "/1"
+            for result in ("failed", "save_error", "saved"):
+                states = iter(["ready", "queued", "pairing", result])
+                if result == "saved":
+                    self.assertEqual(m.select_camera(client, args, messages.append), dict(phase=7))
+                else:
+                    with self.assertRaises(ValueError):
+                        m.select_camera(client, args, messages.append)
+                self.assertEqual(calls[-4], (m.CHOOSE, struct.pack("<IB", 789, 1)))
+            self.assertNotIn(m.PAIR, [c for c, _ in calls])
+
+    def test_lost_scan_reply_does_not_reuse_sequence_for_cancel_or_exit(self):
+        port, client = Mock(), Mock()
+        client.info.return_value = dict(camera=3, telemetry=dict(picker_version=1))
+        def request(command, **kwargs):
+            if command == m.NEARBY:
+                client.uncertain = True
+                raise TimeoutError("lost reply")
+        client.request.side_effect = request
+        args = types.SimpleNamespace(action="scan", port="FAKE", direct=True)
+        with patch.dict("sys.modules", serial=types.SimpleNamespace(Serial=lambda **kw: port)), \
+             patch.object(m, "Client", return_value=client), self.assertRaisesRegex(TimeoutError, "lost reply"):
+            m.run_device(args, log=lambda _: None)
+        self.assertEqual([call.args[0] for call in client.request.call_args_list], [m.SCAN, m.NEARBY])
+        port.close.assert_called_once()
+
+    def test_legacy_firmware_rejects_specific_address_without_fallback(self):
+        port, client = Mock(), Mock()
+        client.info.return_value = dict(camera=3, phase=7)
+        args = types.SimpleNamespace(action="pair", port="FAKE", direct=True, confirm=True, address="AA:BB:CC:DD:EE:FF/1")
+        with patch.dict("sys.modules", serial=types.SimpleNamespace(Serial=lambda **kw: port)), \
+             patch.object(m, "Client", return_value=client), self.assertRaisesRegex(ValueError, "Update RotorREC"):
+            m.run_device(args, log=lambda _: None)
+        client.request.assert_called_once_with(m.EXIT, timeout=.3, retries=1)
+        port.close.assert_called_once()
 
     def test_pair_waits_for_slow_dji_handshake_and_closes_session(self):
         clock = [0]
@@ -572,6 +660,26 @@ class Checks(unittest.TestCase):
         self.assertFalse(port.committed)
         self.assertTrue(port.aborted)
         self.assertEqual(port.data, b"")
+
+    @patch.object(m.time, "sleep")
+    def test_uart_formats(self, _sleep):
+        for sample in json.loads(Path(__file__).with_name("uart_cases.json").read_text(encoding="utf8")):
+            with self.subTest(name=sample["name"]):
+                port = Mock()
+                output = [b"# Betaflight / STM32\r\n# ", b"",
+                          (sample["serial"].replace("\n", "\r\n") + "\r\n# ").encode(), b""]
+                commands = [b"#", b"version\r\n", b"serial\r\n"]
+                if "get" in sample:
+                    commands.append((sample["get"] + "\r\n").encode())
+                    output.extend([(sample["reply"] + "\r\n# ").encode(), b""])
+                port.read.side_effect = output + [b"Forwarding"]
+                if "target" in sample:
+                    m.enter_passthrough(port, sample.get("uart"), log=lambda _: None)
+                    commands.append(f"serialpassthrough {sample['target']} 115200 rxtx\r\n".encode())
+                else:
+                    with self.assertRaisesRegex(ValueError, "UART|MSP"):
+                        m.enter_passthrough(port, sample.get("uart"), log=lambda _: None)
+                self.assertEqual([call.args[0] for call in port.write.call_args_list], commands)
 
     def test_cli_does_not_probe_other_peripherals(self):
         class CLI:

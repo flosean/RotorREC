@@ -1,7 +1,8 @@
 import {sha256} from './sha256.mjs';
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true });
-export const CMD = Object.freeze({ HELLO: 1, INFO: 2, CAMERA: 3, PAIR: 4, BEGIN: 5, DATA: 6, END: 7, ABORT: 8, REBOOT: 9, EXIT: 10, SETTINGS: 11, TELEMETRY: 12, OSD_LAYOUT: 13, SET_OSD_LAYOUT: 14, WIFI_INFO: 15, WIFI_ENTER: 16, RUN: 17, RESET: 18 });
+export const CMD = Object.freeze({ HELLO: 1, INFO: 2, CAMERA: 3, PAIR: 4, BEGIN: 5, DATA: 6, END: 7, ABORT: 8, REBOOT: 9, EXIT: 10, SETTINGS: 11, TELEMETRY: 12, OSD_LAYOUT: 13, SET_OSD_LAYOUT: 14, WIFI_INFO: 15, WIFI_ENTER: 16, RUN: 17, RESET: 18,
+  SCAN: 19, NEARBY: 20, CHOOSE: 21, CANCEL_SCAN: 22 });
 export const BOARDS = Object.freeze({ rotorrec_esp32c3: 5, rotorrec_c3_mini_r1: 5, rotorrec_c3_mini_r4: 5, rotorrec_esp32c6: 13 });
 export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const view = bytes => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -196,6 +197,20 @@ export class Client {
     }
     return value;
   }
+  async nearby() {
+    const list = JSON.parse(decoder.decode(await this.request(CMD.NEARBY)));
+    if (!Number.isInteger(list.id) || list.id < 1 || list.id > 0xffffffff ||
+        !Array.isArray(list.cameras) || list.cameras.length > 8 ||
+        list.cameras.some(c => !/^(?:[0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(c.address) ||
+          ![0, 1].includes(c.type) || !Number.isInteger(c.rssi) || typeof c.name !== 'string'))
+      throw new Error('Invalid camera list. Scan again.');
+    return list;
+  }
+  async chooseCamera(list, index) {
+    if (list.state !== 'ready' || !Number.isInteger(index) || index < 0 || index >= list.cameras.length)
+      throw new Error('Choose a camera from the current scan.');
+    await this.request(CMD.CHOOSE, join(u32(list.id), Uint8Array.of(index)));
+  }
   async reboot(expected = {}) {
     try { await this.request(CMD.REBOOT, undefined, 1000, 1); } catch (error) { if (!(error instanceof TimeoutError)) throw error; }
     return this.waitForBoot(expected);
@@ -298,14 +313,37 @@ export class Client {
     }
   }
 }
+function mspPort(text, requested) {
+  const ports = [], settings = new Map();
+  for (const line of text.split(/\r?\n/)) {
+    const row = /^serial (UART)?(\d+) (\d+) (\d+) /.exec(line);
+    if (row && (Number(row[3]) & 1)) {
+      // Only legacy numeric port identifiers are zero-based.
+      const uart = Number(row[2]) + (row[1] ? 0 : 1);
+      if (uart >= 1 && uart <= 20)
+        ports.push({uart, target: row[1] ? 'UART' + uart : String(uart - 1), baud: row[4]});
+    }
+    const field = /^set (msp_\d+_(?:uart|baud)) = (\S+)$/.exec(line);
+    if (field) {
+      if (settings.has(field[1])) throw new Error('Duplicate MSP setting in Betaflight response.');
+      settings.set(field[1], field[2]);
+    }
+  }
+  for (const [key, target] of settings) {
+    if (!key.endsWith('_uart') || !/^UART(?:[1-9]|1\d|20)$/.test(target)) continue;
+    const baudKey = key.replace(/_uart$/, '_baud');
+    ports.push({uart: Number(target.slice(4)), target, baudKey, baud: settings.get(baudKey)});
+  }
+  const matches = requested === '' ? ports : ports.filter(p => p.uart === Number(requested));
+  if (matches.length !== 1) throw new Error(`Select the UART connected to RotorREC. Available MSP ports (${ports.map(p => 'UART' + p.uart).join(', ') || 'none'}).`);
+  return matches[0];
+}
+function checkedUart(port) {
+  if (port.baud !== '115200') throw new Error('Enable MSP at 115200 baud on the selected UART in Betaflight.');
+  return port.uart;
+}
 export function selectUart(text, requested = '') {
-  const candidates = [...text.matchAll(/^serial (\d+) (\d+) (\d+) /gm)]
-    .map(m => ({ uart: Number(m[1]) + 1, functions: Number(m[2]), baud: Number(m[3]) }))
-    .filter(p => p.uart >= 1 && p.uart <= 20 && (p.functions & 1));
-  if (requested === '' && candidates.length !== 1) throw new Error(`Select the UART connected to RotorREC. Available MSP ports (${candidates.map(p => `UART${p.uart} / ${p.baud}`).join(', ') || 'none'}).`);
-  const uart = requested === '' ? candidates[0].uart : Number(requested);
-  if (!Number.isInteger(uart) || !candidates.some(p => p.uart === uart && p.baud === 115200)) throw new Error('Enable MSP at 115200 baud on the selected UART in Betaflight.');
-  return uart;
+  return checkedUart(mspPort(text, requested));
 }
 async function cliResponse(port, command) {
   await port.write(encoder.encode(`${command}\r\n`)); let text = ''; const deadline = performance.now() + 3000;
@@ -319,8 +357,18 @@ async function cliResponse(port, command) {
 export async function enterPassthrough(port, requested = '', log = () => {}) {
   await port.write(encoder.encode('#')); await sleep(300); port.clear();
   const version = await cliResponse(port, 'version'); if (!version.includes('Betaflight')) throw new Error('Betaflight was not detected on this serial port.');
-  const uart = selectUart(await cliResponse(port, 'serial'), requested); log(`Betaflight detected. Enabling passthrough on UART${uart}.`);
-  await port.write(encoder.encode(`serialpassthrough ${uart - 1} 115200 rxtx\r\n`));
+  const selected = mspPort(await cliResponse(port, 'serial'), requested);
+  if (selected.baud === undefined) {
+    // Newer CLI listings omit default rates. Read only the selected MSP slot.
+    const reply = await cliResponse(port, 'get ' + selected.baudKey);
+    const prefix = selected.baudKey + ' = ';
+    const values = reply.split(/\r?\n/).filter(line => line.startsWith(prefix));
+    if (values.length !== 1) throw new Error('Cannot verify the selected MSP baud rate.');
+    selected.baud = values[0].slice(prefix.length);
+  }
+  const uart = checkedUart(selected);
+  log(`Betaflight detected. Enabling passthrough on UART${uart}.`);
+  await port.write(encoder.encode(`serialpassthrough ${selected.target} 115200 rxtx\r\n`));
   let text = ''; const deadline = performance.now() + 3000;
   while (performance.now() < deadline) { text += new TextDecoder().decode(await port.read(100)); if (text.includes('Forwarding')) return uart; if (text.length > 65536) break; }
   throw new TimeoutError('Betaflight did not confirm passthrough. If it is active, select “Already in passthrough mode” and reconnect.');

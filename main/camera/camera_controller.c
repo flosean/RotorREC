@@ -19,6 +19,7 @@
 #include "dji/dji_rs_sdk.h"
 #endif
 #include <stdatomic.h>
+#include "camera_picker.h"
 #include "recording_feedback.h"
 #include "dji/dji_nano.h"
 #include "camera_telemetry.h"
@@ -29,6 +30,7 @@ static camera_telemetry_t s_telemetry;
 static uint32_t s_feedback_generation;
 static uint32_t s_manual_sequence;
 static bool s_manual_target;
+static bool s_manual_pairing;
 static uint8_t s_stop_countdown;
 static atomic_flag s_request_lock = ATOMIC_FLAG_INIT;
 static portMUX_TYPE s_feedback_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -83,7 +85,7 @@ static esp_err_t dispatch_recording(bool recording)
     if (s_selected == CAMERA_PROTOCOL_DJI_NANO) return dji_nano_request_recording(recording);
     camera_controller_state_t state;
     camera_controller_get_state(&state);
-    if (!camera_can_request_recording(&state) || !take_command()) return ESP_ERR_INVALID_STATE;
+    if (!camera_can_set_recording(&state, recording) || !take_command()) return ESP_ERR_INVALID_STATE;
     if (xTaskCreate(set_recording_task, "camera_record", 4096,
                     (void *)(uintptr_t)recording, 5, NULL) != pdPASS) {
         s_command_busy = false;
@@ -102,7 +104,7 @@ static esp_err_t recording_request(bool recording, bool manual, uint32_t sequenc
     camera_controller_state_t before;
     camera_controller_get_state(&before);
     esp_err_t result = ESP_ERR_INVALID_STATE;
-    if (s_initialized && !management_active() && camera_can_request_recording(&before)) {
+    if (s_initialized && !management_active() && camera_can_set_recording(&before, recording)) {
         bool old_pending = false;
         uint8_t old_remaining = 0;
         esp_err_t loaded = management_stop_load(&old_pending, &old_remaining);
@@ -119,6 +121,7 @@ static esp_err_t recording_request(bool recording, bool manual, uint32_t sequenc
     if (manual && result == ESP_OK) {
         ++s_manual_sequence;
         s_manual_target = recording;
+        s_manual_pairing = false;
         s_stop_countdown = 0;
     }
     portEXIT_CRITICAL(&s_feedback_mux);
@@ -190,8 +193,11 @@ static void reconnect_task(void *argument)
         if (s_dji_worker == DJI_PAIR_QUEUED) break;
         last_attempt = xTaskGetTickCount();
 
+        if (picker_link_begin(false, NULL) == PICK_BLOCKED) continue;
         ble_set_reconnect_target(address, address_type);
-        if (connect_logic_ble_connect(true) != 0) continue;
+        int connected = connect_logic_ble_connect(true);
+        picker_link_end();
+        if (connected != 0) continue;
         if (s_dji_worker == DJI_RECONNECTING && dji_action2_begin_session() == ESP_OK) {
             for (int i = 0; i < 100 && s_dji_worker == DJI_RECONNECTING && !dji_action2_is_ready() &&
                             s_ble_profile.connection_status.is_connected; ++i) {
@@ -230,11 +236,21 @@ static void start_reconnect(void)
 
 static void pair_camera(bool use_saved)
 {
+    bool explicit_pair = s_dji_worker == DJI_PAIR_QUEUED;
     if (!take_command()) {
+        if (explicit_pair) picker_finish(false, false);
         s_dji_worker = DJI_IDLE;
         return;
     }
+    uint8_t peer[7];
+    picker_link_t pick = picker_link_begin(explicit_pair, peer);
     s_dji_worker = DJI_IDLE;
+    if (pick == PICK_BLOCKED) {
+        if (explicit_pair) picker_finish(false, false);
+        s_command_busy = false;
+        return;
+    }
+    bool targeted = pick == PICK_SELECTED;
     s_last_command_result = 0;
     s_protocol = CAMERA_PROTOCOL_NONE;
 
@@ -249,11 +265,20 @@ static void pair_camera(bool use_saved)
     else dji_rs_sdk_reset();
     s_phase = CAMERA_PHASE_SCANNING;
     bool remembered = use_saved && s_selected == CAMERA_PROTOCOL_DJI_RSDK && s_rs_saved;
-    if (remembered) ble_set_reconnect_target(s_rs_profile, s_rs_profile[6]);
-    if (connect_logic_ble_connect(remembered) != 0) {
+    if (targeted) ble_set_reconnect_target(peer, peer[6]);
+    else if (remembered) ble_set_reconnect_target(s_rs_profile, s_rs_profile[6]);
+    int connected = connect_logic_ble_connect(remembered || targeted);
+    ble_diagnostics_t remote;
+    ble_get_diagnostics(&remote);
+    if (connected != 0 || !picker_matches(s_ble_profile.remote_bda, remote.address_type)) {
         s_phase = s_ble_profile.connection_status.is_connected
             ? CAMERA_PHASE_GATT_MISMATCH
             : CAMERA_PHASE_SCAN_FAILED;
+        if (targeted) {
+            if (s_ble_profile.connection_status.is_connected) connect_logic_ble_disconnect();
+            picker_finish(false, false);
+        }
+        picker_link_end();
         s_command_busy = false;
         return;
     }
@@ -262,6 +287,18 @@ static void pair_camera(bool use_saved)
         s_pairing_code = (uint16_t)(esp_random() % 10000);
         s_phase = CAMERA_PHASE_VERIFYING;
         dji_rs_sdk_connect_result_t result = dji_rs_sdk_connect(s_pairing_code, remembered);
+        if (targeted && result == DJI_RSDK_CONNECT_READY) {
+            /* Subscription acknowledgement alone does not prove that status is arriving. */
+            camera_snapshot_t snapshot = {0};
+            for (unsigned i = 0; i < 80 && connect_logic_get_state() == PROTOCOL_CONNECTED; ++i) {
+                dji_rs_sdk_get_snapshot(&snapshot);
+                if (snapshot.valid) break;
+                vTaskDelay(pdMS_TO_TICKS(100));
+            }
+            if (!snapshot.valid || connect_logic_get_state() != PROTOCOL_CONNECTED ||
+                !picker_matches(s_ble_profile.remote_bda, remote.address_type))
+                result = DJI_RSDK_CONNECT_SUBSCRIBE_FAILED;
+        }
         s_protocol = CAMERA_PROTOCOL_DJI_RSDK;
         s_phase = result == DJI_RSDK_CONNECT_READY ? CAMERA_PHASE_READY :
                   result == DJI_RSDK_CONNECT_REJECTED ? CAMERA_PHASE_PAIR_REJECTED :
@@ -291,11 +328,29 @@ static void pair_camera(bool use_saved)
         } else {
             connect_logic_ble_disconnect();
         }
+        if (targeted) picker_finish(result == DJI_RSDK_CONNECT_READY, !s_rs_save_error);
     } else {
         s_protocol = CAMERA_PROTOCOL_DJI_ACTION2;
         s_phase = CAMERA_PHASE_ACTION2_SESSION;
-        if (dji_action2_begin_session() != ESP_OK) s_phase = CAMERA_PHASE_PAIR_REJECTED;
+        if (targeted) {
+            bool verified = false;
+            if (dji_action2_begin_selected() == ESP_OK) {
+                for (unsigned i = 0; i < 600 && s_ble_profile.connection_status.is_connected; ++i) {
+                    if (!picker_matches(s_ble_profile.remote_bda, remote.address_type)) break;
+                    if (dji_action2_confirm_selected()) { verified = true; break; }
+                    vTaskDelay(pdMS_TO_TICKS(100));
+                }
+            }
+            dji_action2_state_t active;
+            dji_action2_get_state(&active);
+            if (!verified) {
+                detach_action2();
+                s_phase = CAMERA_PHASE_PAIR_REJECTED;
+            }
+            picker_finish(verified, !active.profile_save_error);
+        } else if (dji_action2_begin_session() != ESP_OK) s_phase = CAMERA_PHASE_PAIR_REJECTED;
     }
+    picker_link_end();
     s_command_busy = false;
 }
 
@@ -317,7 +372,8 @@ static void auto_connect_task(void *argument)
         vTaskDelete(NULL);
         return;
     }
-    pair_camera(s_rs_saved);
+    if (s_dji_worker == DJI_IDLE && !management_active() && (s_rs_saved || !picker_used()))
+        pair_camera(s_rs_saved);
     /* The BLE callback only invalidates the link. Restore the full R SDK session
      * here, including approval, version query and status subscription. */
     while (s_selected == CAMERA_PROTOCOL_DJI_RSDK) {
@@ -448,6 +504,15 @@ esp_err_t camera_controller_request_pairing(void)
 {
     if (atomic_flag_test_and_set(&s_request_lock)) return ESP_ERR_INVALID_STATE;
     esp_err_t result = request_pairing();
+    if (result == ESP_OK) {
+        /* A pending STOP belongs to the previous camera. Invalidate any
+         * bridge snapshot taken before pairing cleared the stored intent. */
+        portENTER_CRITICAL(&s_feedback_mux);
+        ++s_manual_sequence;
+        s_manual_pairing = true;
+        s_stop_countdown = 0;
+        portEXIT_CRITICAL(&s_feedback_mux);
+    }
     atomic_flag_clear(&s_request_lock);
     return result;
 }
@@ -542,6 +607,7 @@ void camera_controller_get_state(camera_controller_state_t *state)
         state->record_result = s_record_feedback.result;
     state->manual_command_sequence = s_manual_sequence;
     state->manual_record_target = s_manual_target;
+    state->manual_pairing = s_manual_pairing;
     state->stop_delay_remaining = s_stop_countdown;
     state->stop_persistence_error = !management_stop_healthy();
     portEXIT_CRITICAL(&s_feedback_mux);

@@ -1,7 +1,8 @@
-/* Betaflight MSP API 1.47/1.48: explicit, user-triggered OSD installation only.
+/* Betaflight MSP API 1.47–1.49: read-only AUX detection and explicit OSD placement.
  * No RC, ARM, motor, receiver, port or general OSD configuration writes. */
+import {AuxDetector, AuxRetry, auxValues, modeRanges, recommendAux} from './aux-detection.mjs';
 export const MSP = Object.freeze({API: 1, VARIANT: 2, MODES: 34, OSD: 84, SET_OSD: 85,
-  STATUS: 101, BOXIDS: 119, CANVAS: 189, SAVE: 250});
+  STATUS: 101, RC: 105, BOXIDS: 119, CANVAS: 189, MODES_EXTRA: 238, SAVE: 250});
 const allowed = new Set(Object.values(MSP));
 const decoder = new TextDecoder();
 function crc8(bytes) {
@@ -35,6 +36,8 @@ export class MspParser {
   }
 }
 export function parseOsd(payload) {
+  // Custom Messages stay at 81–84. Optional items follow them, so locate
+  // profiles using the reported item, statistic and timer counts.
   const p = payload, v = new DataView(p.buffer, p.byteOffset, p.byteLength);
   if (p.length < 10 || !(p[0] & 1) || p[7] < 85 || p.length < 10 + p[7] * 2 + 2) throw new Error('The flight controller did not report all four Custom Message elements.');
   const allPositions = Array.from({length: p[7]}, (_, i) => v.getUint16(10 + i * 2, true));
@@ -86,11 +89,11 @@ export class FlightSetup {
   }
   async identity() {
     const api = await this.request(MSP.API), variant = decoder.decode(await this.request(MSP.VARIANT));
-    if (api.length !== 3 || api[0] !== 0 || api[1] !== 1 || ![47, 48].includes(api[2]) || variant !== 'BTFL')
-      throw new Error('This tool supports only Betaflight MSP API 1.47 and 1.48.');
+    if (api.length !== 3 || api[0] !== 0 || api[1] !== 1 || ![47, 48, 49].includes(api[2]) || variant !== 'BTFL')
+      throw new Error('This tool supports only Betaflight MSP API 1.47, 1.48 and 1.49.');
     return {variant, api: `1.${api[2]}`};
   }
-  async groundState() {
+  async modeIds() {
     const ids = [];
     for (let page = 0; page <= 4; page++) {
       const part = await this.request(MSP.BOXIDS, Uint8Array.of(page));
@@ -98,29 +101,53 @@ export class FlightSetup {
       ids.push(...part); if (part.length < 32) break;
     }
     if (new Set(ids).size !== ids.length || !ids.includes(0) || !ids.includes(27)) throw new Error('Could not verify the ARM and FAILSAFE mode IDs.');
+    return ids;
+  }
+  async groundState(ids) {
+    const map = ids ?? await this.modeIds();
     const p = await this.request(MSP.STATUS);
     const extra = p[15] & 15;
     if (p.length < 21 + extra || p[16 + extra] < 5) throw new Error('Incomplete flight controller status.');
     const active = id => {
-      const bit = ids.indexOf(id), byte = bit < 32 ? 6 + (bit >> 3) : 16 + ((bit - 32) >> 3);
+      const bit = map.indexOf(id), byte = bit < 32 ? 6 + (bit >> 3) : 16 + ((bit - 32) >> 3);
       if (bit >= 32 && ((bit - 32) >> 3) >= extra) throw new Error('Missing flight controller mode flags.');
       return !!(p[byte] & (1 << (bit & 7)));
     };
     const disabled = new DataView(p.buffer, p.byteOffset, p.byteLength).getUint32(17 + extra, true);
     if (active(0) || active(27) || (disabled & ((1 << 1) | (1 << 2) | (1 << 4))))
       throw new Error('Setup stopped. The flight controller is armed or in failsafe.');
+    if (ids) return {activeUsers: ids.filter(id => id >= 40 && id <= 43 && active(id))};
     return {armed: false, failsafe: false};
+  }
+  async detectAux(signal, progress, timeoutMs = 20000) {
+    const identity = await this.identity(), ids = await this.modeIds();
+    await this.groundState(ids);
+    const detector = new AuxDetector(), deadline = performance.now() + timeoutMs;
+    while (!signal.aborted && performance.now() < deadline) {
+      const values = auxValues(await this.request(MSP.RC));
+      const {activeUsers} = await this.groundState(ids);
+      if (signal.aborted || performance.now() >= deadline) break;
+      const result = detector.push(values, activeUsers);
+      if (result) {
+        const modes = modeRanges(await this.request(MSP.MODES), await this.request(MSP.MODES_EXTRA));
+        const current = await this.modeIds();
+        if (current.join() !== ids.join()) throw new Error('Flight controller mode map changed. Try again.');
+        await this.groundState(current);
+        if (signal.aborted) break;
+        return {...identity, ...result, ...recommendAux(result, ids, modes)};
+      }
+      progress(detector.phase, detector.index == null ? null : detector.index + 1, detector.on?.position);
+      await new Promise(resolve => setTimeout(resolve, 80));
+    }
+    if (signal.aborted) return null;
+    throw new AuxRetry('Detection timed out. Check the radio link and hold each switch position until prompted.');
   }
   async read() {
     const identity = await this.identity(), ground = await this.groundState();
     const osd = parseOsd(await this.request(MSP.OSD)), canvas = await this.request(MSP.CANVAS);
     if (canvas.length !== 2 || canvas[0] < 16 || canvas[0] > 63 || canvas[1] < 4 || canvas[1] > 31)
       throw new Error('Invalid OSD canvas size.');
-    const rawModes = await this.request(MSP.MODES);
-    if (rawModes.length % 4) throw new Error('Incomplete Betaflight Modes data.');
-    const modes = [];
-    for (let i = 0; i < rawModes.length; i += 4) if (rawModes[i + 2] < rawModes[i + 3])
-      modes.push({id: rawModes[i], aux: rawModes[i + 1] + 1, low: 900 + rawModes[i + 2] * 25, high: 900 + rawModes[i + 3] * 25});
+    const modes = modeRanges(await this.request(MSP.MODES));
     return {...identity, ...ground, ...osd, canvas: {cols: canvas[0], rows: canvas[1]}, modes};
   }
   async apply(snapshot, rows) {

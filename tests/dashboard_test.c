@@ -47,6 +47,10 @@ int main(void)
     state.warnings = CAMERA_WARN_SD_FULL;
     dashboard_refresh(&state, false);
     assert(!strcmp(s_record_label->text, "!SD FULL"));
+    state.warnings = CAMERA_WARN_CHECK_STORAGE;
+    dashboard_refresh(&state, false);
+    assert(!strcmp(s_record_label->text, "!CHECK STORAGE"));
+    assert(!strcmp(s_spec_label->text, "CAMERA IS RECORDING") && camera_can_request_recording(&state));
     state.record_result = CAMERA_RECORD_STOP_FAILED;
     dashboard_refresh(&state, false);
     assert(!strcmp(s_record_label->text, "!NOT STOPPED"));

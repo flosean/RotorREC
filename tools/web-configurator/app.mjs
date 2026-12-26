@@ -1,5 +1,5 @@
 import { Client, CMD, decodeSettings, decodeControl, enterPassthrough, loadPackage, sleep, updateProblem } from './protocol.mjs';
-import { modes, pairingBlock, sampleLayout, settingsPolicy } from './setup.mjs';
+import { modes, pairingBlock, sampleLayout, settingsPolicy, osdFields, supportsField, controlHistory } from './setup.mjs';
 import { SerialTransport } from './serial.mjs';
 import { HttpTransport } from './http.mjs';
 
@@ -56,8 +56,20 @@ const presets = new Map([
 const layoutInputs = Array.from({ length: 4 }, (_, i) => $('layout-' + i));
 layoutInputs.forEach((input, i) => {
   const preset = $('preset-' + i);
-  for (const name of presets.keys()) preset.add(new Option(name));
+  const replace = document.createElement('optgroup'), insert = document.createElement('optgroup');
+  replace.label = 'Replace line'; insert.label = 'Insert at cursor';
+  for (const name of presets.keys()) replace.append(new Option(name));
+  for (const [name, label] of Object.entries(osdFields)) insert.append(new Option(label, '{' + name + '}'));
+  preset.append(replace, insert);
   preset.onchange = () => {
+    if (preset.value.startsWith('{')) {
+      const next = input.value.slice(0, input.selectionStart) + preset.value + input.value.slice(input.selectionEnd);
+      if (next.length <= input.maxLength) input.setRangeText(preset.value, input.selectionStart, input.selectionEnd, 'end');
+      input.focus();
+      renderLayout();
+      if (next.length > input.maxLength) $('clip-hint').textContent = 'Line ' + (i + 1) + ' is full. Shorten it before inserting this field.';
+      return;
+    }
     const value = presets.get(preset.value);
     if (value === null) { input.focus(); input.select(); return; }
     input.value = value;
@@ -65,21 +77,32 @@ layoutInputs.forEach((input, i) => {
   };
   input.oninput = renderLayout;
 });
+$('scenario').onchange = renderLayout;
 
 function renderLayout() {
   const count = Number($('osd').value);
-  const preview = sampleLayout(layoutInputs.map(field => field.value), count, Number($('camera').value), current?.action2_controls === 1);
+  const camera = Number($('camera').value), extended = current?.action2_controls === 1;
+  const preview = sampleLayout(layoutInputs.map(field => field.value), count, camera, extended, $('scenario').value);
   const notes = [];
-  preview.forEach(({error, clipped}, i) => {
+  preview.forEach(({error, overflow, protectedLine, unsupported}, i) => {
     const field = layoutInputs[i];
     field.parentElement.hidden = i >= count && !error;
     field.setCustomValidity(error || '');
-    $('preset-' + i).value = [...presets].find(([, value]) => value === field.value)?.[0] ?? 'Custom';
+    const preset = $('preset-' + i);
+    for (const option of preset.options) {
+      const token = presets.get(option.value) ?? option.value;
+      if (/^\{[a-z_]+\}$/.test(token)) option.disabled = !supportsField(token.slice(1, -1), camera, extended);
+    }
+    preset.value = [...presets].find(([, value]) => value === field.value)?.[0] ?? 'Custom';
     if (error) notes.push('Line ' + (i + 1) + ' · ' + error);
-    else if (clipped && i < count) notes.push('Line ' + (i + 1) + ' is cut off after 16 characters.');
+    else if (i < count) {
+      if (protectedLine) notes.push('Line 1 is reserved for this alert.');
+      if (overflow) notes.push('Line ' + (i + 1) + ' exceeds 16 characters. Hidden “' + overflow + '”');
+      if (unsupported.length) notes.push('Line ' + (i + 1) + ' · Unavailable on this camera ' + unsupported.join(' '));
+    }
   });
   $('osd-preview').textContent = preview.slice(0, count).map(row => row.text ?? 'Invalid field').join('\n');
-  $('clip-hint').textContent = notes.join(' ');
+  $('clip-hint').textContent = notes.join('\n');
   $('lines-hint').textContent = 'Position Custom Messages 1–' + count + ' in Betaflight.';
 }
 
@@ -147,11 +170,15 @@ function renderControls() {
   $('reset-controls').disabled = unavailable || current?.reset_capable !== 1;
   $('reset-device').disabled = locked || !current || !$('reset-confirm').checked;
   const block = pairingBlock(current, selected);
+  const picker = current?.telemetry?.picker_version === 1;
+  $('pair').textContent = picker ? 'Find cameras' : 'Pair camera';
   $('pair').disabled = unavailable || !!block;
-  $('pair-hint').textContent = block || (current.profile_save_error ? profileWarning : current.phase === 7 ?
+  $('pair-hint').textContent = block || (picker ?
+    'Put the new camera in pairing mode, then choose it from the nearby list. Searching keeps your saved pairing.' :
+    (current.profile_save_error ? profileWarning : current.phase === 7 ?
     'Camera connected. Skip pairing unless you want to replace it.' :
     'Let a saved camera reconnect. For a new pairing, put only the intended camera in pairing mode and watch its screen.') +
-    (selected === 3 ? ' A new search clears the saved GoPro pairing.' : '');
+    (selected === 3 ? ' A new search clears the saved GoPro pairing.' : ''));
   $('package').disabled = busy;
   const problem = current && pkg ? updateProblem(pkg, current) : '';
   $('package-error').textContent = problem;
@@ -167,6 +194,13 @@ function showInfo(value, populate) {
   $('board').textContent = value.board.replace('rotorrec_', '').toUpperCase(); $('version').textContent = value.version;
   const nano = value.camera === NANO, action2 = value.camera === ACTION2;
   const telemetry = value.telemetry;
+  $('control-history').hidden = false;
+  $('control-snapshot').replaceChildren();
+  for (const [name, text] of controlHistory(value)) {
+    const term = document.createElement('dt'), detail = document.createElement('dd');
+    term.textContent = name; detail.textContent = text;
+    $('control-snapshot').append(term, detail);
+  }
   $('phase').textContent = value.profile_save_error && value.phase === 11 ? 'Profile not saved' :
     nano && value.phase === 4 ? 'Connecting to Osmo Nano' : phases[value.phase] ?? 'Unknown state';
   $('battery').textContent = value.battery_valid ? `${value.battery}%` : 'Unknown';
@@ -191,6 +225,7 @@ function showInfo(value, populate) {
   $('pending').textContent = messages.join(' ');
   $('preflight-status').textContent = value.wifi_active ?
     'Exit Wi-Fi when finished. Check recording and the OSD on the hardware.' :
+    telemetry?.storage_block ? 'New recordings are blocked. Check camera storage before the next clip.' :
     'After the FC power cycle, verify that the OSD updates and the camera starts and stops recording.';
   const duration = seconds => seconds == null ? 'unknown' : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
   const storage = nano ? 'Internal free space' : action2 ? 'Free space' : 'SD free space';
@@ -207,7 +242,11 @@ function showInfo(value, populate) {
       telemetry.hilights != null && 'HiLight ' + telemetry.hilights].filter(Boolean);
     if (details.length) $('camera-telemetry').textContent += ' · ' + details.join(' · ');
   }
-  const warnings = [[1, 'No SD card'], [2, 'SD card full'], [4, 'SD card format error'], [8, 'SD card writes too slow'], [16, 'Switch to video mode'], [32, 'Camera too hot'], [64, 'Camera too cold'], [128, 'Low recording time remaining'], [256, 'Low camera battery'], [512, 'Wake the camera'], [1024, 'Pre-recording only. Recording has not started'], [2048, 'Internal storage full'], [4096, 'Storage full']];
+  const warnings = [[1, 'No SD card'], [2, 'SD card full'], [4, 'SD card format error'], [8, 'SD card writes too slow'],
+    [8192, 'Check camera storage (zero free space)'], [16384, 'SD card busy'], [32768, 'SD card changed'],
+    [16, 'Switch to video mode'], [32, 'Camera too hot'], [64, 'Camera too cold'], [128, 'Low recording time remaining'],
+    [256, 'Low camera battery'], [512, 'Wake the camera'], [1024, 'Pre-recording only. Recording has not started'],
+    [2048, 'Internal storage full'], [4096, 'Storage full']];
   $('camera-warnings').textContent = warnings.filter(([bit]) => telemetry?.warnings & bit).map(([, text]) => text).join(' · ');
   // A restart after saving one section must not discard drafts in the others.
   if (populate === 'all' || populate === 'layout')
@@ -236,6 +275,8 @@ function showInfo(value, populate) {
 async function closeConnection(sendExit = true) {
   if (client && sendExit && !client.uncertain) { try { await client.request(CMD.EXIT, undefined, 300, 1); } catch {} }
   client = null; current = null;
+  $('control-history').hidden = true;
+  $('control-snapshot').replaceChildren();
   $('reset-confirm').checked = $('direct').checked = false;
   updateTransportLabel();
   for (const id of ['board', 'version', 'phase', 'battery']) $(id).textContent = '—';
@@ -343,7 +384,62 @@ $('save-settings').addEventListener('click', () => {
     result('Settings saved and verified after restart.', 'success');
   });
 });
+async function pickCamera() {
+  const dialog = $('picker'), options = $('nearby'), choose = $('choose-camera');
+  options.replaceChildren();
+  choose.disabled = true;
+  let index = -1, started = false, confirmed = false, list;
+  $('scan-status').textContent = 'Searching for ' + $('camera').selectedOptions[0].text + '…';
+  $('cancel-scan').onclick = () => dialog.close();
+  choose.onclick = () => { confirmed = index >= 0; dialog.close(); };
+  dialog.showModal();
+  try {
+    await client.request(CMD.SCAN);
+    started = true;
+    const deadline = performance.now() + 85000;
+    while (dialog.open && performance.now() < deadline) {
+      const scan = await client.nearby();
+      if (!dialog.open) break;
+      if (scan.state === 'ready' && !list) {
+        list = scan;
+        if (!scan.cameras.length) return result('No matching cameras found. Wake the camera, enable pairing and try again.');
+        $('scan-status').textContent = 'Select one camera. Strongest signals appear first.';
+        scan.cameras.forEach((c, i) => {
+          const label = document.createElement('label'), button = document.createElement('input');
+          button.type = 'radio'; button.name = 'peer'; button.value = String(i);
+          button.onchange = () => { index = i; choose.disabled = false; };
+          const name = document.createElement('strong'), details = document.createElement('small');
+          name.textContent = c.name || 'Unnamed camera';
+          details.textContent = c.address + (c.type ? ' · Random' : ' · Public') + ' · ' + c.rssi + ' dBm';
+          name.append(details); label.append(button, name); options.append(label);
+        });
+      } else if ((list && scan.id !== list.id) || !['waiting', 'scanning', 'ready'].includes(scan.state)) {
+        return result('The scan ended. Check the camera and search again.', 'error');
+      }
+      await sleep(500);
+    }
+  } finally {
+    dialog.close();
+    if (started && !confirmed && client && !client.uncertain) await client.request(CMD.CANCEL_SCAN);
+  }
+  if (!confirmed) return result('Search cancelled or expired. No camera was selected.');
+  await client.chooseCamera(list, index);
+  result('Pairing with ' + list.cameras[index].address + '. Check the camera for an approval prompt.');
+  const deadline = performance.now() + 140000;
+  while (performance.now() < deadline) {
+    await sleep(1000);
+    const status = await client.nearby();
+    const value = await client.info(); showInfo(value);
+    if (status.id !== list.id) break;
+    if (status.state === 'save_error') return result(profileWarning, 'error');
+    if (status.state === 'failed') return result('Selected camera not verified. The previous pairing was kept. Check the camera and try again.', 'error');
+    if (status.state === 'saved') return result('Verified and saved ' + list.cameras[index].address + '. Check reconnection after restart.', 'success');
+    if (!['queued', 'pairing'].includes(status.state)) break;
+  }
+  result('Pairing outcome unconfirmed. Check camera status before trying again.', 'error');
+}
 $('pair').addEventListener('click', () => run(async () => {
+  if (current.telemetry?.picker_version === 1) return pickCamera();
   if (current.camera === 3 && !window.confirm('Start a new GoPro search? This clears the saved GoPro pairing and Bluetooth bond.')) return;
   await client.request(CMD.PAIR); result('Pairing for up to 120 seconds. Watch for a prompt on the camera.');
   const deadline = performance.now() + 120000;

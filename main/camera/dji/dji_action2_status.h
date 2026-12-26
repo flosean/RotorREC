@@ -17,6 +17,7 @@ typedef struct {
     a2_query_t mode_query, format_query, space_query;
     uint32_t mode_ms, format_ms, space_ms, battery_ms;
     bool has_mode, has_format, has_space, has_battery;
+    bool space_supported; /* Retain capability when a mode change invalidates the values. */
     uint8_t mode, resolution, fps, battery;
     uint32_t total_mb, free_mb, remaining_s;
     uint16_t mv;

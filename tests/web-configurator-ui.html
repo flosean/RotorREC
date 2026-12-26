@@ -44,12 +44,32 @@ const state = { product: 'RotorREC', board: 'rotorrec_esp32c3', protocol: 1, lay
   recording: 0, recording_valid: 1, saving: 0, battery: 75, battery_valid: 1, storage_error: 0,
   gopro_controls: 1, settings_raw: 0x01000050, saved_settings_raw: 0x01000050, control_raw: 0x01400328, saved_control_raw: 0x01400328 };
 const requests = [];
+const cli = new Map([
+  ['#', ''],
+  ['version', '# Betaflight / STM32\r\n# '],
+  ['serial', 'set msp_2_uart = UART3\r\n# '],
+  ['get msp_2_baud', 'msp_2_baud = 115200\r\n# '],
+  ['serialpassthrough UART3 115200 rxtx', 'Forwarding, power cycle to exit.']
+]);
 let extraTelemetry = {};
+let pickerState = 'idle', outcome = 'saved', choice;
+const nearby = [
+  {name: 'Twin <b>', address: 'AA:22:33:44:55:66', type: 0, rssi: -33},
+  {name: 'Twin <b>', address: 'BB:22:33:44:55:66', type: 1, rssi: -51}
+];
 let selectedCamera = 2, offset = 0, committed = false, cancelled = false, deviceSession = 0, deviceSequence = -1, cancelOnData = false;
 const port = {
   async open() {
     this.readable = new ReadableStream({ start: controller => { this.controller = controller; } });
     this.writable = new WritableStream({ write: async wire => {
+      if (!wifiTest && cli.size) {
+        const command = new TextDecoder().decode(wire).trim();
+        if (command !== cli.keys().next().value) throw Error('Unexpected CLI command: ' + command);
+        const reply = cli.get(command);
+        cli.delete(command);
+        if (reply) this.controller.enqueue(utf8.encode(reply));
+        return;
+      }
       const [packet] = new Parser().feed(wire); if (!packet) throw Error('Invalid host packet');
       requests.push(packet.command);
       if (packet.command === CMD.HELLO) { deviceSession = packet.session; deviceSequence = -1; }
@@ -57,6 +77,12 @@ const port = {
       deviceSequence = packet.sequence;
       const data = new DataView(packet.payload.buffer, packet.payload.byteOffset, packet.payload.byteLength);
       if (packet.command === CMD.CAMERA) selectedCamera = packet.payload[0];
+      if (packet.command === CMD.SCAN) pickerState = 'ready';
+      if (packet.command === CMD.CANCEL_SCAN) pickerState = 'idle';
+      if (packet.command === CMD.CHOOSE) {
+        choice = [data.getUint32(0, true), data.getUint8(4)];
+        pickerState = outcome;
+      }
       if (packet.command === CMD.SETTINGS) {
         state.saved_settings_raw = data.getUint32(0, true);
         if (packet.payload.length === 8) state.saved_control_raw = data.getUint32(4, true);
@@ -75,6 +101,8 @@ const port = {
       layouts.set(encodeLayout(state.saved_osd_layout ?? ['', '', '', '']), 257);
       const json = [CMD.HELLO, CMD.INFO].includes(packet.command) ? utf8.encode(JSON.stringify({...state, telemetry_version: 1, osd_layout_version: 1})) :
         packet.command === CMD.WIFI_INFO ? utf8.encode(JSON.stringify({ssid: 'RotorREC-test', password: 'test-only', url: 'http://192.168.4.1'})) :
+        packet.command === CMD.NEARBY ? utf8.encode(JSON.stringify({id: 987, state: pickerState,
+          cameras: pickerState === 'ready' ? nearby : []})) :
         packet.command === CMD.OSD_LAYOUT ? layouts :
         packet.command === CMD.TELEMETRY ? utf8.encode(JSON.stringify({record_time: 70, record_time_estimated: 1,
           remain_time: null, remain_capacity: 0, parameters: '4K 60', warnings: state.camera === 4 ? 2048 : 3,
@@ -151,10 +179,24 @@ try {
   if (!wifiTest) {
     $('uart').value = '21'; await click('connect');
     check(picks === 0, 'invalid UART blocked before opening the USB picker');
-    $('uart').value = '';
+    $('uart').value = '3';
   }
-  $('direct').checked = true; await click('connect');
+  $('direct').checked = wifiTest; await click('connect');
+  if (!wifiTest) check(cli.size === 0 && requests[0] === CMD.HELLO, 'named UART and verified MSP baud before HELLO');
   check(!$('disconnect').disabled && $('camera').value === '2', 'connect reads actual camera and status');
+  check($('control-snapshot').textContent.includes('Unavailable'), 'older firmware does not invent a control history');
+  state.user_mode_id = 40;
+  extraTelemetry = {history: {input: 'waiting_low', fc_age_s: 23, user: 1, armed: 0, pending: 'stop',
+    uart_tx: 1, uart_rx: 0, swapped: 1, msp: 1,
+    request: 0, request_age_s: 29, camera: 'standby', camera_age_s: 0, issue: '!NOT STOPPED',
+    issue_age_s: 26, issue_warning: '!CAM TOO HOT', osd: 'no_ack', ack_age_s: 25}};
+  await click('refresh');
+  check(!$('control-history').hidden && ['Stop failed', 'USER1 high', '23 s ago', 'Stop unconfirmed',
+    'No acknowledgement', '!CAM TOO HOT', '25 s ago'].every(t => $('control-snapshot').textContent.includes(t)),
+    'history distinguishes old input, a prior stop failure and an unacknowledged OSD write');
+  check(/TX GPIO1.*RX GPIO0.*Swapped.*Betaflight identified/.test($('control-snapshot').textContent),
+    'UART diagnostics identify swapped module GPIOs and prior Betaflight handshake');
+  extraTelemetry = {};
   if (wifiTest) check(win.getComputedStyle($('direct').closest('label')).display === 'none' &&
     $('pair-hint').textContent.includes('Exit Wi-Fi'), 'Wi-Fi hides USB controls and explains how to pair');
   check($('camera-telemetry').textContent.includes('about 1:10') && $('camera-telemetry').textContent.includes('Time left unknown') &&
@@ -179,6 +221,25 @@ try {
   $('layout-0').value = '0123456789abcdef{state}'; $('layout-0').dispatchEvent(new win.Event('input'));
   check($('clip-hint').textContent.includes('16') && $('osd-preview').textContent.startsWith('0123456789abcdef\n'), 'sample warns when a line is clipped');
   const beforeLayout = requests.length;
+  function selectExample(key) { $('scenario').value = key; $('scenario').dispatchEvent(new win.Event('change')); }
+  check($('clip-hint').textContent.includes('CAM REC'), 'preview identifies exactly what was clipped');
+  for (const [key, first] of [['hot','!CAM TOO HOT'], ['starting','REC STARTING'], ['low','!LOW CAM BAT'],
+    ['failed','!NOT STOPPED'], ['countdown','REC STOP IN 5S']]) {
+    selectExample(key);
+    check($('osd-preview').textContent.startsWith(first + '\n') && $('clip-hint').textContent.includes('reserved'),
+      key + ' overrides custom first line');
+  }
+  check($('layout-0').value === '0123456789abcdef{state}', 'examples leave drafts intact');
+  $('layout-0').value = 'A B'; $('layout-0').setSelectionRange(1, 2);
+  $('preset-0').value = '{elapsed}'; $('preset-0').dispatchEvent(new win.Event('change'));
+  check($('layout-0').value === 'A{elapsed}B' && $('layout-0').selectionStart === 10, 'insert preserves text around selection');
+  check($('preset-0').querySelector('[value="{tags}"]').disabled, 'unavailable fields are disabled');
+  $('layout-0').value = '';
+  for (const [key, first] of [['saving','CAM BUSY'], ['offline','CAM NO LINK'], ['standby','CAM STANDBY'], ['recording','CAM REC']]) {
+    selectExample(key);
+    check($('osd-preview').textContent.startsWith(first + '\n'), 'example ' + key);
+  }
+  check(requests.length === beforeLayout, 'preview and field insertion send no commands');
   $('layout-0').value = '{bad}'; await click('save-layout');
   check(requests.length === beforeLayout && !$('disconnect').disabled && $('clip-hint').textContent.includes('Line 1'),
     'bad template shows the row and preserves the session without writing');
@@ -246,7 +307,14 @@ try {
   check(decodeControl(state.control_raw).record_mode === 3 && decodeControl(state.control_raw).stop_delay_seconds === 12 &&
     !decodeControl(state.control_raw).auto_stop, 'recording mode, delay and automation saved and verified');
   await navigate('connection');
+  for (const [warnings, reason] of [[8192, 'Check camera storage'], [16384, 'SD card busy'], [32768, 'SD card changed']]) {
+    extraTelemetry = {warnings, storage_block: 1};
+    await click('refresh');
+    check($('camera-warnings').textContent.includes(reason) &&
+      $('preflight-status').textContent.includes(wifiTest ? 'Exit Wi-Fi' : 'New recordings are blocked'), reason);
+  }
   state.record_result = 4; await click('refresh');
+  extraTelemetry = {};
   check($('device-status').textContent.includes('has not stopped'), 'failed STOP remains explicit in the real GUI');
   state.record_result = 0;
   state.camera_busy = 1; await click('refresh');
@@ -271,7 +339,47 @@ try {
     check($('result').className === 'error' && $('result').textContent.includes('Could not save') && !$('disconnect').disabled,
       'a live connection cannot mask a profile write failure');
     state.profile_save_error = 0;
-    await click('pair'); check($('result').textContent.includes('Camera paired and connected'), 'pairing waits for confirmed state'); }
+    await click('pair'); check($('result').textContent.includes('Camera paired and connected'), 'pairing waits for confirmed state');
+    extraTelemetry = {picker_version: 1};
+    await click('refresh');
+    const start = requests.length;
+    async function openPicker() {
+      $('pair').click();
+      await until(() => $('picker').open && $('nearby').querySelectorAll('input').length === 2);
+    }
+    await openPicker();
+    check($('choose-camera').disabled && !$('nearby').querySelector(':checked') &&
+      !$('nearby').querySelector('b') && $('nearby').textContent.includes('BB:22:33:44:55:66'),
+      'same-name peers use literal text and require explicit selection');
+    const previousWidth = frame.style.width;
+    for (const width of [320, 390, 720, 1360]) {
+      frame.style.width = width + 'px';
+      const rect = $('picker').getBoundingClientRect();
+      check(rect.left >= 0 && rect.right <= win.innerWidth + 1 &&
+        $('picker').scrollWidth <= $('picker').clientWidth && $('nearby').scrollWidth <= $('nearby').clientWidth,
+        'picker fits ' + width + 'px');
+    }
+    frame.style.width = previousWidth;
+    await click('cancel-scan');
+    check(pickerState === 'idle' && !choice, 'cancelling the scan sends no pairing request');
+    await openPicker();
+    $('nearby').querySelector('input').click();
+    pickerState = 'idle';
+    await until(() => !$('picker').open && !$('disconnect').disabled);
+    check(!choice && $('result').textContent.includes('scan ended'), 'expired scan cannot submit a selection');
+    for (outcome of ['failed', 'save_error', 'saved']) {
+      await openPicker();
+      $('nearby').querySelectorAll('input')[1].click();
+      await click('choose-camera');
+      check(choice?.[0] === 987 && choice?.[1] === 1 && !requests.slice(start).includes(CMD.PAIR) &&
+        $('result').textContent.includes({failed: 'not verified', save_error: 'Could not save', saved: 'BB:22:33:44:55:66'}[outcome]),
+        'explicit weaker camera selection reports ' + outcome + ' even with prior READY link');
+    }
+    nearby.length = 0;
+    await click('pair');
+    check($('result').textContent.includes('No matching cameras') && pickerState === 'idle', 'empty scan leaves the device idle');
+    extraTelemetry = {};
+  }
   await navigate('tools');
   check($('reset-device').disabled, 'reset requires explicit deletion confirmation');
   $('reset-confirm').checked = true; $('reset-confirm').dispatchEvent(new win.Event('change'));
@@ -307,7 +415,8 @@ try {
   if (!wifiTest) {
     port.controller.error(new Error('simulated USB removal'));
     await click('refresh'); check(!$('connect').disabled && $('flash').disabled, 'USB read failure unlocks reconnect and disables device actions');
-    check(!$('camera-telemetry').textContent && !$('camera-warnings').textContent && !$('preflight-status').textContent,
+    check(!$('camera-telemetry').textContent && !$('camera-warnings').textContent && !$('preflight-status').textContent &&
+      $('control-history').hidden && !$('control-snapshot').textContent,
       'USB failure clears stale telemetry and preflight hints');
     $('direct').checked = true; await click('connect');
   }

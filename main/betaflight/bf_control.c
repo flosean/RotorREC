@@ -110,7 +110,7 @@ bf_record_action_t bf_record_policy_step(bf_record_policy_t *p, uint32_t now_ms,
         p->stable = active;
         p->pending = true;
     }
-    if (!p->pending || !camera_can_request_recording(camera)) return BF_RECORD_NONE;
+    if (!p->pending || !camera_can_set_recording(camera, active)) return BF_RECORD_NONE;
     /* One explicit set request per stable edge. Never retry a blind toggle. */
     p->pending = false;
     if (camera->recording == active) return BF_RECORD_NONE;
@@ -122,6 +122,7 @@ void bf_automation_manual(bf_automation_t *p, uint32_t now, bool target)
     /* The physical/manual command already went to the camera. Keep its intent,
      * but do not let an ARM start undo an intentional manual stop. */
     p->user.pending = false;
+    p->user_stop_deferred = false;
     p->intent_valid = !target;
     p->target = target;
     p->stop_delay_active = false;
@@ -183,18 +184,39 @@ bf_record_action_t bf_automation_step(bf_automation_t *p, uint32_t now,
     if (s->record_mode == RR_RECORD_USER) {
         bool was_high = p->user.stable;
         bf_record_action_t action = bf_record_policy_step(&p->user, now, valid && !mode->failsafe, mode->active, c);
+        /* Commit the debounced falling edge even if the camera is offline.
+         * The bridge persists the intent separately from transient FC samples. */
+        if (was_high && p->user.pending && !p->user.stable) {
+            p->user.pending = false;
+            p->user_stop_deferred = true;
+            p->intent_valid = true;
+            p->target = false;
+            p->attempted = false;
+        }
         /* A new high edge supersedes even a durable STOP while the camera
          * is unavailable or already recording. A high boot level is not an edge. */
         if (!was_high && p->user.stable) {
+            p->user_stop_deferred = false;
             p->intent_valid = false;
             p->stop_delay_active = false;
         }
         if (action != BF_RECORD_NONE) {
+            p->user_stop_deferred = false;
             p->intent_valid = action == BF_RECORD_STOP;
             p->target = action == BF_RECORD_START;
             p->stop_delay_active = false;
             p->attempted = true; p->attempted_ms = now;
             return action;
+        }
+        /* After FC signal loss, recheck the switch before delivering a
+         * deferred STOP. A stable HIGH cancels it without starting a clip. */
+        if (p->user_stop_deferred && !p->user.low_seen) {
+            if (p->user.sample_valid && p->user.candidate &&
+                (uint32_t)(now - p->user.since_ms) >= 200) {
+                p->intent_valid = false;
+                p->user_stop_deferred = false;
+            }
+            return BF_RECORD_NONE;
         }
         /* Do not retry the previous STOP while a new high edge is settling. */
         if (p->user.low_seen && p->user.candidate && !p->user.stable) return BF_RECORD_NONE;
@@ -246,7 +268,8 @@ bf_record_action_t bf_automation_step(bf_automation_t *p, uint32_t now,
         if (bf_stop_delay_remaining(p, now, s)) return BF_RECORD_NONE;
         p->stop_delay_active = false;
     }
-    if (!p->intent_valid || !ready) return BF_RECORD_NONE;
+    if (!p->intent_valid || !camera_can_set_recording(c, p->target)) return BF_RECORD_NONE;
+    p->user_stop_deferred = false;
     if (c->recording == p->target) {
         if (!p->target) p->intent_valid = false;
         return BF_RECORD_NONE;

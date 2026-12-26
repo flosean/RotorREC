@@ -5,8 +5,49 @@
 #include "betaflight/bf_control.h"
 #include "ui/status_indicator.h"
 
+static void storage_guards(void)
+{
+    rr_settings_t settings = rr_settings_defaults(40);
+    settings.heads_up_warnings = false;
+    settings.low_remaining_seconds = 0;
+    rr_osd_layout_t layout = {.version = 1, .rows = {"SAFE"}};
+    for (int p = CAMERA_PROTOCOL_DJI_RSDK; p <= CAMERA_PROTOCOL_DJI_NANO; ++p) {
+        camera_telemetry_t m = {0};
+        camera_controller_state_t s = {.protocol = (camera_protocol_t)p, .phase = CAMERA_PHASE_READY,
+            .recording_valid = true, .snapshot = {.valid = true, .remain_capacity_valid = true}};
+        camera_telemetry_apply(&m, 0, &settings, &s);
+        assert(s.warnings == CAMERA_WARN_CHECK_STORAGE && !camera_can_request_recording(&s));
+        bf_osd_state_t osd = {0};
+        char lines[4][17];
+        s.record_result = CAMERA_RECORD_START_FAILED;
+        bf_camera_osd_layout(&s, &settings, &osd, &layout, lines);
+        assert(!strcmp(lines[0], "!CHECK STORAGE"));
+        s.recording = true;
+        s.record_result = CAMERA_RECORD_STOP_FAILED;
+        assert(camera_can_request_recording(&s) && !strcmp(camera_alert(&s), "!NOT STOPPED"));
+        s.record_result = CAMERA_RECORD_OK;
+        camera_telemetry_apply(&m, 1, &settings, &s);
+        assert(!strcmp(camera_alert(&s), "!CHECK STORAGE") && camera_can_request_recording(&s));
+        s.recording = false;
+        s.snapshot.remain_capacity = 1;
+        camera_telemetry_apply(&m, 2, &settings, &s);
+        assert(!s.warnings && camera_can_request_recording(&s));
+        s.snapshot.remain_capacity = 0;
+        s.snapshot.remain_capacity_valid = false;
+        camera_telemetry_apply(&m, 3, &settings, &s);
+        assert(!s.warnings && camera_can_request_recording(&s));
+        s.snapshot.remain_capacity_valid = true;
+        s.phase = CAMERA_PHASE_RECONNECTING;
+        camera_telemetry_apply(&m, 4, &settings, &s);
+        assert(!s.warnings && !camera_can_request_recording(&s));
+    }
+    assert(!strcmp(camera_warning_message(CAMERA_WARN_SD_BUSY), "!SD BUSY"));
+    assert(!strcmp(camera_warning_message(CAMERA_WARN_SD_CHANGED), "!SD CHANGED"));
+}
+
 int main(void)
 {
+    storage_guards();
     rr_settings_t settings = rr_settings_defaults(40);
     settings.low_battery_percent = 20; settings.low_remaining_seconds = 60;
     camera_telemetry_t m = {0};

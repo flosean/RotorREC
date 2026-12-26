@@ -38,6 +38,8 @@ bool dji_action2_get_profile(uint8_t address[ESP_BD_ADDR_LEN], uint8_t *address_
 void dji_action2_reset(void);
 void dji_action2_detach(void);
 esp_err_t dji_action2_begin_session(void);
+esp_err_t dji_action2_begin_selected(void);
+bool dji_action2_confirm_selected(void);
 esp_err_t dji_action2_trigger_pairing(void);
 esp_err_t dji_action2_set_recording(bool recording, bool auto_video);
 bool dji_action2_is_ready(void);

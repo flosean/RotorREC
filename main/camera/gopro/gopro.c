@@ -1,5 +1,7 @@
 #include "gopro.h"
 #include "gopro_protocol.h"
+#include "camera_picker.h"
+#include "management/management.h"
 
 #include <stdatomic.h>
 #include <string.h>
@@ -80,6 +82,11 @@ static esp_bt_uuid_t gp_uuid(uint16_t id)
 
 static void gap_callback(esp_gap_ble_cb_event_t kind, esp_ble_gap_cb_param_t *p)
 {
+    bool candidate = kind == ESP_GAP_BLE_SCAN_RESULT_EVT &&
+        p->scan_rst.search_evt == ESP_GAP_SEARCH_INQ_RES_EVT &&
+        p->scan_rst.adv_data_len <= sizeof(p->scan_rst.ble_adv) &&
+        gopro_advertisement(p->scan_rst.ble_adv, p->scan_rst.adv_data_len, false, s_auto_wake);
+    if (picker_gap(kind, p, candidate)) return;
     event_t event = {0};
     switch (kind) {
     case ESP_GAP_BLE_SCAN_PARAM_SET_COMPLETE_EVT:
@@ -98,7 +105,8 @@ static void gap_callback(esp_gap_ble_cb_event_t kind, esp_ble_gap_cb_param_t *p)
         event.rssi = p->scan_rst.rssi;
         break;
     case ESP_GAP_BLE_SEC_REQ_EVT:
-        esp_ble_gap_security_rsp(p->ble_security.ble_req.bd_addr, true);
+        esp_ble_gap_security_rsp(p->ble_security.ble_req.bd_addr,
+                                 !memcmp(s_address, p->ble_security.ble_req.bd_addr, 6));
         return;
     case ESP_GAP_BLE_AUTH_CMPL_EVT:
         event.kind = EV_AUTH;
@@ -119,6 +127,10 @@ static void gatt_callback(esp_gattc_cb_event_t kind, esp_gatt_if_t interface,
         event.kind = EV_REGISTER; event.status = p->reg.status; break;
     case ESP_GATTC_OPEN_EVT:
         event.kind = EV_OPEN; event.status = p->open.status; event.conn = p->open.conn_id;
+        if (event.status == ESP_GATT_OK && memcmp(s_address, p->open.remote_bda, 6)) {
+            esp_ble_gattc_close(interface, event.conn);
+            event.status = ESP_FAIL;
+        }
         break;
     case ESP_GATTC_SEARCH_RES_EVT: {
         esp_bt_uuid_t management = gp_uuid(0x0090);
@@ -248,10 +260,19 @@ static bool keepalive(void)
 static void load_profile(void)
 {
     nvs_handle_t nvs;
+    s_remembered = false;
     size_t size = sizeof(s_address);
     if (nvs_open("gopro", NVS_READONLY, &nvs) != ESP_OK) return;
-    s_remembered = nvs_get_blob(nvs, "address", s_address, &size) == ESP_OK &&
-        size == sizeof(s_address) && nvs_get_u8(nvs, "type", &s_address_type) == ESP_OK;
+    uint8_t target[7];
+    size_t n = sizeof(target);
+    if (nvs_get_blob(nvs, "target", target, &n) == ESP_OK && n == sizeof(target) && target[6] <= 1) {
+        memcpy(s_address, target, 6);
+        s_address_type = target[6];
+        s_remembered = true;
+    } else {
+        s_remembered = nvs_get_blob(nvs, "address", s_address, &size) == ESP_OK &&
+            size == sizeof(s_address) && nvs_get_u8(nvs, "type", &s_address_type) == ESP_OK;
+    }
     nvs_close(nvs);
 }
 
@@ -259,8 +280,10 @@ static bool save_profile(void)
 {
     nvs_handle_t nvs;
     if (nvs_open("gopro", NVS_READWRITE, &nvs) != ESP_OK) return false;
-    esp_err_t result = nvs_set_blob(nvs, "address", s_address, sizeof(s_address));
-    if (result == ESP_OK) result = nvs_set_u8(nvs, "type", s_address_type);
+    uint8_t target[7];
+    memcpy(target, s_address, 6);
+    target[6] = s_address_type;
+    esp_err_t result = nvs_set_blob(nvs, "target", target, sizeof(target));
     if (result == ESP_OK) result = nvs_commit(nvs);
     nvs_close(nvs);
     if (result != ESP_OK) ESP_LOGW(TAG, "Profile save failed: %s", esp_err_to_name(result));
@@ -299,10 +322,11 @@ static bool connect_camera(void)
     TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(10500);
     bool found = false;
     while (next_event(&event, deadline)) {
-        if (atomic_load(&s_pair_requested)) break;
+        if (atomic_load(&s_pair_requested) || (picker_busy() && !picker_pairing())) break;
         if (event.kind == EV_SCAN_START && event.status != 0) break;
-        if (event.kind != EV_SCAN_RESULT ||
-            (s_remembered && memcmp(s_address, event.address, sizeof(s_address)) != 0)) continue;
+        if (event.kind != EV_SCAN_RESULT || !picker_matches(event.address, event.address_type) ||
+            (s_remembered && (s_address_type != event.address_type ||
+                              memcmp(s_address, event.address, sizeof(s_address)) != 0))) continue;
         memcpy(s_address, event.address, sizeof(s_address));
         s_address_type = event.address_type;
         portENTER_CRITICAL(&s_mux);
@@ -326,7 +350,7 @@ static bool connect_camera(void)
     s_connected = true;
     phase(CAMERA_PHASE_VERIFYING); /* Publish the live BLE link before session setup. */
     if (esp_ble_set_encryption(s_address, ESP_BLE_SEC_ENCRYPT) != ESP_OK ||
-        !wait_event(EV_AUTH, 0, 20000, &event)) {
+        !wait_event(EV_AUTH, 0, 20000, &event) || memcmp(event.address, s_address, 6)) {
         phase(CAMERA_PHASE_PAIR_REJECTED);
         return false;
     }
@@ -435,6 +459,7 @@ static bool poll_status(bool first)
      * A failed write must not make discovery follow a different camera. */
     bool failed = false;
     if (first) {
+        if (!picker_matches(s_address, s_address_type)) return false;
         if (!s_remembered || s_state.profile_save_error) failed = !save_profile();
         s_remembered = true;
     }
@@ -498,17 +523,26 @@ static void worker(void *argument)
     if (esp_ble_gap_set_scan_params(&s_scan) != ESP_OK ||
         !wait_event(EV_SCAN_PARAMS, 0, 5000, &event)) goto failed;
     load_profile();
+    bool paused = false;
     for (;;) {
-        if (atomic_exchange(&s_pair_requested, false)) {
-            nvs_handle_t nvs;
-            if (nvs_open("gopro", NVS_READWRITE, &nvs) == ESP_OK) {
-                nvs_erase_all(nvs); nvs_commit(nvs); nvs_close(nvs);
-            }
-            if (s_remembered) esp_ble_remove_bond_device(s_address);
+        bool discover = atomic_load(&s_pair_requested);
+        uint8_t target[7];
+        picker_link_t mode = PICK_BLOCKED;
+        if (discover || (!paused && (s_remembered || (!management_active() && !picker_used()))))
+            mode = picker_link_begin(discover, target);
+        if (mode == PICK_BLOCKED) { vTaskDelay(pdMS_TO_TICKS(200)); continue; }
+        if (discover) {
+            atomic_store(&s_pair_requested, false);
+            paused = false;
+            /* Keep the saved target and bond until the new session reports status. */
             s_remembered = false;
             s_all_status = true;
         }
-        if (connect_camera() && setup_camera() && poll_status(true)) {
+        bool ready = connect_camera() && (discover || s_remembered || !picker_used()) &&
+                     setup_camera() && poll_status(true);
+        if (mode == PICK_SELECTED) picker_finish(ready, ready && !s_state.profile_save_error);
+        picker_link_end();
+        if (ready) {
             s_format_enabled = true; s_format_valid = false;
             s_tags_disabled = false;
             ESP_LOGI(TAG, "Open GoPro session ready; select Video mode for record control");
@@ -518,6 +552,12 @@ static void worker(void *argument)
                 if (xQueueReceive(s_commands, &request, pdMS_TO_TICKS(1000)) == pdTRUE) {
                     bool target = request == GP_START;
                     camera_controller_state_t state;
+                    /* A card can be removed after enqueue. Never delay STOP
+                     * behind a new storage query or replay a failed START. */
+                    if (target && !poll_status(false)) {
+                        finish_command(-1);
+                        break;
+                    }
                     gopro_get_state(&state);
                     if (request == GP_HILIGHT) {
                         /* Never change shutter feedback or replay tags after reconnect. */
@@ -533,7 +573,8 @@ static void worker(void *argument)
                                 ESP_LOGW(TAG, "HiLight unconfirmed; tags disabled until reconnect");
                             } else if (s_rx[0].data[1]) ESP_LOGW(TAG, "HiLight rejected: %u", s_rx[0].data[1]);
                         }
-                    } else if (!state.recording_valid || state.saving || state.phase != CAMERA_PHASE_READY) {
+                    } else if (!state.recording_valid || state.saving || state.phase != CAMERA_PHASE_READY ||
+                               (target && !state.recording && camera_start_blocked(CAMERA_PROTOCOL_GOPRO, &state.snapshot))) {
                         finish_command(-1);
                     } else if (target == state.recording) {
                         finish_command(0);
@@ -579,6 +620,10 @@ static void worker(void *argument)
             }
         }
         disconnect_camera();
+        if (discover && !ready) {
+            load_profile();
+            paused = !s_remembered;
+        }
         xQueueReset(s_commands);
         portENTER_CRITICAL(&s_mux);
         if (s_state.command_pending) s_state.last_command_result = -1;
@@ -588,6 +633,7 @@ static void worker(void *argument)
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
 failed:
+    picker_unavailable();
     phase(CAMERA_PHASE_SCAN_FAILED);
     ESP_LOGE(TAG, "BLE initialization failed");
     vTaskDelete(NULL);
@@ -623,8 +669,10 @@ esp_err_t gopro_init(bool auto_wake)
 
 void gopro_start(void)
 {
-    if (!s_worker && xTaskCreate(worker, "gopro", 6144, NULL, 5, &s_worker) != pdPASS)
+    if (!s_worker && xTaskCreate(worker, "gopro", 6144, NULL, 5, &s_worker) != pdPASS) {
+        picker_unavailable();
         phase(CAMERA_PHASE_SCAN_FAILED);
+    }
 }
 
 esp_err_t gopro_request_recording(bool recording)
@@ -632,6 +680,7 @@ esp_err_t gopro_request_recording(bool recording)
     portENTER_CRITICAL(&s_mux);
     bool allowed = s_worker && s_state.phase == CAMERA_PHASE_READY && s_state.recording_valid &&
         !s_state.saving && !s_state.command_pending &&
+        (!recording || s_state.recording || !camera_start_blocked(CAMERA_PROTOCOL_GOPRO, &s_state.snapshot)) &&
         xTaskGetTickCount() - s_status_tick < pdMS_TO_TICKS(5000);
     if (allowed) s_state.command_pending = true;
     portEXIT_CRITICAL(&s_mux);

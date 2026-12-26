@@ -66,6 +66,7 @@ static bool status_tests(void)
 {
     CHECK(!bf_api_supported((const uint8_t[]){0, 1, 46}, 3));
     CHECK(bf_api_supported((const uint8_t[]){0, 1, 47}, 3));
+    CHECK(bf_api_supported((const uint8_t[]){0, 1, 48}, 3));
     CHECK(bf_api_supported((const uint8_t[]){0, 1, 49}, 3));
     CHECK(!bf_api_supported((const uint8_t[]){0, 2, 0}, 3));
     CHECK(!bf_api_supported((const uint8_t[]){0, 1}, 2));

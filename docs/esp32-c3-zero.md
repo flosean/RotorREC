@@ -49,7 +49,7 @@ Other systems can use the idf.py commands in [building and flashing](build-and-f
 
 ## First pairing and checks
 
-1. Connect USB and confirm the log identifies the C3 board and UART TX0/RX1.
+1. Connect USB and confirm the log identifies the C3 board and UART GPIO0/1. On local builds, check [automatic direction](betaflight-setup.md#automatic-uart-direction) after the FC powers up.
 2. Turn off other camera remotes and turn on the camera near the module.
 3. Only the saved protocol is used; a fresh installation defaults to Action 2. Select `dji-rsdk` or `gopro` in the [manager](passthrough.md) for other cameras. Accept any confirmation shown on the camera. Hold BOOT to retry a failed scan.
 4. Check the Bluetooth icon, actual recording control, and battery level. Then test independent restarts and out-of-range recovery.

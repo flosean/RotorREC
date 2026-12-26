@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2236%22%20height%3D%2236%22%20viewBox%3D%220%200%2036%2036%22%3E%3Crect%20width%3D%2236%22%20height%3D%2236%22%20rx%3D%2210%22%20fill%3D%22%23191c22%22%2F%3E%3Cpath%20d%3D%22M8%2013v-2a3%203%200%200%201%203-3h2m10%200h2a3%203%200%200%201%203%203v2m0%2010v2a3%203%200%200%201-3%203h-2m-10%200h-2a3%203%200%200%201-3-3v-2%22%20stroke%3D%22%23fff%22%20stroke-width%3D%222.3%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2218%22%20cy%3D%2218%22%20r%3D%225.4%22%20fill%3D%22%23ff5139%22%2F%3E%3C%2Fsvg%3E">
-  <title>RotorREC · Betaflight OSD setup</title>
+  <title>RotorREC · Betaflight AUX and OSD setup</title>
   <link rel="stylesheet" href="style.css">
   <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#121417" media="(prefers-color-scheme: dark)">
@@ -21,7 +21,7 @@
 </div></header>
 <main id="main" tabindex="-1">
   <section class="card">
-  <h1>Betaflight OSD setup</h1>
+  <h1>Betaflight AUX and OSD setup</h1>
   <p>Disconnect the serial port in the RotorREC configurator. Power-cycle the flight controller to exit passthrough, then connect its USB port here.</p>
   <div class="notice warning">For bench use only. Remove the propellers, stop recording and keep the flight controller disarmed. Leave the arm switch off throughout setup. This tool changes only the positions of Custom Messages 1–4 and their visibility in the active OSD profile.</div>
     <div class="actions">
@@ -31,7 +31,27 @@
     </div>
     <pre id="status" role="status">Use desktop Chrome or Edge with Web Serial on localhost or HTTPS.</pre>
     <p id="modes" class="hint"></p>
-    <p class="hint">Set MSP to 115200 on the wired UART and assign USER switches in Betaflight Configurator. This tool reads Modes and leaves switches and ports unchanged. After saving, check your goggles for overlap with other OSD elements.</p>
+    <p class="hint">Set MSP to 115200 on the wired UART in Betaflight Configurator. After saving OSD positions, check your goggles for overlap.</p>
+  </section>
+  <section class="card" id="aux-card">
+    <div class="section-heading"><h2>Find the recording switch</h2><span class="hint">Read only · USB</span></div>
+    <p>Turn on the radio and check the receiver link. Start with the recording switch off. Move only that switch when prompted. Keep the arm switch off.</p>
+    <div class="actions">
+      <button id="detect-aux" disabled>Detect AUX channel</button>
+      <button id="cancel-aux" hidden>Cancel detection</button>
+    </div>
+    <p id="aux-status" role="status"></p>
+    <div id="aux-result" hidden>
+      <div class="stats">
+        <div><small>Channel</small><strong id="aux-channel"></strong></div>
+        <div><small>Switch off</small><strong id="aux-off"></strong></div>
+        <div><small>Recording position</small><strong id="aux-on"></strong></div>
+        <div><small>Active range</small><strong id="aux-range"></strong></div>
+      </div>
+      <p class="hint" id="aux-uses"></p>
+      <p id="aux-advice"></p>
+    </div>
+    <p class="hint">Detection reads the receiver and Modes for up to 20 seconds. It leaves all assignments unchanged. A mapped switch can still operate connected equipment.</p>
   </section>
   <section id="placement-card" class="card" hidden>
     <h2>Position the OSD lines</h2>

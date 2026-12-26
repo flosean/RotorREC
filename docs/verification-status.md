@@ -1,6 +1,86 @@
 # RotorREC verification status
 
-Updated 2026-12-20. [RotorREC 1.3.0](https://github.com/flosean/RotorREC/releases/tag/v1.3.0) is a software-tested release. Hardware verification is incomplete.
+Updated 2026-12-26. [RotorREC 1.3.0](https://github.com/flosean/RotorREC/releases/tag/v1.3.0) is a software-tested release. Hardware verification is incomplete.
+
+## 2026-12-26 Local UART direction detection
+
+These are local test builds, still labeled 1.3.0. Published v1.3.0 uses fixed signal roles. See [automatic UART direction](betaflight-setup.md#automatic-uart-direction) for the wiring, diagnostic labels and limits.
+
+- The native [UART test](../tests/uart_direction_test.c) runs the bridge task and actual MSP and management packet codecs against simulated GPIO, time, UART, FC and camera behavior. It covers both orientations on pairs 0/1, 18/19 and 21/20, APIs 1.47–1.49, delayed power, status loss and recovery, high-at-boot USER, failsafe, recording, OSD, invalid identity, CRC errors, clock wrap, noisy inputs, a stuck line and GPIO failures. The test rejects any attempted TX on the modeled peer TX.
+- The first timing sweep caught a partial HELLO lost at the end of a receive window. After allowing up to 60 ms for a partial frame to finish, all 540 simulated alignments passed (90 offsets × 2 orientations × 3 pin pairs). Checks also covered malformed HELLO, an unrelated command, suppression of MSP during maintenance and resuming through a new FC handshake.
+- All 20 native programs, 43 Python tests, one Tk test and 75 Node tests passed. No Node tests were skipped. Chrome and Edge each passed 91 USB checks on source and offline pages, 76 source Wi-Fi checks and 28 Betaflight checks per API on both page types. The 360 OSD comparisons and separate simulations of 47 GoPro, 46 DJI GATT and 23 DJI scan cases passed.
+- ESP-IDF built C3-Zero (1,618,400 bytes), C6-LCD-1.47 (2,087,808 bytes), Mini R1 (1,618,416 bytes) and Mini R4 (1,614,528 bytes). C3-Zero and C6 passed flash layout, ELF, image digest, embedded asset and simulated Python and browser update checks. Installer simulations used the published v1.3.0 fixtures.
+
+**Hardware acceptance is open.** No board was flashed. The virtual pull model does not establish actual GPIO voltage thresholds, electrical contention, reset behavior or timing. Check cold boot with both power orders, including a board with [RX pull-up enabled in Betaflight](https://github.com/betaflight/betaflight/blob/2026.12.2/src/platform/common/stm32/serial_uart_hw.c#L225-L236). Use a protected bench fixture with the propellers removed. Monitor both lines through ROM startup, application startup and direction selection. Check repeated standalone boots without a host, passthrough, exit, reconnect, OSD, recording and update recovery. An ambiguous pair may stay in receive-only mode indefinitely without management traffic. Successful USB communication alone cannot establish flight readiness.
+
+## 2026-12-26 Local AUX switch detection
+
+The [desktop detector](../tools/web-configurator/README.md#find-the-recording-switch) runs against the FC USB port, independently of the OSD editor. The current offline ZIP includes it. The published v1.3.0 ZIP predates it. No module firmware update is required.
+
+- All 75 Node tests passed with no skips. Tests checked channel offsets and byte order, reversed and middle positions, jitter, conflicting ranges and linked modes, missing USER IDs, actual USER transitions, malformed data and cancellation. Every suggested range in a 750–2250 µs sweep at 10 µs intervals included ON and excluded OFF.
+- Chrome and Edge each passed 28 Betaflight checks per API (1.47, 1.48, 1.49) on both source and offline pages. The simulated 1.49 FC placed USER1 after the first 32 modes. Tests covered AUX detection without reading OSD settings, an ARM assignment, receiver loss, concurrent channels, retained drafts, unplug and reconnect. The detector sent only reads. The existing OSD editor still required explicit confirmation to write.
+- Chrome tested the locally staged site at 320, 390, 720 and 1360 px. Simulated AUX2 verified USER1, reversed AUX3 suggested USER2 at 900–1300 µs and a reserved channel required review. A stationary receiver timed out after 20 seconds. The test captured only MSP commands 1, 2, 34, 101, 105, 119 and 238 during detection.
+- All 19 native programs, 43 Python tests, one Tk test and 360 native versus browser OSD comparisons passed. Both browsers passed 90 USB checks on each page type, 75 source Wi-Fi checks and simulated installs and upgrades using the published installer assets. Separate local simulations passed 47 GoPro scenarios, 46 DJI GATT scenarios and 23 DJI scan scenarios.
+- Local C3 (1,615,728 bytes) and C6 (2,085,104 bytes) builds passed flash layout, ELF, image digest, embedded asset and simulated update checks. The firmware contains the shared configurator styling and navigation changes. AUX detection runs on the desktop.
+
+Physical acceptance remains open. With propellers removed and the FC disarmed, compare both switch positions with the Betaflight Receiver tab, check the intended mode in Modes and repeat detection after saving. Check real radio mixes, PINIO use, a separate GoPro HiLight switch and receiver loss. Verify recording and stopping with the actual camera. No flight controller or camera was used in the automated tests.
+
+## 2026-12-26 Local storage checks before recording
+
+These test builds retain version 1.3.0. Published v1.3.0 lacks the new [storage checks](camera-settings.md#storage-checks-before-recording).
+
+- The original DJI R SDK callback simulation sent one START for each zero-capacity case before the fix. It now sends zero with the low-time threshold disabled or set to 60 seconds. With 128000 MB or an unsupported capacity field and a valid video state, it still sends one. These counts measure writes to a simulated transport.
+- The 19 native programs, 43 Python tests, one Tk test and 68 Node tests passed with zero Node skips. Coverage included both GoPro status formats, a current versus historical speed error, Action 2 mode switching and storage timeouts, Nano status changes after enqueue, USER and ARM recovery, blocked button presses, delayed STOP, LCD and custom OSD alerts. All 360 native and browser OSD comparisons passed.
+- Separate local Bluetooth simulations passed 47 GoPro scenarios (337 scripted writes), 46 DJI GATT scenarios and 23 DJI scan scenarios. Seven GoPro cases injected storage faults after enqueue and before the shutter write, then tested recovery and stopping with a full card.
+- Chrome and Edge each passed 90 USB checks on both source and offline pages, 75 source Wi-Fi checks and 17 Betaflight setup checks per API (1.47, 1.48, 1.49) on both page types. USB install and FC upgrade simulations used published v1.3.0 installer assets.
+- Local ESP-IDF images passed flash layout, ELF fingerprint, image digest, eight embedded asset and simulated Python and web update checks. C3-Zero used 1,615,440 bytes (20% slot space free). C6-LCD-1.47 used 2,084,816 bytes (50% free).
+
+Physical acceptance remains open. Start with HERO11/13, Action 2 and Action 4/5 Pro. Log firmware versions and raw status during cold start, missing or full media, media changes in standby, recovery and reconnect. Check for transient zero readings and measure added start latency. Check that a recording can be stopped with a storage warning and verify playback after 20 start/stop cycles per camera. Confirm the OSD and control switch against a real flight controller. No device was flashed in this run.
+
+## 2026-12-26 Local specific camera pairing
+
+These test images still identify as 1.3.0. Published v1.3.0 lacks the picker. Use [the USB instructions](passthrough.md#choose-a-specific-camera) with matching local builds.
+
+- All 19 native test programs, 42 Python tests, one Tk GUI test and 68 Node tests passed. No Node tests were skipped. The 360 native and browser OSD comparisons also passed.
+- Simulated scans covered duplicates, identical names, address types, a weaker selected camera, malformed data, a full list, cancellation while scanning, expiry, timer wrap, stale requests and a repeated command. The management tests checked Wi-Fi, Link Pause, recording and busy states. Session tests covered Action 2 approval followed by fresh status, legacy profile reads and failed commits, R SDK peer mismatch and missing status, and Nano rejection, write failure and reconnect.
+- Separate local Bluetooth simulations passed 40 GoPro sessions with 260 scripted writes, 46 DJI GATT scenarios and 22 prior DJI scan scenarios plus a scan and explicit selection by address and type. The GoPro tests included legacy profile loading, an unexpected peer, a failed commit and replacement after live status.
+- Chrome and Edge each passed 87 USB checks on both source and offline pages, 72 source Wi-Fi checks and 17 Betaflight OSD setup checks per API (1.47, 1.48, 1.49) on both page types. The picker fit 320, 390, 720 and 1360 px. An old READY status did not mask failed verification or storage errors. Installer simulations used the published v1.3.0 assets.
+- ESP-IDF built C3-Zero (1,613,136 bytes, 21% slot space free) and C6-LCD-1.47 (2,082,208 bytes, 50% free). Flash layouts, ELF fingerprints, image digests and all eight embedded assets matched. Python and browser readers simulated both local update transfers.
+
+Physical acceptance remains open. For each board and protocol, test with two real cameras, choose the weaker peer and verify the prompt, status, recording and restart on that camera only. Repeat with cancellation, denial and a missing peer. Verify the prior target after a failed attempt and inspect GoPro bond behavior. Test interrupted storage on a recovery bench. The simulated commit failures do not establish behavior during physical power loss. Downgrading may restore a previous Action 2 or GoPro profile because older firmware reads the legacy keys.
+
+## 2026-12-26 Local OSD preview and control history
+
+The local builds include the earlier USER stop and Betaflight changes. They still identify as 1.3.0 and are separate from the published release.
+
+- Compared the browser preview with the compiled C OSD formatter for four camera protocols, nine scenarios, two line counts and five layouts. All 360 synthesized cases matched, including line 1 priority, clipped templates and unknown fields.
+- All 18 native test programs, 39 Python tests, one Tk test and 67 Node tests passed with no Node skips. History tests covered missing data, switch initialization, failsafe, interrupted MSP, an unconfirmed stop, camera recovery, pairing rejection, lost and rejected OSD replies, a restart and a long telemetry frame with escaped labels. Recording diagnostic history caused no NVS commits.
+- Chrome and Edge each passed 76 USB checks on source and offline pages, 72 Wi-Fi checks on source and 17 OSD placement checks per API (1.47, 1.48, 1.49) on both page types. Chrome exported the simulated issue and FC age in JSON. The OSD and history pages fit 320, 390, 720, 1040 and 1360 px widths. Simulated installer tests used the published assets.
+- Both local ESP-IDF builds passed. C3-Zero used 1,602,528 bytes with 21% slot space free. C6-LCD-1.47 used 2,071,648 bytes with 50% free. Both package readers verified the new images and completed simulated transfers. All eight embedded assets matched the source.
+
+**Bench checks remain open.** Check real camera status transitions against the goggles and preview. With propellers removed, confirm an actual FC snapshot survives entry into USB setup and check the ages and camera response after recovery. Export before power-cycling and confirm a new boot clears the history.
+
+## 2026-12-26 Betaflight 2026.12.2 desktop OSD compatibility
+
+The desktop tool now accepts MSP API 1.49 alongside 1.47 and 1.48. The original v1.3.0 download and the hosted site have not been replaced. Both local firmware images remained byte-for-byte unchanged from the passthrough and USER stop checks below.
+
+- Checked the [2026.12.2 API number](https://github.com/betaflight/betaflight/blob/2026.12.2/src/main/msp/msp_protocol.h#L61-L62), [Custom Message indices](https://github.com/betaflight/betaflight/blob/2026.12.2/src/main/osd/osd.h#L132-L246), [OSD reply](https://github.com/betaflight/betaflight/blob/2026.12.2/src/main/msp/msp.c#L1107-L1166), [position writes](https://github.com/betaflight/betaflight/blob/2026.12.2/src/main/msp/msp.c#L4975-L4988) and [EEPROM save](https://github.com/betaflight/betaflight/blob/2026.12.2/src/main/msp/msp.c#L3836-L3854). Compared the 2025.12 and 2026.6 maintenance branches for older layouts.
+- Both 1.49 cases reproduced the version rejection before the fix. Synthetic USB replies with 86 items on 1.47, 98 on 1.48, and 88 or 99 on 1.49 passed after the fix. Tests check HD coordinates, all three profiles, writes only to items 81–84, one save and readback. Mismatches before saving suppress the save. Mismatches after saving report an uncertain result.
+- All 64 Node tests passed with zero skips. All 18 native programs, 38 Python tests and one Tk test passed. The C3 and C6 incremental builds passed.
+- Chrome and Edge each passed 17 simulated OSD checks per API on both source and offline pages, 60 USB checks on each and 56 Wi-Fi checks on source. Both browsers passed simulated C3/C6 installation and C3 update using local copies of the published assets. The OSD module in the generated ZIP and staged site matched the source.
+
+**Physical verification remains open.** With propellers removed and the FC disarmed, check a real 2026.12.2 FC over USB. Confirm USER mappings, apply a two-line or four-line layout, power-cycle, read back the positions and verify the live display in goggles. Repeat on an older FC to check backward compatibility.
+
+## 2026-12-26 Local passthrough and USER stop fixes
+
+These local test builds retain the 1.3.0 version string. The published images and hosted configurator are unchanged.
+
+- Both managers passed the same 20 CLI cases in `tests/uart_cases.json`. Checks cover legacy and named UARTs, MSP slot lookup, ambiguous selections, and missing or conflicting baud information. The tests compare every command sent to the simulated FC.
+- The original offline USER stop reproduction now returns STOP after 200 ms of valid inactive input following MSP loss or failsafe. The 11 scenarios in `tests/recording_automation_test.c` also check cancellation, short inputs, busy cameras and stale status. The camera controller rejected requests from an earlier pairing session.
+- All 18 native test programs, 38 Python tests, one Tk GUI test and 58 Node tests passed. Chrome and Edge each passed 60 USB, 56 Wi-Fi and 17 Betaflight setup checks against the source. Each also passed 60 USB and 17 setup checks on the offline bundle. The simulated online installer used the published 1.3.0 assets.
+- Both local builds passed flash layout, image digest, ELF fingerprint and eight embedded web asset checks. The Python and web clients each read both new update ZIPs and sent the complete image to a simulated receiver. C3-Zero used 1,592,688 bytes with 22% of its slot free. C6-LCD-1.47 used 2,061,824 bytes with 50% free.
+
+**Bench checks remain open.** Confirm passthrough with a real FC and its wired UART. While recording, disconnect the camera, switch USER off for at least 200 ms, then interrupt the FC link. Restore both links in either order and verify the saved clip. Repeat with USER back on before FC recovery and check that recording continues. Separately power-cycle RotorREC with a saved stop to verify restoration. A restored stop follows the existing restart policy. A high switch at boot alone does not cancel it.
 
 ## 2026-12-20 RotorREC 1.3.0 release
 

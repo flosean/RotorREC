@@ -12,6 +12,7 @@
 #include "nvs.h"
 #endif
 #include "dji_nano.h"
+#include "camera_picker.h"
 #include "dji_duml.h"
 #include <stdio.h>
 #include <string.h>
@@ -123,8 +124,8 @@ static void camera_status(const uint8_t *p, uint32_t now)
     v->record_time_valid = c->recording_valid && c->recording && v->record_time != UINT16_MAX;
     uint32_t total = le32(p + 5);
     v->remain_capacity = le32(p + 9);
-    v->remain_capacity_valid = total && total != UINT32_MAX && v->remain_capacity <= total;
-    v->storage_valid = v->remain_capacity_valid;
+    v->remain_capacity_valid = total != UINT32_MAX && v->remain_capacity <= total;
+    v->storage_valid = total && v->remain_capacity_valid;
     v->storage = v->storage_valid && !v->remain_capacity ? 1 : 0;
     v->remain_time = le16(p + 17);
     v->remain_time_valid = v->video_mode && v->remain_time != UINT16_MAX;
@@ -219,7 +220,7 @@ static bool can_record(bool start, uint32_t now)
 {
     return s.state.phase == CAMERA_PHASE_READY && now - s.status_ms < STATUS_MS &&
         !s_pair_requested && !s.saving_profile && s.state.recording_valid && !s.state.saving &&
-        (!start || !s.state.snapshot.storage_valid || !s.state.snapshot.storage);
+        (!start || !camera_start_blocked(CAMERA_PROTOCOL_DJI_NANO, &s.state.snapshot));
 }
 
 esp_err_t dji_nano_request_recording(bool start)
@@ -373,6 +374,7 @@ static bool save_target(void)
     ble_get_diagnostics(&d);
     memcpy(target, s_ble_profile.remote_bda, 6);
     target[6] = d.address_type;
+    if (!picker_matches(target, target[6])) return false;
     if (s_saved && !memcmp(s_profile, target, sizeof(target))) return true;
     nvs_handle_t h;
     if (nvs_open(NANO_NS, NVS_READWRITE, &h) != ESP_OK) return false;
@@ -385,7 +387,7 @@ static bool save_target(void)
     return true;
 }
 
-static camera_phase_t run_session(bool *profile_error)
+static camera_phase_t run_session(bool *profile_error, bool *targeted)
 {
     portENTER_CRITICAL(&s_mux);
     s.saving_profile = true;
@@ -416,6 +418,10 @@ static camera_phase_t run_session(bool *profile_error)
                 return CAMERA_PHASE_PAIR_REJECTED;
             }
             saved = true;
+            if (*targeted) {
+                picker_finish(true, true);
+                *targeted = false;
+            }
             portENTER_CRITICAL(&s_mux);
             s.saving_profile = false;
             portEXIT_CRITICAL(&s_mux);
@@ -435,20 +441,34 @@ static void worker(void *unused)
         s_pair_requested = false;
         portEXIT_CRITICAL(&s_mux);
         if (discover) paused = false;
-        else if (paused || management_active()) {
+        else if (paused || management_active() || (!s_saved && picker_used())) {
             vTaskDelay(pdMS_TO_TICKS(200));
             continue;
         }
+        uint8_t target[7];
+        picker_link_t mode = picker_link_begin(discover, target);
+        if (mode == PICK_BLOCKED) {
+            if (discover) dji_nano_request_pairing();
+            vTaskDelay(pdMS_TO_TICKS(200));
+            continue;
+        }
+        bool targeted = mode == PICK_SELECTED;
         bool remembered = s_saved && !discover;
         reset_session(remembered ? CAMERA_PHASE_RECONNECTING : CAMERA_PHASE_SCANNING);
-        if (remembered) ble_set_reconnect_target(s_profile, s_profile[6]);
+        if (targeted) ble_set_reconnect_target(target, target[6]);
+        else if (remembered) ble_set_reconnect_target(s_profile, s_profile[6]);
         camera_phase_t end = CAMERA_PHASE_SCAN_FAILED;
         bool profile_error = false;
-        if (connect_logic_ble_connect(remembered) == 0) {
-            if (!remembered || !memcmp(s_profile, s_ble_profile.remote_bda, 6))
-                end = run_session(&profile_error);
+        bool linked = connect_logic_ble_connect(remembered || targeted) == 0;
+        picker_link_end();
+        if (linked) {
+            if ((discover || remembered || !picker_used()) &&
+                (!remembered || !memcmp(s_profile, s_ble_profile.remote_bda, 6)) &&
+                (!targeted || !memcmp(target, s_ble_profile.remote_bda, 6)))
+                end = run_session(&profile_error, &targeted);
             ble_set_notify_callback(NULL);
         }
+        if (targeted) picker_finish(profile_error, false);
         reset_session(end);
         if (profile_error) {
             portENTER_CRITICAL(&s_mux);
@@ -489,6 +509,8 @@ esp_err_t dji_nano_init(void)
 
 void dji_nano_start(void)
 {
-    if (xTaskCreate(worker, "nano_ble", 6144, NULL, 5, NULL) != pdPASS)
+    if (xTaskCreate(worker, "nano_ble", 6144, NULL, 5, NULL) != pdPASS) {
+        picker_unavailable();
         reset_session(CAMERA_PHASE_SCAN_FAILED);
+    }
 }

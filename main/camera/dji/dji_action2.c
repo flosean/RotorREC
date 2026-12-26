@@ -34,6 +34,7 @@ static portMUX_TYPE s_status_mux = portMUX_INITIALIZER_UNLOCKED;
 static action2_status_t s_info;
 static bool s_remembered;
 static atomic_bool s_profile_busy, s_profile_save_error;
+static atomic_bool s_selected_session;
 static atomic_uint s_sequence = 0x0100;
 static uint8_t s_mac[ESP_BD_ADDR_LEN];
 static uint8_t s_address_type;
@@ -153,10 +154,10 @@ static void remember_profile(void)
         ESP_LOGW(TAG, "Could not open Action 2 profile storage");
         return;
     }
-    esp_err_t result = nvs_set_blob(handle, MAC_KEY, s_mac, sizeof(s_mac));
-    if (result == ESP_OK) {
-        result = nvs_set_u8(handle, ADDRESS_TYPE_KEY, s_address_type);
-    }
+    uint8_t target[7];
+    memcpy(target, s_mac, 6);
+    target[6] = s_address_type;
+    esp_err_t result = nvs_set_blob(handle, "a2_target", target, sizeof(target));
     if (result == ESP_OK) {
         result = nvs_commit(handle);
     }
@@ -312,8 +313,9 @@ static void pair_complete(void)
 {
     if (s_stage == DJI_ACTION2_READY) return;
     s_profile_busy = true;
+    if (s_selected_session) s_record_state_received = false;
     s_stage = DJI_ACTION2_READY;
-    remember_profile();
+    if (!s_selected_session) remember_profile();
     s_profile_busy = false;
     if (s_keepalive_task == NULL) {
         if (xTaskCreate(keepalive_task, "action2_keepalive", 4096, NULL, 4, &s_keepalive_task) != pdPASS)
@@ -437,11 +439,20 @@ void dji_action2_load_profile(void)
     if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &handle) != ESP_OK) {
         return;
     }
-    esp_err_t mac_result = nvs_get_blob(handle, MAC_KEY, s_mac, &mac_size);
-    esp_err_t type_result = nvs_get_u8(handle, ADDRESS_TYPE_KEY, &address_type);
+    uint8_t target[7];
+    size_t size = sizeof(target);
+    bool found = nvs_get_blob(handle, "a2_target", target, &size) == ESP_OK &&
+                 size == sizeof(target) && target[6] <= BLE_ADDR_TYPE_RANDOM;
+    if (found) {
+        memcpy(s_mac, target, 6);
+        address_type = target[6];
+    } else {
+        found = nvs_get_blob(handle, MAC_KEY, s_mac, &mac_size) == ESP_OK && mac_size == sizeof(s_mac) &&
+                nvs_get_u8(handle, ADDRESS_TYPE_KEY, &address_type) == ESP_OK;
+    }
     nvs_close(handle);
 
-    if (mac_result == ESP_OK && mac_size == sizeof(s_mac) && type_result == ESP_OK) {
+    if (found) {
         s_address_type = address_type;
         s_remembered = true;
         ble_set_reconnect_target(s_mac, s_address_type);
@@ -532,8 +543,9 @@ esp_err_t dji_action2_trigger_pairing(void)
     return result;
 }
 
-esp_err_t dji_action2_begin_session(void)
+static esp_err_t begin_session(bool selected)
 {
+    s_selected_session = selected;
     clear_status();
     s_official_heartbeat_replies = 0;
     s_polled_status_replies = 0;
@@ -551,6 +563,16 @@ esp_err_t dji_action2_begin_session(void)
     ble_register_notify(s_ble_profile.conn_id, s_ble_profile.write_char_handle);
     ble_read(s_ble_profile.conn_id, s_ble_profile.write_char_handle);
     return dji_action2_trigger_pairing();
+}
+
+esp_err_t dji_action2_begin_session(void) { return begin_session(false); }
+esp_err_t dji_action2_begin_selected(void) { return begin_session(true); }
+
+bool dji_action2_confirm_selected(void)
+{
+    if (!s_selected_session || s_stage != DJI_ACTION2_READY || !recording_fresh()) return false;
+    remember_profile();
+    return true;
 }
 
 static bool refresh_mode(uint8_t *mode)
@@ -591,6 +613,29 @@ static bool prepare_video(bool auto_video)
     return false;
 }
 
+static bool storage_ok(void)
+{
+    action2_status_t info = read_status();
+    camera_snapshot_t snapshot;
+    action2_snapshot(&info, now_ms(), true, &snapshot);
+    return !camera_start_blocked(CAMERA_PROTOCOL_DJI_ACTION2, &snapshot);
+}
+
+static bool check_start_storage(void)
+{
+    /* The mode readback may have invalidated 02/71. Check the active medium
+     * after switching. A silent legacy camera may only implement 02/70. */
+    if (!standby() || !poll_info(A2_SPACE, true)) return false;
+    for (unsigned i = 0; i < 20 && standby(); ++i) {
+        action2_status_t info = read_status();
+        if (!info.space_query.pending) return info.space_query.answered && storage_ok();
+        vTaskDelay(pdMS_TO_TICKS(25));
+    }
+    action2_status_t info = read_status();
+    return standby() && (info.space_query.answered || (!info.space_supported && info.space_query.pending))
+        && storage_ok();
+}
+
 esp_err_t dji_action2_set_recording(bool start, bool auto_video)
 {
     if (s_record_pending || !recording_fresh() || s_saving || s_preparing) {
@@ -600,7 +645,7 @@ esp_err_t dji_action2_set_recording(bool start, bool auto_video)
     if (s_recording == start) return ESP_OK;
     if (start) {
         s_preparing = true;
-        bool ready = prepare_video(auto_video);
+        bool ready = storage_ok() && prepare_video(auto_video) && check_start_storage();
         s_preparing = false;
         if (!ready || !standby()) {
             s_last_result = -1;

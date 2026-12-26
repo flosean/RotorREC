@@ -117,7 +117,7 @@ def read(file):
 
 def render_site(out):
     shutil.copyfile(ROOT / "LICENSE", out / "LICENSE")
-    for src, names in [(WEB, "app.mjs bf-setup-app.mjs bf-setup.mjs protocol.mjs serial.mjs http.mjs sha256.mjs setup.mjs"),
+    for src, names in [(WEB, "app.mjs bf-setup-app.mjs bf-setup.mjs aux-detection.mjs protocol.mjs serial.mjs http.mjs sha256.mjs setup.mjs"),
                        (INSTALL, "online.mjs release.mjs flash.mjs install.mjs site.css")]:
         dest = out / src.name
         dest.mkdir()
@@ -155,7 +155,7 @@ def render_site(out):
     header = bf.split('<main id="main"')[0]
     for page, title, script in [("guide", "User guide", ""),
                                 ("install", "Install firmware", '<script type="module" src="web-installer/install.mjs"></script>')]:
-        head = header.replace('Betaflight OSD setup', title).replace(
+        head = header.replace('Betaflight AUX and OSD setup', title).replace(
             '<script type="module" src="web-configurator/bf-setup-app.mjs"></script>', script)
         if page == "install":
             head = head.replace('<body class="betaflight">', '<body class="betaflight" id="install-page">')

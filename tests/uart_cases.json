@@ -1,0 +1,22 @@
+[
+  {"name":"legacy numeric with VCP","serial":"serial 20 1 115200 0 0 0\nserial 2 1 115200 0 0 0","target":"2"},
+  {"name":"named UART with shared MSP","serial":"serial VCP 1 115200 0 0 0\nserial UART1 64 115200 0 0 0\nserial UART3 131073 115200 0 0 0","target":"UART3"},
+  {"name":"explicit named UART","serial":"serial UART2 1 115200 0 0 0\nserial UART3 1 115200 0 0 0","uart":3,"target":"UART3"},
+  {"name":"multiple MSP ports","serial":"serial UART2 1 115200 0 0 0\nserial UART3 1 115200 0 0 0"},
+  {"name":"missing MSP","serial":"serial UART3 64 115200 0 0 0","uart":3},
+  {"name":"wrong rate","serial":"serial UART3 1 57600 0 0 0","uart":3},
+  {"name":"wrong UART","serial":"serial UART13 1 115200 0 0 0","uart":3},
+  {"name":"unrecognized port","serial":"serial LPUART3 1 115200 0 0 0","uart":3},
+  {"name":"missing fields","serial":"serial UART3 1","uart":3},
+  {"name":"slots with explicit rates","serial":"set msp_1_uart = UART2\nset msp_1_baud = 57600\nset msp_2_uart = UART3\nset msp_2_baud = 115200","uart":3,"target":"UART3"},
+  {"name":"omitted baud read from CLI","serial":"set gps_uart = UART2\nset msp_2_uart = UART3","get":"get msp_2_baud","reply":"msp_2_baud = 115200\nAllowed values: AUTO, 115200","target":"UART3"},
+  {"name":"wrong slot cannot supply baud","serial":"set msp_1_baud = 115200\nset msp_2_uart = UART3","uart":3,"get":"get msp_2_baud","reply":"msp_1_baud = 115200"},
+  {"name":"ignore default rate in get","serial":"set msp_1_uart = UART3","get":"get msp_1_baud","reply":"msp_1_baud = 57600\nDefault value: 115200"},
+  {"name":"malformed rate in get","serial":"set msp_1_uart = UART3","get":"get msp_1_baud","reply":"msp_1_baud = 115200 = 57600"},
+  {"name":"conflicting rates in get","serial":"set msp_1_uart = UART3","get":"get msp_1_baud","reply":"msp_1_baud = 115200\nmsp_1_baud = 57600"},
+  {"name":"multiple slots require selection","serial":"set msp_1_uart = UART1\nset msp_2_uart = UART3"},
+  {"name":"ambiguous duplicate slot","serial":"set msp_1_uart = UART1\nset msp_1_uart = UART3\nset msp_1_baud = 115200","uart":3},
+  {"name":"ambiguous duplicate baud","serial":"set msp_1_uart = UART3\nset msp_1_baud = 115200\nset msp_1_baud = 57600","uart":3},
+  {"name":"non-MSP role","serial":"set gps_uart = UART3\nset msp_1_uart = NONE","uart":3},
+  {"name":"explicit bad slot speed","serial":"set msp_1_uart = UART3\nset msp_1_baud = AUTO","uart":3}
+]

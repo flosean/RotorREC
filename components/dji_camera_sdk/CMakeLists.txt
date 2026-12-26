@@ -3,6 +3,7 @@ idf_component_register(
          "utils/crc/custom_crc32.c"
          "protocol/dji_protocol_parser.c"
          "ble/ble.c"
+         "ble/camera_picker.c"
          "data/data.c"
          "logic/connect_logic.c"
          "logic/command_logic.c"

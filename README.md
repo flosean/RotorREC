@@ -28,6 +28,8 @@ Choose the adapter in the configurator. You can change cameras without rebuildin
 
 Remove the propellers for bench work. Disconnect power before wiring. Use a spare bidirectional UART with **3.3 V logic, 115200 baud, 8N1** and a common ground. Cross TX and RX as shown. Keep 5 V and battery voltage off the UART pins.
 
+The local test firmware can [detect the signal direction](docs/betaflight-setup.md#automatic-uart-direction) on this same pair of pins. Published v1.3.0 still requires the standard wiring. Keep using the wiring below for new installations.
+
 | Waveshare board | Build profile | ESP TX → FC RX | ESP RX ← FC TX | Indicator |
 | --- | --- | --- | --- | --- |
 | [ESP32-C3-Zero](docs/esp32-c3-zero.md), 4 MB | `c3` | GPIO0 | GPIO1 | RGB LED |
@@ -71,7 +73,7 @@ Check the boot log for `RotorREC 1.3.0`. Press **Ctrl+]** to close the monitor. 
 Use Betaflight 2025.12 or later with MSP API 1.47 or later in the 1.x series. Connect the FC USB port and open Betaflight Configurator.
 
 1. In **Ports**, enable MSP at 115200 on the UART wired to RotorREC.
-2. In **Modes**, assign a two-position AUX switch to USER1. If USER1 is missing, check [PinioBox assignments](docs/betaflight-setup.md#flight-controller-setup).
+2. In **Modes**, assign a two-position AUX switch to USER1. The current desktop [AUX detector](tools/web-configurator/README.md#find-the-recording-switch) identifies the channel and verifies the switch. If USER1 is missing, check [PinioBox assignments](docs/betaflight-setup.md#flight-controller-setup).
 3. In **OSD**, place Custom Messages 1 and 2. For the extended display, also place 3 and 4 and select four lines in RotorREC. Save and close Betaflight Configurator.
 
 ## Connect and pair
@@ -82,7 +84,7 @@ Open the [RotorREC configurator](https://flosean.github.io/RotorREC/) in desktop
 
 1. Under **Device**, enter the wired UART number, click **Select port and connect** and choose the **FC** serial port.
 2. Choose **Camera model or protocol**. If you changed it, select **Save camera and restart** and wait for verification.
-3. Allow a saved camera to reconnect automatically. For a new pairing, put only the intended camera in pairing mode. **On GoPro, a new search clears the saved GoPro pairing.** Click **Pair camera** and follow the prompt on the camera.
+3. Allow a saved camera to reconnect automatically. For a replacement, put the new camera in pairing mode. On builds with **Find cameras**, check its Bluetooth address, select it and click **Pair selected camera**. Follow any prompt on the camera. See [specific camera pairing](docs/passthrough.md#choose-a-specific-camera). Published v1.3.0 uses **Pair camera** instead. Keep other cameras out of pairing mode on that version. **Its GoPro search clears the saved GoPro pairing.**
 4. On **Device**, select **Disconnect**. **Fully power-cycle the FC** to exit serial passthrough and restore radio control and the OSD. Disconnect every supply keeping the FC powered, including USB.
 
 ## Check your first recording
@@ -114,7 +116,7 @@ After normal startup, hold BOOT and release it to perform an action.
 
 Save the hotspot credentials before entering [Wi-Fi maintenance](tools/web-configurator/README.md#use-wi-fi-on-a-phone). This mode suspends BLE and FC communication, including ARM monitoring. Hold BOOT for at least 1.2 seconds and release to exit.
 
-The [Python manager](docs/passthrough.md#open-the-python-manager) offers a wired GUI and CLI. The [OSD placement tool](tools/web-configurator/README.md#position-the-betaflight-osd) supports Betaflight MSP APIs 1.47 and 1.48.
+The [Python manager](docs/passthrough.md#open-the-python-manager) offers a wired GUI and CLI. The [OSD placement tool](tools/web-configurator/README.md#position-the-betaflight-osd) in this checkout supports Betaflight MSP APIs 1.47, 1.48 and 1.49, including Betaflight 2026.12.2. The original v1.3.0 offline ZIP supports 1.47 and 1.48.
 
 ## Development
 

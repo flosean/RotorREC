@@ -54,12 +54,13 @@ bool action2_read_reply(action2_status_t *s, const duml_frame_t *f, uint32_t now
          * distinguish the internal store from a module's microSD. */
         if (n < 18) return false;
         uint32_t total = le32(p + 2), available = le32(p + 6);
-        if (!total || total == UINT32_MAX || available > total) return false;
+        if (total == UINT32_MAX || available > total) return false;
         s->total_mb = total;
         s->free_mb = available;
         s->remaining_s = le32(p + 14);
         s->space_ms = now;
-        s->has_space = true;
+        s->space_supported = s->has_space = true;
+        q->answered = true;
         return true;
     }
     default: return false;
@@ -108,12 +109,13 @@ bool action2_snapshot(const action2_status_t *s, uint32_t now, bool idle, camera
             v->parameters_valid = format_video(s, v->parameters);
     }
     if (idle && s->has_space && now - s->space_ms < 7500) {
-        v->total_capacity_valid = v->remain_capacity_valid = true;
+        v->total_capacity_valid = s->total_mb != 0;
+        v->remain_capacity_valid = true;
         v->total_capacity = s->total_mb;
         v->remain_capacity = s->free_mb;
         v->remain_time_valid = v->video_mode && s->remaining_s != UINT32_MAX;
         v->remain_time = s->remaining_s;
-        v->storage_valid = true;
+        v->storage_valid = s->total_mb != 0;
         v->storage = s->free_mb == 0 ? 1 : 0;
     }
     if (!s->has_battery || now - s->battery_ms >= 10000) return false;

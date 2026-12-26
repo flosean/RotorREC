@@ -1,4 +1,5 @@
 #include "management.h"
+#include "camera_picker.h"
 #include "reset.h"
 #include <stdatomic.h>
 #include <stdio.h>
@@ -48,6 +49,86 @@ static atomic_int_fast64_t s_fc_sample;
 static atomic_int_fast64_t s_restart_at;
 static void (*s_reply_writer)(const uint8_t *, size_t);
 
+/* Only the bridge task changes the pin route, never during management.
+ * Do not carry a partial management request across physical input pins. */
+static int uart_tx = -1, uart_rx = -1;
+static bool uart_swapped, uart_msp;
+void management_observe_uart(int tx, int rx, bool swapped, bool msp)
+{
+    if (management_active()) return;
+    if (!msp) s_parser.used = 0;
+    uart_tx = tx;
+    uart_rx = rx;
+    uart_swapped = swapped;
+    uart_msp = msp;
+}
+
+/* Same owner as telemetry(). Keep history out of the ground safety decision
+ * and out of flash. A Wi-Fi boot starts with no flight observations. */
+static struct {
+    int64_t fc, request, camera, ack, issue;
+    const char *input, *pending, *camera_state, *last_issue, *active_issue, *osd;
+    int8_t armed, user, target;
+    uint16_t issue_warnings;
+} history;
+
+static void observe_camera(const camera_controller_state_t *c, int64_t now)
+{
+    if (c->phase == CAMERA_PHASE_READY && (c->recording_valid || c->saving || c->snapshot.starting)) {
+        history.camera = now;
+        history.camera_state = c->saving ? "saving" : c->snapshot.starting ? "starting" :
+                               c->recording ? "recording" : "standby";
+    }
+    const char *issue = NULL;
+    if (c->record_result >= CAMERA_RECORD_START_FAILED) issue = camera_record_message(c->record_result);
+    else if (c->stop_persistence_error) issue = "!STOP NOT SAVED";
+    else if (c->profile_save_error) issue = "profile_save_failed";
+    else if (c->phase == CAMERA_PHASE_SCAN_FAILED) issue = "scan_failed";
+    else if (c->phase == CAMERA_PHASE_GATT_MISMATCH) issue = "unsupported_services";
+    else if (c->phase == CAMERA_PHASE_PAIR_REJECTED) issue = "pair_rejected";
+    else if (c->phase == CAMERA_PHASE_SUBSCRIBE_FAILED) issue = "subscribe_failed";
+    if (issue && (!history.active_issue || strcmp(issue, history.active_issue))) {
+        history.issue = now;
+        history.last_issue = issue;
+        history.issue_warnings = c->warnings;
+    }
+    history.active_issue = issue;
+}
+
+void management_observe_control(rr_control_sample_t sample, const camera_controller_state_t *camera)
+{
+    if (management_active()) return;
+    int64_t now = esp_timer_get_time() + 1;
+    observe_camera(camera, now);
+    /* Passthrough itself interrupts MSP. Preserve the last actual response. */
+    if (sample.received) {
+        history.fc = now;
+        history.input = s_settings.link_paused ? "paused" : sample.failsafe ? "failsafe" :
+            s_settings.record_mode == RR_RECORD_OFF ? "off" : !sample.mapped ? "unmapped" :
+            sample.waiting_low ? "waiting_low" : "valid";
+        history.user = sample.user;
+        history.armed = sample.armed;
+    }
+    if (sample.request >= 0) {
+        history.request = now;
+        history.target = sample.request;
+    }
+    history.pending = sample.countdown ? "countdown" : sample.pending_stop ? "stop" :
+                      sample.pending_start ? "start" : "none";
+}
+
+void management_observe_osd(bool acknowledged, bool rejected)
+{
+    if (management_active()) return;
+    history.osd = rejected ? "rejected" : acknowledged ? "ack" : "no_ack";
+    if (acknowledged) history.ack = esp_timer_get_time() + 1;
+    if (rejected) {
+        history.issue = esp_timer_get_time() + 1;
+        history.last_issue = "osd_rejected";
+        history.issue_warnings = 0;
+    }
+}
+
 void management_fc_state(bool valid, bool armed, bool failsafe)
 {
     if (!valid) {
@@ -91,6 +172,9 @@ static bool valid_camera(uint32_t id)
 
 esp_err_t management_init(void)
 {
+    memset(&history, 0, sizeof(history));
+    uart_tx = uart_rx = -1;
+    uart_swapped = uart_msp = false;
     s_stop_loaded = false;
     s_stop_storage = ESP_OK;
     s_settings = rr_settings_defaults(CONFIG_BF_CAM_USER_MODE_ID);
@@ -216,7 +300,7 @@ void management_button_pair(void)
 {
     if (management_active() || !management_ground_allowed()) return;
     if (s_settings.link_paused) atomic_store(&s_resume_requested, true);
-    else if (!camera_busy()) camera_controller_request_pairing();
+    else if (!camera_busy() && !picker_busy()) camera_controller_request_pairing();
 }
 static void abort_update(void)
 {
@@ -330,7 +414,7 @@ static esp_err_t telemetry(void)
         "{\"warnings\":%u,\"record_time\":%s,\"record_time_estimated\":%u,\"remain_time\":%s,"
         "\"remain_capacity\":%s,\"storage\":%s,\"temperature\":%s,\"cold\":%s,\"write_speed_error\":%s,"
         "\"parameters\":\"%s\",\"mode\":\"%s\",\"preset\":%s,\"hilights\":%s,\"eis\":\"%.4s\","
-        "\"total_capacity\":%s,\"battery_mv\":%s,\"battery_temp_c10\":%s,\"battery_ma\":%s,\"starting\":%u}", state.warnings,
+        "\"total_capacity\":%s,\"battery_mv\":%s,\"battery_temp_c10\":%s,\"battery_ma\":%s,\"starting\":%u,", state.warnings,
         json_number(numbers[0], valid && v->record_time_valid, v->record_time),
         valid && v->record_time_valid && v->record_time_estimated,
         json_number(numbers[1], valid && v->remain_time_valid, v->remain_time),
@@ -345,7 +429,26 @@ static esp_err_t telemetry(void)
         json_number(numbers[10], valid && v->battery_mv_valid, v->battery_mv),
         json_number(numbers[11], valid && v->battery_temp_valid, v->battery_temp_c10),
         json_number(numbers[12], valid && v->battery_ma_valid, v->battery_ma), valid && v->starting);
-    return json_reply(n);
+    if (n <= 0 || n >= RR_PAYLOAD_MAX - 4) return ESP_ERR_INVALID_SIZE;
+    int64_t now = esp_timer_get_time() + 1;
+    observe_camera(&state, now);
+    /* Ages are relative to this read. Only fixed firmware labels are serialized. */
+    int extra = snprintf((char *)s_reply.payload + 4 + n, RR_PAYLOAD_MAX - 4 - n,
+        "\"picker_version\":1,\"storage_block\":%u,\"history\":{\"uart_tx\":%d,\"uart_rx\":%d,\"swapped\":%u,\"msp\":%u,"
+        "\"input\":\"%s\",\"fc_age_s\":%s,\"armed\":%d,\"user\":%d,"
+        "\"request\":%d,\"request_age_s\":%s,\"pending\":\"%s\",\"camera\":\"%s\","
+        "\"camera_age_s\":%s,\"osd\":\"%s\",\"ack_age_s\":%s,\"issue\":\"%s\",\"issue_age_s\":%s,\"issue_warning\":\"%s\"}}",
+        (unsigned)(valid && camera_storage_warnings(state.protocol, v)),
+        uart_tx, uart_rx, (unsigned)uart_swapped, (unsigned)uart_msp,
+        history.input ? history.input : "", json_number(numbers[0], history.fc, (now - history.fc) / 1000000),
+        history.fc ? history.armed : -1, history.fc ? history.user : -1,
+        history.request ? history.target : -1, json_number(numbers[1], history.request, (now - history.request) / 1000000),
+        history.pending ? history.pending : "none", history.camera_state ? history.camera_state : "",
+        json_number(numbers[2], history.camera, (now - history.camera) / 1000000), history.osd ? history.osd : "",
+        json_number(numbers[3], history.ack, (now - history.ack) / 1000000), history.last_issue ? history.last_issue : "",
+        json_number(numbers[4], history.issue, (now - history.issue) / 1000000),
+        camera_warning_message(history.issue_warnings));
+    return extra > 0 ? json_reply(n + extra) : ESP_ERR_INVALID_SIZE;
 }
 static esp_err_t begin_update(const rr_packet_t *p)
 {
@@ -418,8 +521,13 @@ static esp_err_t execute(const rr_packet_t *p)
         p->command != RR_ABORT && p->command != RR_INFO && p->command != RR_TELEMETRY &&
         p->command != RR_OSD_LAYOUT) return ESP_ERR_INVALID_STATE;
     if (p->command != RR_SET_CAMERA && p->command != RR_SET_SETTINGS &&
-        p->command != RR_SET_OSD_LAYOUT && p->command != RR_RESET && p->command != RR_BEGIN && p->command != RR_DATA && p->length)
+        p->command != RR_SET_OSD_LAYOUT && p->command != RR_RESET && p->command != RR_BEGIN && p->command != RR_DATA &&
+        p->command != RR_CHOOSE && p->length)
         return ESP_ERR_INVALID_SIZE;
+    if (picker_busy() && p->command != RR_HELLO && p->command != RR_INFO &&
+        p->command != RR_TELEMETRY && p->command != RR_OSD_LAYOUT && p->command != RR_EXIT &&
+        p->command != RR_NEARBY && p->command != RR_CHOOSE && p->command != RR_CANCEL_SCAN &&
+        p->command != RR_SCAN) return ESP_ERR_INVALID_STATE;
     switch (p->command) {
     case RR_HELLO: case RR_INFO: return info();
     case RR_TELEMETRY: return telemetry();
@@ -486,7 +594,27 @@ static esp_err_t execute(const rr_packet_t *p)
         atomic_flag_clear(&s_stop_lock);
         return err;
     }
+    case RR_NEARBY:
+        if (ground_wifi_active()) return ESP_ERR_INVALID_STATE;
+        return json_reply(picker_report((char *)s_reply.payload + 4, RR_PAYLOAD_MAX - 4,
+                                        (uint32_t)(esp_timer_get_time() / 1000)));
+    case RR_CANCEL_SCAN:
+        if (ground_wifi_active() || picker_pairing()) return ESP_ERR_INVALID_STATE;
+        picker_cancel();
+        return ESP_OK;
+    case RR_SCAN: case RR_CHOOSE: {
+        if (p->command == RR_CHOOSE && p->length != 5) return ESP_ERR_INVALID_SIZE;
+        if (ground_wifi_active() || s_settings.link_paused || s_saved_settings.link_paused ||
+            s_committed || s_storage != ESP_OK || camera_busy()) return ESP_ERR_INVALID_STATE;
+        uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
+        if (p->command == RR_SCAN) return picker_begin(now) ? ESP_OK : ESP_ERR_INVALID_STATE;
+        if (!picker_choose(rr_u32(p->payload), p->payload[4], now)) return ESP_ERR_INVALID_STATE;
+        esp_err_t err = camera_controller_request_pairing();
+        if (err != ESP_OK) picker_finish(false, false);
+        return err;
+    }
     case RR_PAIR:
+        if (ground_wifi_active()) return ESP_ERR_INVALID_STATE;
         if (s_settings.link_paused || s_saved_settings.link_paused) return ESP_ERR_INVALID_STATE;
         if (s_committed || camera_busy()) return ESP_ERR_INVALID_STATE;
         /* The controller clears the durable STOP after checking readiness. */
@@ -560,11 +688,15 @@ void management_feed(uint8_t byte)
         if (s_reply_writer) management_schedule_restart();
         else { uart_wait_tx_done(UART_NUM_1, pdMS_TO_TICKS(1000)); esp_restart(); }
     }
-    if (err == ESP_OK && p->command == RR_EXIT) atomic_store(&s_active, false);
+    if (err == ESP_OK && p->command == RR_EXIT) {
+        picker_cancel();
+        atomic_store(&s_active, false);
+    }
 }
 void management_tick(void)
 {
     atomic_store(&s_serviced, true);
+    if (picker_busy()) picker_tick((uint32_t)(esp_timer_get_time() / 1000));
     if (s_restart_at && esp_timer_get_time() >= s_restart_at) { esp_restart(); return; }
     if (!management_active() && atomic_exchange(&s_wifi_requested, false) && management_ground_allowed() && !camera_busy()) {
         bool pending; uint8_t remaining;
@@ -577,6 +709,7 @@ void management_tick(void)
         if (s_settings.link_paused && save_settings(candidate) == ESP_OK) esp_restart();
     }
     if (management_active() && esp_timer_get_time() - s_activity > 30000000) {
+        picker_cancel();
         abort_update();
         // Once committed, reboot into the verified image even if the final ACK was lost.
         if (s_committed) {

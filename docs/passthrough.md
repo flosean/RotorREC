@@ -38,6 +38,8 @@ python -m http.server 8000 --bind 127.0.0.1 --directory tools/web-configurator
 
 For a local server, open `http://127.0.0.1:8000`. In the configurator, select the FC serial port and the wired UART, then connect. A blank UART selects only a single eligible MSP UART. The browser handles the same camera selection, pairing, USER/OSD/LED/battery/Link Pause settings and update ZIPs as the Python manager. See the [browser guide](../tools/web-configurator/README.md) for reconnect, cancellation and test instructions. A hosted copy requires HTTPS. The ESP USB console is not this management port.
 
+The web and Python tools in this checkout recognize numeric port IDs, named UARTs and per-slot MSP settings. If Betaflight omits the baud rate, the tool reads the selected slot with a command such as `get msp_2_baud`. It only opens passthrough after confirming MSP at 115200 on the selected hardware UART. The check leaves the FC settings unchanged.
+
 ## Open the Python manager
 
 Requires Python 3.10+ and pyserial 3.5. The GUI also requires tkinter (included in standard Windows Python).
@@ -64,7 +66,16 @@ If an operation loses its connection, an abandoned session expires in 30 seconds
 | `gopro` | Official Open GoPro BLE; hardware validation pending |
 | `nano` | [DJI Osmo Nano](osmo-nano.md) experimental DUML. Requires `nano_capable=1`, manual wake and normal video mode. |
 
-Saving writes one NVS setting and restarts the ESP. Only the selected adapter initializes BLE. Each adapter has its own saved target; changing brands does not erase other profiles. The first version selects the protocol, not a device from a multi-camera scan list. Keep other cameras out of pairing mode and confirm pairing on the camera if requested. GoPro must be in Video mode.
+Saving writes one NVS setting and restarts the ESP. Only the selected adapter initializes BLE. Each adapter has its own saved target. Changing brands preserves other profiles. GoPro must be in Video mode for recording.
+
+### Choose a specific camera
+
+Use FC USB with the matching local firmware and configurator. This feature is unavailable over Wi-Fi. Let startup discovery finish, leave the existing camera idle, wake the replacement and put it in pairing mode. On a fresh module, keep unrelated cameras out of pairing mode during startup. The BOOT button and normal startup still use automatic discovery.
+
+- In the browser click **Find cameras**, check the address and choose **Pair selected camera**. In the Python GUI use **Read status**, **Scan nearby**, the device dropdown and **Pair camera**.
+- The five-second scan lists up to eight matching advertisements by signal strength. Nothing is preselected. Names can be missing, shortened or identical. If unsure, switch off other cameras and scan again. Action 2 and R SDK advertisements can overlap. The selected adapter checks the protocol during pairing.
+- Confirm any prompt on the camera. The module verifies the address, address type and live camera status before saving. Cancelling the list or failing verification leaves the saved target intact. After opening the picker, a module without a saved target waits for an explicit pairing request until reboot. A previously connected camera may need to reconnect. A storage error requires checking which camera reconnects after restart.
+- Python scans again when pairing and matches the full address and type. If a random address changes, rescan. The type suffix is `/0` for public or `/1` for random.
 
 Management pauses automatic recording commands and button actions. It does not send STOP on connection or disconnection. Camera changes, reboot and update are rejected while recording, saving or a camera command is pending. Unresolved recording-unknown/stop-failed feedback also blocks these operations after disconnection. A camera can still be operated physically; keep it idle during maintenance. Known armed/failsafe or stale FC state rejects a new management session without suspending flight operation.
 
@@ -73,12 +84,13 @@ CLI equivalents (global options precede the command):
 ```sh
 python tools/rotorrec_manager.py --port COM7 --uart 2 info
 python tools/rotorrec_manager.py --port COM7 --direct camera action2
-python tools/rotorrec_manager.py --port COM7 --direct pair
+python tools/rotorrec_manager.py --port COM7 --direct scan
+python tools/rotorrec_manager.py --port COM7 --direct pair --address AA:BB:CC:DD:EE:FF/1
 ```
 
-`--direct` means the FC is already forwarding this UART. Select the FC USB port. Pair polls actual status for up to 120 seconds, allowing DJI scan, GATT discovery and camera approval to finish. Confirm recording separately on the camera.
+`--direct` means the FC is already forwarding this UART. Select the FC USB port. Replace the example address with a result from `scan`. Python waits up to 140 seconds after selecting a camera or 120 seconds for legacy pairing. Confirm recording separately on the camera.
 
-**GoPro pairing in v1.3.0** — A new search removes the saved address and Bluetooth bond. The desktop tools ask for confirmation. CLI users and scripts must use `pair --confirm` when GoPro is active. If storage fails, check which camera reconnects after restart before using the module.
+**Published v1.3.0** uses `pair` with only the intended camera in pairing mode. A fresh GoPro search on that firmware removes the saved address and Bluetooth bond and requires `pair --confirm`. A request with `--address` fails on older firmware without starting a legacy search.
 
 ## Update packages
 
@@ -113,6 +125,17 @@ BEGIN is `<size:u32, layout:u32, board:char[32], version:char[32], sha256:byte[3
 | 13, 14 | Read active and saved OSD templates (257 bytes each), or save one template block. |
 | 15, 16, 17 | Read Wi-Fi credentials, enter Wi-Fi on restart or exit Wi-Fi, respectively. |
 | 18 | Schedule a reset. The one-byte scope is 1 for all pairings or 2 for factory reset. |
+
+Local builds advertise `picker_version: 1` in telemetry. Only use the following commands when that flag is present.
+
+| Command | USB operation |
+| --- | --- |
+| 19 SCAN | Reserve a new scan. |
+| 20 NEARBY | Poll to start and monitor discovery. Returns JSON with `id`, `state` and a `cameras` array of name, address, type and RSSI. |
+| 21 CHOOSE | Send the current ready list's little-endian 32-bit ID and one zero-based slot byte. Expires 60 seconds after scan start. |
+| 22 CANCEL_SCAN | Discard an unconfirmed list. The radio can finish its current scan. |
+
+Poll through `waiting` and `scanning` to `ready`. An empty array at that point means no candidates. After CHOOSE follow the same ID through `queued` and `pairing`. Only `saved` confirms success. Handle `failed`, `save_error`, `scan_error` and `idle` separately. A prior camera's ready status cannot confirm the replacement.
 
 RESET saves the job before replying. Clients read `reset_pending` in INFO, issue REBOOT and verify completion. On startup, the module applies the reset before loading settings or starting BLE. It clears the job only after all storage commits succeed. A factory reset removes Wi-Fi credentials, so reconnect over USB to verify the result.
 

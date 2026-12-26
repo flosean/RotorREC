@@ -36,6 +36,7 @@ typedef struct {
     bool arm_sample_valid, arm_candidate, arm_initialized, armed;
     uint32_t arm_since_ms;
     bool intent_valid, target, stop_delay_active, attempted, manual_override;
+    bool user_stop_deferred;
     uint32_t stop_since_ms, attempted_ms;
 } bf_automation_t;
 

@@ -5,17 +5,19 @@
 
 const gopro_requests_t gopro_legacy = {
     .all_status = {1, GOPRO_QUERY_STATUS},
-    .basic_status = {7, GOPRO_QUERY_STATUS, GOPRO_STATUS_BUSY, GOPRO_STATUS_ENCODING,
-        GOPRO_STATUS_BATTERY, GOPRO_STATUS_READY, GOPRO_STATUS_PRESET_GROUP, GOPRO_STATUS_BATTERY_PRESENT},
+    .basic_status = {9, GOPRO_QUERY_STATUS, GOPRO_STATUS_BUSY, GOPRO_STATUS_ENCODING,
+        GOPRO_STATUS_BATTERY, GOPRO_STATUS_READY, GOPRO_STATUS_PRESET_GROUP, GOPRO_STATUS_BATTERY_PRESENT,
+        GOPRO_STATUS_STORAGE, GOPRO_STATUS_FREE_SPACE},
     .format = {3, GOPRO_QUERY_SETTINGS, 2, 3},
     .keepalive = {3, GOPRO_SETTING_KEEPALIVE, 1, 0x42},
 };
 
 const gopro_requests_t gopro_extended = {
     .all_status = {1, GOPRO_QUERY_STATUS_2B},
-    .basic_status = {15, GOPRO_QUERY_STATUS_2B, 0, GOPRO_STATUS_BUSY, 0, GOPRO_STATUS_ENCODING,
+    .basic_status = {19, GOPRO_QUERY_STATUS_2B, 0, GOPRO_STATUS_BUSY, 0, GOPRO_STATUS_ENCODING,
         0, GOPRO_STATUS_BATTERY, 0, GOPRO_STATUS_READY, 0, GOPRO_STATUS_PRESET_GROUP,
-        0, GOPRO_STATUS_BATTERY_PRESENT, 0, GOPRO_STATUS_FLATMODE},
+        0, GOPRO_STATUS_BATTERY_PRESENT, 0, GOPRO_STATUS_FLATMODE,
+        0, GOPRO_STATUS_STORAGE, 0, GOPRO_STATUS_FREE_SPACE},
     .format = {5, GOPRO_QUERY_SETTINGS_2B, 0, 2, 0, 3},
     .keepalive = {5, GOPRO_EXTENDED_SETTING, 0, GOPRO_SETTING_KEEPALIVE, 1, 0x42},
 };
@@ -256,17 +258,19 @@ bool gopro_parse_status(const uint8_t *data, size_t length, gopro_status_t *stat
                 result.telemetry.record_time_valid = true;
             } else {
                 result.telemetry.remain_time = (uint32_t)big_endian(data + i, 4);
-                result.telemetry.remain_time_valid = true;
+                result.telemetry.remain_time_valid = result.telemetry.remain_time != UINT32_MAX;
             }
             break;
-        case 54: {
+        case GOPRO_STATUS_FREE_SPACE: {
             if (size != 8) return false;
-            uint64_t mb = big_endian(data + i, 8) / 1024; /* API reports KiB. */
+            /* Reserve zero for an actual zero reading, not a rounded KiB value. */
+            uint64_t kb = big_endian(data + i, 8);
+            uint64_t mb = kb && kb < 1024 ? 1 : kb / 1024;
             result.telemetry.remain_capacity_valid = mb <= UINT32_MAX;
             result.telemetry.remain_capacity = (uint32_t)mb;
             break;
         }
-        case 33:
+        case GOPRO_STATUS_STORAGE:
             if (size != 1) return false;
             result.telemetry.storage = data[i];
             result.telemetry.storage_valid = data[i] <= 4 || data[i] == 8;

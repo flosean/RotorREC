@@ -5,6 +5,7 @@
 #define RR_NANO_HOST_TEST
 #include "camera_controller_test_platform.h"
 #include "camera/dji/dji_duml.h"
+#include "../components/dji_camera_sdk/ble/camera_picker.c"
 
 #define ESP_ERR_NVS_NOT_FOUND 0x1102
 static uint32_t tick, writes, starts, stops, connects, saves;
@@ -27,10 +28,11 @@ connect_state_t connect_logic_get_state(void) {
     return s_ble_profile.connection_status.is_connected ? BLE_CONNECTED : BLE_INIT_COMPLETE;
 }
 void ble_set_reconnect_target(const uint8_t *addr, uint8_t type) {
-    assert(known && !memcmp(addr, peer, 6) && type == 1);
+    if (picker_pairing()) assert(picker_matches(addr, type));
+    else assert(known && !memcmp(addr, peer, 6) && type == 1);
 }
 int connect_logic_ble_connect(bool remembered) {
-    assert(remembered == known);
+    assert(remembered == (known || picker_pairing()));
     ++connects;
     s_ble_profile.connection_status.is_connected = true;
     return 0;
@@ -130,19 +132,39 @@ void vTaskDelay(TickType_t ms)
     }
 }
 
+static void select_nano(void)
+{
+    const uint8_t stronger[6] = {99}, empty[] = {0};
+    char report[300];
+    assert(picker_begin(tick) && picker_report(report, sizeof(report), tick) > 0);
+    observe(stronger, 1, -30, empty, 1, 0);
+    observe(s_ble_profile.remote_bda, 1, -60, empty, 1, 0);
+    scan_end(true);
+    assert(picker_choose(pick.id, 1, tick));
+    dji_nano_request_pairing();
+}
+
 int main(void)
 {
     assert(dji_nano_init()==ESP_OK && has_id && !s_saved);
     scenario=3; fail_target=true;
+    select_nano();
     if (!setjmp(done)) dji_nano_start();
+    assert(pick.phase == PICK_SAVE_ERROR);
     assert(!connected() && read_state().profile_save_error && !known && !s_saved);
     fail_target=false; connects=0;
     scenario=1;
+    select_nano();
     if (!setjmp(done)) dji_nano_start();
+    assert(pick.phase == PICK_SAVED);
     assert(connects==2 && saves==1 && peer[6]==1 && !memcmp(peer,s_ble_profile.remote_bda,6));
     assert(dji_nano_init()==ESP_OK && s_saved);
     scenario=2;
+    s_ble_profile.remote_bda[0] = 2;
+    select_nano();
     if (!setjmp(done)) dji_nano_start();
+    assert(pick.phase == PICK_FAILED && peer[0] == 1);
+    s_ble_profile.remote_bda[0] = 1;
     assert(!connected() && read_state().phase==CAMERA_PHASE_PAIR_REJECTED && saves==1);
     scenario=0;
     connect_logic_ble_connect(true);
@@ -206,6 +228,12 @@ int main(void)
     assert(!read_state().recording_valid && dji_nano_request_recording(true)!=ESP_OK);
     status[4]=1; status[57]=1; status[10]=0; push(1);
     assert(read_state().snapshot.storage==1 && dji_nano_request_recording(true)!=ESP_OK);
+    status[6]=0; push(1);
+    assert(!read_state().snapshot.storage_valid && dji_nano_request_recording(true)!=ESP_OK);
+    status[6]=200; status[10]=16; push(1);
+    assert(dji_nano_request_recording(true)==ESP_OK);
+    status[10]=0; push(1);
+    assert(service(tick,&ping,&setup) && starts==1 && !read_state().command_pending);
     push(0x81);
     assert(dji_nano_request_recording(false)==ESP_OK && service(tick,&ping,&setup));
     tick+=COMMAND_MS;

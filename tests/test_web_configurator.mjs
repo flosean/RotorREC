@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
 import { Client, CMD, Parser, TimeoutError, crc32, decodeSettings, decodeControl, encodeControl, encodeLayout, decodeLayout, encode, encodeSettings, enterPassthrough, imageMetadata, loadPackage, selectUart, u32 } from '../tools/web-configurator/protocol.mjs';
@@ -6,7 +7,30 @@ import { SerialTransport } from '../tools/web-configurator/serial.mjs';
 import { HttpTransport } from '../tools/web-configurator/http.mjs';
 import { sha256Fallback, sha256 } from '../tools/web-configurator/sha256.mjs';
 import { createHash, randomBytes } from 'node:crypto';
-import { settingsPolicy, pairingBlock, sampleLayout } from '../tools/web-configurator/setup.mjs';
+import { settingsPolicy, pairingBlock, sampleLayout, controlHistory } from '../tools/web-configurator/setup.mjs';
+
+test('camera picker validates list and sends scan id plus explicit zero-based slot', async () => {
+  const client = new Client({});
+  const camera = {name: 'Test', address: 'AB:12:34:56:78:90', type: 1, rssi: -40};
+  const list = {id: 0xfedcba98, state: 'ready', cameras: [camera]};
+  let payload;
+  client.request = async (command, data) => {
+    if (command === CMD.NEARBY) return new TextEncoder().encode(JSON.stringify(list));
+    assert.equal(command, CMD.CHOOSE);
+    payload = [...data];
+  };
+  const scan = await client.nearby();
+  await assert.rejects(client.chooseCamera(scan, -1));
+  await assert.rejects(client.chooseCamera(scan, 1));
+  await assert.rejects(client.chooseCamera({...scan, state: 'waiting'}, 0));
+  assert.equal(payload, undefined);
+  await client.chooseCamera(scan, 0);
+  assert.deepEqual(payload, [0x98, 0xba, 0xdc, 0xfe, 0]);
+  for (const cameras of [[{...camera, type: 2}], [{...camera, address: 'BAD'}], Array(9).fill(camera)]) {
+    list.cameras = cameras;
+    await assert.rejects(client.nearby(), /Invalid camera/);
+  }
+});
 
 test('model controls and mode options follow active firmware and selection', () => {
   const info = {camera: 3, control_raw: 0x01400328, gopro_controls: 1};
@@ -35,6 +59,52 @@ test('pending pause, Wi-Fi and busy state take priority over a new pairing', () 
   assert.match(pairingBlock(info, 3), /Save the camera/);
 });
 
+test('OSD samples preserve warning priority and distinguish estimates from reported time', () => {
+  for (const [scenario, expected] of Object.entries({recording: 'CAM REC ~01:23', standby: 'CAM STANDBY',
+    saving: 'CAM BUSY', starting: 'REC STARTING', countdown: 'REC STOP IN 5S', hot: '!CAM TOO HOT',
+    failed: '!NOT STOPPED', offline: 'CAM NO LINK', low: '!LOW CAM BAT'})) {
+    const rendered = sampleLayout(['', '', '', ''], 4, 2, true, scenario);
+    assert.equal(rendered[0].text, expected);
+    const custom = sampleLayout(['CUSTOM', '{state}', '{elapsed}', '{battery}'], 4, 2, true, scenario);
+    const protectedLine = ['starting', 'countdown', 'hot', 'failed', 'low'].includes(scenario);
+    assert.equal(custom[0].text, protectedLine ? expected : 'CUSTOM');
+    assert.equal(custom[1].text, expected);
+    if (scenario === 'offline') assert.deepEqual(rendered.map(r => r.text), ['CAM NO LINK', 'CAM BAT --', 'CAM SETTINGS --', 'MEM --']);
+    if (scenario === 'low') assert.equal(custom[3].text, 'LOW BAT 8%');
+    if (scenario === 'starting') assert.equal(custom[2].text, '--');
+  }
+  assert.equal(sampleLayout([''], 4, 3, true)[0].text, 'CAM REC 01:23');
+  assert.equal(sampleLayout(['0123456789abcdef{battery}'], 2, 2, true)[0].overflow, 'B83%');
+  assert.match(sampleLayout(['{bad}'], 2, 2, true, 'hot')[0].error, /valid OSD/);
+});
+test('OSD fields reflect adapter capabilities and offline data stays unknown', () => {
+  const rows = ['{preset} {eis}', '{tags}', '{voltage}', '{format}'];
+  for (const [camera, expected] of [[1, ['C1 RS','H--','--','4K 60']], [2, ['-- --','H--','3.98V','4K 60']],
+    [3, ['P1 --','H2','--','4K 60']], [4, ['-- --','H--','--','FORMAT --']]]) {
+    assert.deepEqual(sampleLayout(rows, 4, camera, true).map(r => r.text), expected);
+    assert.deepEqual(sampleLayout(rows, 4, camera, true, 'offline').map(r => r.text), ['-- --','H--','--','FORMAT --']);
+  }
+  assert.deepEqual(sampleLayout(rows, 4, 2, true)[0].unsupported, ['{preset}', '{eis}']);
+});
+test('diagnostics report prior FC input, observed warnings and no-data boots separately', () => {
+  const render = history => Object.fromEntries(controlHistory({user_mode_id: 41, telemetry: {history}}));
+  assert.match(render(undefined).History, /Unavailable/);
+  assert.equal(render({})['Module UART'], undefined);
+  assert.equal(render({uart_tx: -1, uart_rx: -1})['Module UART'], undefined);
+  assert.match(render({uart_tx: 0, uart_rx: 1, swapped: 0, msp: 0})['Module UART'], /TX GPIO0.*RX GPIO1.*Standard.*Management only/);
+  assert.match(render({uart_tx: 19, uart_rx: 18, swapped: 1, msp: 1})['Module UART'], /TX GPIO19.*RX GPIO18.*Swapped.*Betaflight identified/);
+  assert.equal(render({armed: -1, user: -1})['FC input'], 'No sample');
+  const h = render({fc_age_s: 10, input: 'waiting_low', user: 1, armed: 0, pending: 'stop',
+    request: 0, request_age_s: 14, camera: 'standby', camera_age_s: 0, ack_age_s: 55,
+    osd: 'rejected', issue: '!NOT STOPPED', issue_warning: '!SD FULL', issue_age_s: 12});
+  assert.match(h['FC input'], /200 ms.*Disarmed.*USER2 high.*10 s ago/);
+  assert.match(h['Last issue'], /Stop failed.*!SD FULL.*12 s ago/);
+  assert.equal(h['Last request'], 'Stop · 14 s ago');
+  assert.equal(h['At pause'], 'Stop unconfirmed');
+  assert.equal(h['Last OSD write'], 'Rejected');
+  assert.match(h['Last OSD ACK'], /55 s ago/);
+  assert.match(h.Camera, /standby.*0 s ago/);
+});
 test('sample templates separate two-line defaults, storage labels, clipping and validation', () => {
   const rows = ['', '', '', ''];
   assert.equal(sampleLayout(rows, 2, 2, false)[1].text, 'CAM BAT 83%');
@@ -171,6 +241,35 @@ test('UART selection never probes other peripherals or guesses among MSP candida
   const ports = 'serial 20 1 115200 0 0 0\r\nserial 0 64 115200 0 0 0\r\nserial 2 1 115200 0 0 0\r\n';
   assert.equal(selectUart(ports), 3); assert.equal(selectUart(ports, '3'), 3); assert.throws(() => selectUart(ports, '1'));
   assert.throws(() => selectUart(ports + 'serial 1 1 115200 0 0 0\n')); assert.throws(() => selectUart('serial 0 1 57600 0 0 0\n'));
+});
+const uartCases = JSON.parse(readFileSync(new URL('./uart_cases.json', import.meta.url), 'utf8'));
+for (const sample of uartCases) test('CLI UART: ' + sample.name, async () => {
+  const writes = [], queue = [];
+  const port = {
+    clear() { queue.length = 0; },
+    async write(bytes) {
+      const command = new TextDecoder().decode(bytes).trim();
+      writes.push(command);
+      if (command === '#') return;
+      if (command.startsWith('serialpassthrough ')) {
+        queue.push(text.encode('Forwarding'));
+        return;
+      }
+      const output = command === 'version' ? '# Betaflight / STM32' :
+        command === 'serial' ? sample.serial : command === sample.get ? sample.reply : null;
+      assert.notEqual(output, null, command);
+      queue.push(text.encode(output.replaceAll('\n', '\r\n') + '\r\n# '));
+    },
+    async read() { return queue.shift() ?? new Uint8Array(); }
+  };
+  const result = enterPassthrough(port, sample.uart?.toString() ?? '');
+  const expected = ['#', 'version', 'serial'];
+  if (sample.get) expected.push(sample.get);
+  if (sample.target) {
+    assert.equal(await result, 3);
+    expected.push('serialpassthrough ' + sample.target + ' 115200 rxtx');
+  } else await assert.rejects(result, /UART|MSP/);
+  assert.deepEqual(writes, expected);
 });
 test('CLI handles fragmented # Betaflight prefix and waits for an idle prompt', async () => {
   let queue = [], command = ''; const writes = [];

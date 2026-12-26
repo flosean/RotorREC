@@ -30,6 +30,8 @@ enum {
     GOPRO_STATUS_HILIGHTS = 58,
     GOPRO_STATUS_PRESET = 97,
     GOPRO_STATUS_ENCODING = 10,
+    GOPRO_STATUS_STORAGE = 33,
+    GOPRO_STATUS_FREE_SPACE = 54,
     GOPRO_STATUS_BATTERY = 70,
     GOPRO_STATUS_READY = 82,
     GOPRO_STATUS_FLATMODE = 89,
@@ -41,7 +43,7 @@ bool gopro_parse_capabilities(const uint8_t *data, size_t length, bool *two_byte
 
 /* Small, single-packet writes. Byte zero is the payload size. */
 typedef struct {
-    uint8_t all_status[2], basic_status[16], format[6], keepalive[6];
+    uint8_t all_status[2], basic_status[20], format[6], keepalive[6];
 } gopro_requests_t;
 extern const gopro_requests_t gopro_legacy, gopro_extended;
 bool gopro_reply_matches(uint8_t expected, const uint8_t *data, size_t length);

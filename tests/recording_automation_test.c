@@ -2,8 +2,99 @@
 #include <stdio.h>
 #include "betaflight/bf_control.h"
 
+static void offline_user_stop(void)
+{
+    rr_settings_t s = rr_settings_defaults(40);
+    {
+        bf_automation_t p = {0};
+        bf_mode_status_t m = {0};
+        camera_controller_state_t c = {.phase = CAMERA_PHASE_READY, .recording_valid = true,
+            .warnings = CAMERA_WARN_CHECK_STORAGE};
+#define STORAGE_STEP(t) bf_automation_step(&p, (t), true, &m, &s, &c)
+        assert(STORAGE_STEP(0) == BF_RECORD_NONE && STORAGE_STEP(200) == BF_RECORD_NONE);
+        m.active = true;
+        assert(STORAGE_STEP(300) == BF_RECORD_NONE && STORAGE_STEP(500) == BF_RECORD_NONE);
+        c.warnings = 0;
+        assert(STORAGE_STEP(600) == BF_RECORD_START);
+        c.recording = true;
+        c.warnings = CAMERA_WARN_SD_ERROR;
+        assert(STORAGE_STEP(700) == BF_RECORD_NONE);
+        m.active = false;
+        assert(STORAGE_STEP(800) == BF_RECORD_NONE && STORAGE_STEP(1000) == BF_RECORD_STOP);
+#undef STORAGE_STEP
+    }
+    enum {
+        BLE_ONLY, MSP_LOST, FAILSAFE, RESUME_HIGH, MANUAL_START, ALREADY_STOPPED,
+        SAVING, SHORT_LOW, NEW_HIGH, STALE_STATUS, STOP_IN_FLIGHT, CASE_COUNT
+    };
+    for (unsigned scenario = 0; scenario < CASE_COUNT; ++scenario) {
+        bf_automation_t p = {0};
+        bf_mode_status_t m = {0};
+        camera_controller_state_t c = {.phase = CAMERA_PHASE_READY, .recording_valid = true};
+#define USER_STEP(t) bf_automation_step(&p, (t), true, &m, &s, &c)
+        assert(USER_STEP(0) == BF_RECORD_NONE && USER_STEP(200) == BF_RECORD_NONE);
+        m.active = true;
+        assert(USER_STEP(300) == BF_RECORD_NONE && USER_STEP(500) == BF_RECORD_START);
+        c.recording = true;
+        c.phase = CAMERA_PHASE_RECONNECTING;
+        m.active = false;
+        assert(USER_STEP(700) == BF_RECORD_NONE && USER_STEP(899) == BF_RECORD_NONE);
+        assert(!p.intent_valid);
+        if (scenario != SHORT_LOW) {
+            assert(USER_STEP(900) == BF_RECORD_NONE);
+            assert(p.intent_valid && !p.target && !p.attempted);
+        }
+        if (scenario == BLE_ONLY) {
+            c.phase = CAMERA_PHASE_READY;
+            assert(USER_STEP(1000) == BF_RECORD_STOP);
+            continue;
+        }
+        if (scenario == NEW_HIGH) {
+            m.active = true;
+            assert(USER_STEP(1000) == BF_RECORD_NONE && p.intent_valid);
+            c.phase = CAMERA_PHASE_READY;
+            assert(USER_STEP(1199) == BF_RECORD_NONE && p.intent_valid);
+            assert(USER_STEP(1200) == BF_RECORD_NONE && !p.intent_valid);
+            continue;
+        }
+        /* A valid failsafe frame and a missing frame both suspend delivery. */
+        bool valid_frame = scenario == FAILSAFE;
+        m.failsafe = valid_frame;
+        assert(bf_automation_step(&p, 1000, valid_frame, &m, &s, &c) == BF_RECORD_NONE);
+        if (scenario != SHORT_LOW) assert(p.intent_valid && !p.target);
+        m.failsafe = false;
+        c.phase = CAMERA_PHASE_READY;
+        if (scenario == RESUME_HIGH) m.active = true;
+        if (scenario == MANUAL_START) bf_automation_manual(&p, 1050, true);
+        if (scenario == ALREADY_STOPPED) c.recording = false;
+        if (scenario == SAVING) c.saving = true;
+        if (scenario == STALE_STATUS) c.recording_valid = false;
+        if (scenario == STOP_IN_FLIGHT) c.command_pending = true;
+        assert(USER_STEP(1100) == BF_RECORD_NONE && USER_STEP(1299) == BF_RECORD_NONE);
+        if (scenario == MSP_LOST || scenario == FAILSAFE) {
+            assert(USER_STEP(1300) == BF_RECORD_STOP);
+            assert(USER_STEP(1310) == BF_RECORD_NONE);
+            c.recording = false;
+            assert(USER_STEP(1400) == BF_RECORD_NONE && !p.intent_valid);
+        } else if (scenario == SAVING || scenario == STALE_STATUS || scenario == STOP_IN_FLIGHT) {
+            assert(USER_STEP(1300) == BF_RECORD_NONE && p.intent_valid);
+            assert(USER_STEP(30000) == BF_RECORD_NONE && p.intent_valid);
+            c.saving = c.command_pending = false;
+            c.recording_valid = true;
+            if (scenario == STOP_IN_FLIGHT) c.recording = false;
+            assert(USER_STEP(30100) == (c.recording ? BF_RECORD_STOP : BF_RECORD_NONE));
+        } else {
+            assert(USER_STEP(1300) == BF_RECORD_NONE && !p.intent_valid);
+            c.recording = true;
+            assert(USER_STEP(30000) == BF_RECORD_NONE);
+        }
+#undef USER_STEP
+    }
+}
+
 int main(void)
 {
+    offline_user_stop();
     rr_settings_t s = rr_settings_defaults(40), decoded = s;
     assert(rr_control_decode(rr_control_encode(&s), &decoded));
     assert(decoded.record_mode == RR_RECORD_USER && decoded.stop_delay_seconds == 5);
@@ -45,6 +136,7 @@ int main(void)
     assert(STEP(33000) == BF_RECORD_NONE); /* never STOP during failsafe */
     m.failsafe = false;
     assert(STEP(33100) == BF_RECORD_NONE);
+    c.warnings = CAMERA_WARN_SD_FULL;
     assert(STEP(33300) == BF_RECORD_STOP);
     c.recording = false;
     assert(STEP(33400) == BF_RECORD_NONE && !p.intent_valid);
@@ -52,6 +144,8 @@ int main(void)
     p = (bf_automation_t){0}; m.armed = true; c.phase = CAMERA_PHASE_RECONNECTING;
     assert(STEP(0) == BF_RECORD_NONE && STEP(200) == BF_RECORD_NONE);
     c.phase = CAMERA_PHASE_READY;
+    assert(STEP(250) == BF_RECORD_NONE); /* ARM waits for storage recovery. */
+    c.warnings = 0;
     assert(STEP(300) == BF_RECORD_START);
     bf_automation_manual(&p, 400, false);
     assert(STEP(400) == BF_RECORD_NONE && STEP(30000) == BF_RECORD_NONE);
@@ -69,6 +163,11 @@ int main(void)
     m.active = false; assert(STEP(1000) == BF_RECORD_NONE && STEP(1200) == BF_RECORD_NONE);
     m.active = true; assert(STEP(1300) == BF_RECORD_NONE && STEP(1500) == BF_RECORD_STOP);
     c.recording = false; assert(STEP(1600) == BF_RECORD_NONE);
+    m.active = false; assert(STEP(1700) == BF_RECORD_NONE && STEP(1900) == BF_RECORD_NONE);
+    c.warnings = CAMERA_WARN_SD_BUSY;
+    m.active = true; assert(STEP(2000) == BF_RECORD_NONE && STEP(2200) == BF_RECORD_NONE);
+    c.warnings = 0;
+    assert(STEP(2500) == BF_RECORD_NONE); /* A blocked button press must not start later. */
     /* COMBI manual stop remains stopped while armed; delay button cancels the stop. */
     p = (bf_automation_t){0}; s.record_mode = RR_RECORD_COMBI;
     m.armed = true; m.active = false;

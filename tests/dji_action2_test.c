@@ -20,6 +20,11 @@ static unsigned cycles, starts, stops, switches, sessions;
 static uint16_t pair_seq, mode_seq, record_seq;
 static uint8_t camera_mode, status, after_switch;
 static bool reject_write, fail_commit;
+static enum { SPACE_OK, SPACE_FULL, SPACE_FAILED, SPACE_SILENT, SPACE_INVALID } space_result;
+static unsigned space_reads;
+static bool simulate_boot;
+static uint8_t staged[7], persisted[7];
+static unsigned profile_writes;
 static uint8_t switched_mode;
 static enum { MODE_OK, MODE_WRITE_FAILED, MODE_REJECTED } mode_error;
 static jmp_buf pause_worker;
@@ -30,7 +35,8 @@ connect_state_t connect_logic_get_state(void) { return BLE_CONNECTED; }
 int connect_logic_ble_disconnect(void) { disconnect_cb(); return 0; }
 void ble_get_diagnostics(ble_diagnostics_t *d) { *d = (ble_diagnostics_t){.address_type=1, .rssi=-60}; }
 void ble_set_reconnect_target(const uint8_t *p, uint8_t type) {
-    assert(!memcmp(p, s_ble_profile.remote_bda, 6) && type == 1);
+    assert((!memcmp(p, s_ble_profile.remote_bda, 6) && type == 1) ||
+           (simulate_boot && p[0] == 99 && type == 0));
 }
 static void ble_set_notify_callback(void (*cb)(const uint8_t *, size_t)) { notify = cb; }
 static void ble_set_state_callback(void (*cb)(void)) { disconnect_cb = cb; }
@@ -42,23 +48,38 @@ static int ble_write_with_response(uint16_t conn, uint16_t h, const uint8_t *p, 
 }
 int nvs_open(const char *name, int access, nvs_handle_t *h) {
     assert(!strcmp(name, "camlink")); *h = 1;
-    return access == NVS_READWRITE ? ESP_OK : ESP_FAIL;
+    return access == NVS_READWRITE || simulate_boot ? ESP_OK : ESP_FAIL;
 }
 void nvs_close(nvs_handle_t h) { assert(h == 1); }
-int nvs_commit(nvs_handle_t h) { assert(h == 1); return fail_commit ? ESP_FAIL : ESP_OK; }
-int nvs_set_blob(nvs_handle_t h, const char *key, const void *p, size_t n) {
-    assert(h == 1 && !strcmp(key, "a2_mac") && n == 6 && !memcmp(p, s_ble_profile.remote_bda, n));
+int nvs_commit(nvs_handle_t h) {
+    assert(h == 1);
+    if (fail_commit) return ESP_FAIL;
+    memcpy(persisted, staged, 7);
     return ESP_OK;
 }
-static int nvs_set_u8(nvs_handle_t h, const char *key, uint8_t type) {
-    assert(h == 1 && !strcmp(key, "a2_type") && type == 1);
+int nvs_set_blob(nvs_handle_t h, const char *key, const void *p, size_t n) {
+    assert(h == 1 && !strcmp(key, "a2_target") && n == 7 && !memcmp(p, s_ble_profile.remote_bda, 6));
+    assert(((const uint8_t *)p)[6] == 1);
+    ++profile_writes;
+    memcpy(staged, p, 7);
     return ESP_OK;
 }
 int nvs_get_blob(nvs_handle_t h, const char *key, void *p, size_t *n) {
-    (void)h; (void)key; (void)p; (void)n; return ESP_FAIL;
+    assert(h == 1);
+    if (!strcmp(key, "a2_target") && persisted[0] && *n == 7) {
+        memcpy(p, persisted, 7);
+        return ESP_OK;
+    }
+    if (!strcmp(key, "a2_mac") && *n == 6) {
+        memset(p, 99, 6);
+        return ESP_OK;
+    }
+    return ESP_FAIL;
 }
 static int nvs_get_u8(nvs_handle_t h, const char *key, uint8_t *p) {
-    (void)h; (void)key; (void)p; return ESP_FAIL;
+    assert(h == 1 && !strcmp(key, "a2_type"));
+    *p = 0;
+    return ESP_OK;
 }
 BaseType_t xTaskCreate(void (*task)(void *), const char *name, unsigned stack, void *arg,
                        unsigned priority, TaskHandle_t *handle) {
@@ -128,8 +149,13 @@ static int ble_write_without_response(uint16_t conn, uint16_t h, const uint8_t *
         break;
     }
     case 0x0271: {
-        const uint8_t data[18] = {[3]=0xfa, [6]=0xe0, [7]=0x2e, [14]=0xd2, [15]=4};
+        uint8_t data[18] = {[3]=0xfa, [6]=0xe0, [7]=0x2e, [14]=0xd2, [15]=4};
         assert(f.flags == 0x20 && !f.payload_length);
+        ++space_reads;
+        if (space_result == SPACE_FULL) data[6] = data[7] = 0;
+        if (space_result == SPACE_FAILED) return ESP_FAIL;
+        if (space_result == SPACE_SILENT) break;
+        if (space_result == SPACE_INVALID) data[7] = 0xff;
         reply(1, 0x53, f.sequence, 0x0271, data, sizeof(data));
         break;
     }
@@ -239,6 +265,14 @@ int main(void)
     push_status(1);
     /* A rejected query in the same millisecond must not reuse a prior video reply. */
     assert(poll_info(A2_MODE, false) && state().snapshot.video_mode);
+    space_result = SPACE_FAILED;
+    assert(dji_action2_set_recording(true, false) != ESP_OK && !starts);
+    space_result = SPACE_INVALID;
+    assert(dji_action2_set_recording(true, false) != ESP_OK && !starts);
+    space_result = SPACE_FULL;
+    assert(dji_action2_set_recording(true, false) != ESP_OK && !starts && state().snapshot.storage == 1);
+    space_result = SPACE_OK;
+    assert(poll_info(A2_SPACE, false));
     camera_mode = 0xff;
     assert(dji_action2_set_recording(true, false) != ESP_OK && !starts);
     camera_mode = 0; /* Known mode must not silently fall back when the read times out. */
@@ -255,7 +289,14 @@ int main(void)
     camera_mode = A2_PHOTO; switched_mode = A2_VIDEO; after_switch = 0; /* Video, but no fresh idle. */
     assert(dji_action2_set_recording(true, true) != ESP_OK && switches == 4 && !starts);
     camera_mode = A2_PHOTO; after_switch = 1;
-    assert(dji_action2_set_recording(true, true) == ESP_OK && switches == 5 && starts == 1);
+    space_result = SPACE_SILENT;
+    assert(dji_action2_set_recording(true, true) != ESP_OK && switches == 5 && !starts);
+    camera_mode = A2_PHOTO;
+    space_result = SPACE_FULL;
+    assert(dji_action2_set_recording(true, true) != ESP_OK && switches == 6 && !starts);
+    assert(state().snapshot.video_mode && state().snapshot.storage == 1);
+    space_result = SPACE_OK;
+    assert(poll_info(A2_SPACE, false) && dji_action2_set_recording(true, true) == ESP_OK && starts == 1);
     assert(state().command_pending && !state().recording_valid);
     reply(1, 0x53, (uint16_t)(record_seq - 1), 0x0202, &ok, 1);
     reply(5, 0x53, record_seq, 0x0202, &ok, 1);
@@ -268,7 +309,11 @@ int main(void)
     assert(state().recording && state().recording_valid && !state().snapshot.starting);
     camera_mode = A2_PHOTO;
     assert(poll_info(A2_MODE, false));
-    assert(dji_action2_set_recording(false, true) == ESP_OK && stops == 1 && switches == 5);
+    unsigned prior_reads = space_reads;
+    space_result = SPACE_FAILED;
+    assert(dji_action2_set_recording(false, true) == ESP_OK && stops == 1 && switches == 6);
+    assert(space_reads == prior_reads);
+    space_result = SPACE_OK;
     assert(dji_action2_set_recording(false, true) != ESP_OK && stops == 1);
     status = 0;
     run_worker(7);
@@ -292,7 +337,9 @@ int main(void)
     assert(dji_action2_set_recording(true, false) != ESP_OK);
     camera_mode = 0;
     assert(dji_action2_set_recording(true, true) != ESP_OK && starts == 1);
-    assert(dji_action2_set_recording(true, false) == ESP_OK && starts == 2 && switches == 5);
+    space_result = SPACE_SILENT;
+    assert(dji_action2_set_recording(true, false) == ESP_OK && starts == 2 && switches == 6);
+    space_result = SPACE_OK;
     /* A silent DUML session gets one recovery attempt, then a BLE reconnect.
      * Neither operation retries the unacknowledged start. */
     unsigned previous = sessions;
@@ -300,6 +347,28 @@ int main(void)
     if (!setjmp(pause_worker)) worker(NULL);
     assert(cycles == 2 && sessions == previous + 1 && !dji_action2_is_ready());
     assert(starts == 2 && stops == 1 && !state().command_pending);
+    simulate_boot = true;
+    memset(persisted, 0, 7);
+    dji_action2_load_profile();
+    assert(s_mac[0] == 99 && !s_address_type);
+    unsigned baseline = profile_writes;
+    for (int i = 0; i < 3; ++i) {
+        dji_action2_reset();
+        assert(dji_action2_begin_selected() == ESP_OK);
+        push_status(1);
+        reply(7, 0x53, pair_seq, 0x0745, paired, sizeof(paired));
+        assert(!dji_action2_confirm_selected() && profile_writes == baseline);
+        if (i) {
+            fail_commit = i == 1;
+            push_status(1);
+            assert(dji_action2_confirm_selected());
+            ++baseline;
+            assert(profile_writes == baseline && state().profile_save_error == fail_commit);
+        }
+        disconnect_cb();
+        dji_action2_load_profile();
+        assert(s_mac[0] == (i == 2 ? 1 : 99) && s_address_type == (i == 2));
+    }
     puts("Action 2 session, DUML telemetry, expiry, mode readback, REC confirmation and STOP guards passed.");
     return 0;
 }

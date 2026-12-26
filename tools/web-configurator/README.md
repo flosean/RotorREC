@@ -8,7 +8,7 @@ Start on **Device**. Once connected, choose your camera there. Use **Recording**
 | --- | --- |
 | [Flight controller USB](#connect-over-usb) in desktop Chrome or Edge | Read module status, pair a camera, change settings, save the hotspot password and update firmware |
 | [Module Wi-Fi](#use-wi-fi-on-a-phone) on a phone or computer | Edit settings and OSD templates, update firmware or reset the module while Bluetooth and flight controller communication are suspended |
-| [Betaflight OSD setup](#position-the-betaflight-osd) over USB | Read flight controller settings and position Custom Messages 1–4 |
+| [Betaflight AUX and OSD setup](#find-the-recording-switch) over USB | Identify the radio switch, check USER activation and [position Custom Messages 1–4](#position-the-betaflight-osd) |
 
 For a blank ESP32, version 1.0 or recovery, use the [online installer via ESP32 USB](https://flosean.github.io/RotorREC/install.html) or the [manual USB procedure](../../docs/build-and-flash.md). The installer checks chip and capacity. You must confirm the exact Waveshare model. Normal FC updates write only the RotorREC application. Neither tool flashes Betaflight.
 
@@ -27,7 +27,9 @@ python -m http.server 8000 --bind 127.0.0.1 --directory tools/web-configurator
 1. Use the online configurator, the offline package or [the local server](http://127.0.0.1:8000/) in desktop Chrome or Edge. The source page in `tools/web-configurator/` needs the server to load its modules.
 2. Enter the wired UART number in **RotorREC UART**, such as `2` for UART2. Leave it blank only when exactly one eligible hardware UART has MSP enabled.
 3. Click **Select port and connect** and choose the **flight controller USB port**. The configurator identifies Betaflight, reads its UART assignments, starts serial passthrough and reads the module.
-4. Under **Camera model or protocol**, choose the adapter. If it changed, click **Save camera and restart** and wait for verification. Allow a saved camera to reconnect first. **Re-pairing a GoPro clears its saved address and Bluetooth bond.** For a fresh search, put only the intended camera in pairing mode, click **Pair camera** and check the camera screen for approval. The configurator waits up to 120 seconds.
+4. Under **Camera model or protocol**, choose the adapter. If it changed, click **Save camera and restart** and wait for verification. Allow a saved camera to reconnect first. To replace it on supported firmware, put the replacement in pairing mode and click **Find cameras** over USB. Select the matching Bluetooth address, click **Pair selected camera** and check the camera screen for approval. The list expires one minute after scanning starts. The configurator waits up to 140 seconds after selection. See [what happens on cancellation or failure](../../docs/passthrough.md#choose-a-specific-camera).
+
+   Published v1.3.0 shows **Pair camera** and waits up to 120 seconds. Put only the intended camera in pairing mode. **On that firmware a fresh GoPro search clears the saved address and Bluetooth bond.**
 5. When finished, click **Disconnect** and **fully power-cycle the FC**. Remove USB and any other supply keeping it powered. Restarting only the ESP32 leaves the FC in passthrough, with normal MSP, OSD updates and radio recording controls unavailable.
 
 ### Reconnect after an interruption
@@ -62,7 +64,11 @@ Camera options identify implemented protocols. Check [hardware test coverage](..
 
 ### Edit the lines
 
-Each line displays up to 16 characters. Pick a preset or type a template. The sample uses illustrative values and flags clipping. Actual readings vary in length. Leave a template blank to use its built-in line. Warnings and countdowns take priority on line 1. Switching to two lines keeps the drafts for lines 3 and 4. **Load defaults** clears all four draft lines. Use **Save layout and restart** to apply the templates. Save the line count separately in Recording and position the corresponding messages in Betaflight.
+Use **Preview example** to compare recording, standby, starting, the stop countdown, saving, low battery, overheating, a disconnected camera and a failed stop. These examples use simulated values. Choosing a scene sends no commands. Warnings, starting and countdowns take priority on line 1. A custom line without `{state}` can hide normal changes such as a disconnected camera.
+
+Each line displays up to 16 characters. The preview shows any text cut off in that example. Actual readings vary in length. Choose **Replace line** for a preset or **Insert at cursor** to add a field. Unsupported fields are disabled in the menu. If you switch camera types, existing templates remain editable and unavailable fields show placeholders. Leave a template blank to use its built-in line.
+
+Switching to two lines keeps the drafts for lines 3 and 4. **Load defaults** clears all four draft lines. Use **Save layout and restart** to apply the templates. Save the line count separately in Recording and position the corresponding messages in Betaflight.
 
 | Information | Template fields |
 | --- | --- |
@@ -105,9 +111,20 @@ Select a scope, check the confirmation box and choose **Reset and restart**.
 
 Over USB, the page checks for `reset_pending=0` and storage errors after restart. A factory reset over Wi-Fi removes the hotspot password and drops the connection. The page can confirm only that the request was saved. Reconnect through FC USB to verify completion.
 
+## Find the recording switch
+
+Use the current desktop configurator in Chrome or Edge. This feature works over the flight controller USB port even if the board lacks Custom Message support. It requires no RotorREC firmware update. The original v1.3.0 ZIP predates this feature.
+
+1. Remove the propellers and keep the arm switch off. Close any serial session and power-cycle the FC to exit passthrough. Turn on the radio and make sure the receiver has power and a valid link. A mapped switch can still operate connected equipment.
+2. Open **Betaflight AUX and OSD setup**. With the recording switch off, choose **Connect and detect AUX** and select the FC USB port. If already connected, choose **Detect AUX channel**.
+3. Wait for the prompt, move only the intended switch to the recording position and hold it until asked to return to OFF. Use just two positions of a three-position switch. The detector samples for up to 20 seconds. It expects three steady readings per position and at least 250 µs of travel.
+4. **Verified** means a single USER range matches and the FC reported inactive, active and inactive again. Select that USER in RotorREC. **Suggested** gives a candidate USER and range. Check PINIO and HiLight usage, disconnect here, assign the range in Betaflight Modes, save and repeat detection. **Review required** means you should inspect the existing assignments or try another switch.
+
+The detector reads AUX1–14, mode ranges, linked modes and live mode flags. It ignores the four sticks and stops on multiple moving channels, RX loss, failsafe or arming. It cannot check transmitter mixes, PINIO wiring or RotorREC HiLight settings directly. It sends no control, assignment or save commands. Use **Cancel detection** to stop early.
+
 ## Position the Betaflight OSD
 
-Disconnect the module management session and power-cycle the FC to leave passthrough. Open **Betaflight OSD setup** on the desktop page. This [separate tool](bf-setup.html) supports Betaflight MSP APIs 1.47 and 1.48.
+Disconnect the module management session and power-cycle the FC to leave passthrough. Open **Betaflight AUX and OSD setup** on the desktop page. This [separate tool](bf-setup.html) supports Betaflight MSP APIs 1.47, 1.48 and 1.49. For Betaflight 2026.12.2 (API 1.49), use the current source or rebuild the offline ZIP with `python tools/build_configurator.py` from the repository root. The original v1.3.0 ZIP only accepts 1.47 and 1.48. This desktop change requires no module firmware update.
 
 1. Choose **Connect and read flight controller** and select the FC USB port. Review the active profile, canvas and USER ranges. Configure ports and switch assignments in Betaflight Configurator.
 2. Choose **Place two lines at the top left** for the default layout. This preserves the current entries for lines 3 and 4. For extended output choose **Place four lines at the top left**. You can also enter positions manually. Coordinates start at zero. Each line needs 16 columns and enabled lines cannot overlap one another.
@@ -131,7 +148,7 @@ The Node tests cover Python wire compatibility, CRC and fragmented packets, sett
 | --- | --- |
 | [Web Serial](http://127.0.0.1:8001/tests/web-configurator-ui.html) | Connection, settings, pairing, firmware updates, cancellation and USB loss |
 | [Wi-Fi at 390 px](http://127.0.0.1:8001/tests/web-configurator-ui.html?transport=wifi) | HTTP management, mobile layout and reset verification limits |
-| [Betaflight OSD](http://127.0.0.1:8001/tests/bf-setup-ui.html) | Failed port opens, ARM protection, explicit writes, readback and reconnection |
+| Betaflight OSD [1.47](http://127.0.0.1:8001/tests/bf-setup-ui.html?minor=47), [1.48](http://127.0.0.1:8001/tests/bf-setup-ui.html?minor=48), [1.49](http://127.0.0.1:8001/tests/bf-setup-ui.html?minor=49) | Failed port opens, ARM protection, explicit writes, readback and reconnection |
 
 These pages exercise the real interface with simulated devices and request no serial permissions. Physical USB, UART, radio, camera, power interruption and rollback checks remain separate. See the [verification log](../../docs/verification-status.md).
 

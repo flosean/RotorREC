@@ -212,7 +212,7 @@ int dji_rs_sdk_set_recording(bool recording)
         return -1;
     }
     if (snapshot.recording == recording) return 0;
-    if (recording && snapshot.temperature_valid && snapshot.temperature >= 2) return -1;
+    if (recording && camera_start_blocked(CAMERA_PROTOCOL_DJI_RSDK, &snapshot)) return -1;
     portENTER_CRITICAL(&s_snapshot_mux);
     s_snapshot.recording_valid = false;
     portEXIT_CRITICAL(&s_snapshot_mux);

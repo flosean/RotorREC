@@ -186,6 +186,17 @@ label > :is(input,select), label + select { margin-top: 7px }
 progress { accent-color: var(--action); width: 100% }
 pre { font: 14px/1.65 Consolas, monospace; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 10px; padding: 16px; background: var(--page) }
 #log { max-height: 340px; overflow: auto }
+.scenario { max-width: 300px; margin-top: 18px }
+#picker { width: min(510px,94vw); padding: clamp(16px,4vw,28px); background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 16px }
+#picker::backdrop { background: #10182780 }
+#picker h2 { margin-top: 0 }
+#nearby { max-height: 42vh; overflow: auto; display: grid; gap: 8px }
+#nearby label { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer }
+#nearby label:has(:checked) { border-color: var(--action); background: var(--soft) }
+#nearby input { width: 18px; min-height: 18px; margin: 0; flex-shrink: 0; accent-color: var(--action) }
+#nearby small { color: var(--muted); font-variant-numeric: tabular-nums }
+#nearby strong { min-width: 0; overflow-wrap: anywhere }
+#picker .actions { flex-wrap: wrap }
 .osd-editor { display: grid; grid-template-columns: 1.7fr minmax(258px,1fr); gap: 26px; margin-block: 26px }
 .template { display: grid; grid-template-columns: auto 1fr 1.4fr; align-items: center; gap: 12px }
 .template + .template { margin-top: 12px }
@@ -197,10 +208,18 @@ pre { font: 14px/1.65 Consolas, monospace; color: var(--ink); white-space: pre-w
 .sample small { color: #e3e7ed; display: flex; align-items: center; gap: 8px }
 .sample small::before { background: #ff553f }
 #osd-preview { padding: 8px 0; color: white; background: none; font-size: 19px; font-weight: 600; line-height: 1.4; white-space: pre; letter-spacing: .04em; text-align: center }
-#clip-hint { color: #ffcc95; font-size: 13px }
+#clip-hint { color: #ffcc95; font-size: 13px; overflow-wrap: anywhere; white-space: pre-line }
+#control-snapshot { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 20px; font-size: 14px }
+#control-snapshot dt { font-weight: 600 }
+#control-snapshot dd { margin: 0; overflow-wrap: anywhere }
 .betaflight .settings-grid { grid-template-columns: 2fr 1fr 1fr 2fr; align-items: center; padding: 12px 0; border-top: 1px solid var(--line) }
 #apply { margin-top: 12px }
 .betaflight .notice { margin-block: 20px }
+#aux-status { color: var(--ink); font-weight: 600 }
+#aux-status[data-kind="verified"] { color: var(--ok) }
+#aux-status[data-kind="review"] { color: var(--accent) }
+#aux-result { border-top: 1px solid var(--line); margin-top: 16px }
+#aux-result .stats { margin: 16px 0; gap: 14px }
 
 @media (max-width: 890px) {
   .bar, main { width: calc(100% - 40px) }

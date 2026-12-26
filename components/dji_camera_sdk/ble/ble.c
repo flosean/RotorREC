@@ -21,6 +21,7 @@
 #include <string.h>
 #include "ble.h"
 #include "nano_scan.h"
+#include "camera_picker.h"
 #include "nvs_flash.h"
 #include "esp_log.h"
 #include "esp_bt.h"
@@ -411,6 +412,9 @@ static bool bsp_link_is_dji_camera_adv(esp_ble_gap_cb_param_t *scan_result) {
 }
 
 static void gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param) {
+    bool candidate = event == ESP_GAP_BLE_SCAN_RESULT_EVT &&
+        param->scan_rst.search_evt == ESP_GAP_SEARCH_INQ_RES_EVT && bsp_link_is_dji_camera_adv(param);
+    if (picker_gap(event, param, candidate)) return;
     switch (event) {
     case ESP_GAP_BLE_SCAN_PARAM_SET_COMPLETE_EVT:
         ESP_LOGI(TAG, "ESP_GAP_BLE_SCAN_PARAM_SET_COMPLETE_EVT");
@@ -448,7 +452,7 @@ static void gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param
     case ESP_GAP_BLE_SCAN_RESULT_EVT: {
         esp_ble_gap_cb_param_t *r = param;
         if (!s_scan_finished && r->scan_rst.search_evt == ESP_GAP_SEARCH_INQ_RES_EVT) {
-            if (!bsp_link_is_dji_camera_adv(r)) {
+            if (!candidate || !picker_matches(r->scan_rst.bda, r->scan_rst.ble_addr_type)) {
                 break;
             }
             if (s_nano && !nano_same_peer(best_addr, best_addr_type, r->scan_rst.bda,
@@ -506,8 +510,9 @@ static void gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t gattc_
         break;
     }
     case ESP_GATTC_CONNECT_EVT: {
-        if (s_nano && !nano_same_peer(best_addr, best_addr_type, param->connect.remote_bda,
-                                     param->connect.ble_addr_type)) {
+        if (!picker_matches(param->connect.remote_bda, param->connect.ble_addr_type) ||
+            (s_nano && !nano_same_peer(best_addr, best_addr_type, param->connect.remote_bda,
+                                     param->connect.ble_addr_type))) {
             esp_ble_gattc_close(gattc_if, param->connect.conn_id);
             break;
         }

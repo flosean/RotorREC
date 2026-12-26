@@ -3,6 +3,7 @@
 #include <string.h>
 #define RR_HOST_TEST
 #include "../main/management/management.c"
+#include "../components/dji_camera_sdk/ble/camera_picker.c"
 
 static int64_t clock_us;
 static uint8_t flash[4096], response[RR_FRAME_MAX];
@@ -173,6 +174,134 @@ static void reset(void)
     assert(management_init() == ESP_OK);
     request = (rr_packet_t){.command = RR_HELLO, .session = 123};
     assert(transact() == ESP_OK && management_active());
+}
+static void picker_tests(void)
+{
+    reset();
+    command(RR_TELEMETRY);
+    assert(transact() == ESP_OK && strstr((char *)s_reply.payload+4, "\"picker_version\":1"));
+    wifi_active = true;
+    command(RR_SCAN); assert(transact() == ESP_ERR_INVALID_STATE);
+    wifi_active = false;
+    s_saved_settings.link_paused = true;
+    command(RR_SCAN); assert(transact() == ESP_ERR_INVALID_STATE);
+    s_saved_settings.link_paused = false;
+    camera.command_pending = true;
+    command(RR_SCAN); assert(transact() == ESP_ERR_INVALID_STATE);
+    camera.command_pending = false;
+    command(RR_SCAN); assert(transact() == ESP_OK);
+    command(RR_NEARBY); assert(transact() == ESP_OK);
+    const uint8_t address[6] = {1,2,3,4,5,6}, empty[] = {0};
+    observe(address, 1, -44, empty, 1, 0);
+    scan_end(true);
+    command(RR_NEARBY);
+    assert(transact() == ESP_OK && strstr((char *)s_reply.payload+4, "01:02:03:04:05:06"));
+    command(RR_PAIR); assert(transact() == ESP_ERR_INVALID_STATE && !pairs);
+    command(RR_CANCEL_SCAN); assert(transact() == ESP_OK && !picker_busy() && !pairs);
+    command(RR_SCAN); assert(transact() == ESP_OK);
+    command(RR_NEARBY); assert(transact() == ESP_OK);
+    observe(address, 1, -44, empty, 1, 0);
+    scan_end(true);
+    command(RR_CHOOSE); assert(transact() == ESP_ERR_INVALID_SIZE);
+    command(RR_CHOOSE); request.length = 5; rr_put32(request.payload, pick.id-1); request.payload[4] = 0;
+    assert(transact() == ESP_ERR_INVALID_STATE && !pairs);
+    camera.phase = CAMERA_PHASE_READY;
+    camera.recording_valid = camera.recording = true;
+    ++request.sequence; rr_put32(request.payload, pick.id);
+    assert(transact() == ESP_ERR_INVALID_STATE && !pairs);
+    camera.recording = false;
+    ++request.sequence;
+    assert(transact() == ESP_OK && transact() == ESP_OK && pairs == 1);
+    command(RR_CANCEL_SCAN); assert(transact() == ESP_ERR_INVALID_STATE);
+    uint8_t key[7];
+    assert(picker_link_begin(true, key) == PICK_SELECTED && !memcmp(key, address, 6) && key[6] == 1);
+    picker_finish(true, false);
+    picker_link_end();
+    command(RR_NEARBY); assert(transact() == ESP_OK && strstr((char *)s_reply.payload+4, "save_error"));
+    command(RR_SCAN); assert(transact() == ESP_OK);
+    command(RR_EXIT); assert(transact() == ESP_OK && !picker_busy());
+}
+static void diagnostic_history_tests(void)
+{
+    reset();
+    atomic_store(&s_active, false);
+    s_parser.used = 1;
+    management_observe_uart(19, 18, true, false);
+    assert(!s_parser.used);
+    management_observe_uart(19, 18, true, true);
+    atomic_store(&s_active, true);
+    management_observe_uart(18, 19, false, false);
+    char *json = (char *)s_reply.payload + 4;
+    command(RR_TELEMETRY); assert(transact() == ESP_OK);
+    assert(strstr(json, "\"uart_tx\":19,\"uart_rx\":18,\"swapped\":1,\"msp\":1"));
+    assert(strstr(json, "\"fc_age_s\":null,\"armed\":-1,\"user\":-1"));
+    assert(strstr(json, "\"issue\":\"\",\"issue_age_s\":null"));
+    assert(strstr(json, "\"storage_block\":0"));
+    camera = (camera_controller_state_t){.protocol = CAMERA_PROTOCOL_GOPRO,
+        .phase = CAMERA_PHASE_READY, .recording_valid = true, .warnings = CAMERA_WARN_SD_CHANGED,
+        .snapshot = {.valid = true, .storage_valid = true, .storage = 8}};
+    command(RR_TELEMETRY); assert(transact() == ESP_OK);
+    assert(strstr(json, "\"storage_block\":1") && strstr(json, "\"warnings\":32768"));
+    reset();
+    unsigned writes_before = commits;
+    atomic_store(&s_active, false);
+    rr_control_sample_t sample = {.received = true, .mapped = true, .user = 1,
+        .waiting_low = true, .request = -1};
+    management_observe_control(sample, &camera);
+    assert(!strcmp(history.input, "waiting_low") && !history.request);
+    sample.failsafe = true;
+    management_observe_control(sample, &camera);
+    assert(!strcmp(history.input, "failsafe"));
+    sample.failsafe = sample.waiting_low = false;
+    sample.user = 0; sample.request = 0; sample.pending_stop = true;
+    camera = (camera_controller_state_t){.phase = CAMERA_PHASE_READY, .recording_valid = true,
+        .recording = true, .record_result = CAMERA_RECORD_STOP_FAILED, .warnings = CAMERA_WARN_HOT};
+    management_observe_control(sample, &camera);
+    management_observe_osd(true, false);
+    clock_us += 2000000;
+    sample.received = false; sample.request = -1;
+    camera.phase = CAMERA_PHASE_RECONNECTING;
+    management_observe_control(sample, &camera);
+    management_observe_osd(false, false);
+    clock_us += 3000000;
+    atomic_store(&s_active, true);
+    management_observe_osd(false, true); // activity during passthrough cannot replace history
+    management_observe_control((rr_control_sample_t){.received = true}, &camera);
+    command(RR_TELEMETRY); assert(transact() == ESP_OK);
+    assert(strstr(json, "\"input\":\"valid\",\"fc_age_s\":5,\"armed\":0,\"user\":0"));
+    assert(strstr(json, "\"request\":0,\"request_age_s\":5,\"pending\":\"stop\""));
+    assert(strstr(json, "\"camera\":\"recording\",\"camera_age_s\":5"));
+    assert(strstr(json, "\"osd\":\"no_ack\",\"ack_age_s\":5"));
+    assert(strstr(json, "\"issue\":\"!NOT STOPPED\",\"issue_age_s\":5,\"issue_warning\":\"!CAM TOO HOT\"}}"));
+    camera = (camera_controller_state_t){.phase = CAMERA_PHASE_READY, .recording_valid = true};
+    clock_us += 1000000;
+    command(RR_TELEMETRY); assert(transact() == ESP_OK);
+    assert(strstr(json, "\"camera\":\"standby\",\"camera_age_s\":0"));
+    assert(strstr(json, "\"issue\":\"!NOT STOPPED\",\"issue_age_s\":6"));
+    camera.phase = CAMERA_PHASE_PAIR_REJECTED;
+    command(RR_TELEMETRY); assert(transact() == ESP_OK && strstr(json, "\"issue\":\"pair_rejected\""));
+    atomic_store(&s_active, false);
+    management_observe_osd(false, true);
+    assert(!strcmp(history.last_issue, "osd_rejected") && !history.issue_warnings);
+    assert(commits == writes_before);
+    /* Exercise escaping and long numerical fields in the same telemetry frame. */
+    camera = (camera_controller_state_t){.phase = CAMERA_PHASE_READY, .record_result = CAMERA_RECORD_STOP_FAILED,
+        .warnings = CAMERA_WARN_STORAGE_FULL, .snapshot = {.valid = true, .parameters_valid = true, .mode_valid = true,
+        .record_time_valid = true, .remain_time_valid = true, .remain_capacity_valid = true, .preset_valid = true,
+        .battery_mv_valid = true, .battery_temp_valid = true, .battery_ma_valid = true, .total_capacity_valid = true,
+        .record_time = UINT32_MAX, .remain_time = UINT32_MAX, .remain_capacity = UINT32_MAX, .preset = UINT32_MAX,
+        .total_capacity = UINT32_MAX, .battery_mv = UINT16_MAX, .battery_temp_c10 = INT16_MIN, .battery_ma = INT32_MIN}};
+    memset(camera.snapshot.parameters, '"', 20);
+    memset(camera.snapshot.mode, '\\', 20);
+    management_observe_control((rr_control_sample_t){.received = true, .mapped = true, .waiting_low = true,
+        .countdown = true, .request = 0}, &camera);
+    clock_us += 5000000000000LL;
+    request = (rr_packet_t){.command = RR_HELLO, .session = 456};
+    assert(transact() == ESP_OK);
+    command(RR_TELEMETRY); assert(transact() == ESP_OK);
+    assert(s_reply.length == 4 + strlen(json) && s_reply.length < RR_PAYLOAD_MAX);
+    assert(strstr(json, "\"issue_age_s\":5000000,\"issue_warning\":\"!STORAGE FULL\"}}"));
+    assert(management_init() == ESP_OK && !history.fc && !history.issue && !history.ack);
 }
 static uint8_t image[1536];
 static void begin(void)
@@ -436,6 +565,7 @@ static void nano_management_tests(void)
 
 int main(void)
 {
+    picker_tests();
     _Static_assert(sizeof(esp_app_desc_t) == 256, "app descriptor layout");
     assert(rr_crc32((const uint8_t *)"123456789", 9) == 0xcbf43926);
     rr_packet_t packet = {.command = RR_DATA, .session = 77, .sequence = 42, .length = RR_PAYLOAD_MAX};
@@ -532,6 +662,7 @@ int main(void)
     assert(strstr((char *)s_reply.payload + 4, "\"profile_save_error\":1"));
     assert(strstr((char *)s_reply.payload + 4, "\"telemetry_version\":1"));
     assert(strstr((char *)s_reply.payload + 4, "\"action2_controls\":1"));
+    diagnostic_history_tests();
     nano_management_tests();
     settings_tests();
     control_settings_tests();

@@ -3,11 +3,14 @@
 <pre id="results">Simulated FC only; no hardware or serial permission is accessed.</pre><iframe title="BF setup under test"></iframe>
 <script type="module">
 import {MSP, mspFrame} from '../tools/web-configurator/bf-setup.mjs';
+import {osdReply} from './bf-osd-fixture.mjs';
+const minor = Number(new URLSearchParams(location.search).get('minor') ?? 49);
 const report = line => document.getElementById('results').textContent += '\n' + line;
 const check = (value, label) => { if (!value) throw Error(label); report('PASS ' + label); };
 async function until(predicate) { const end = performance.now() + 5000; while (!predicate()) { if (performance.now() > end) throw Error('UI timed out'); await new Promise(r => setTimeout(r, 15)); } }
 const calls = [], positions = [0xc800, 4096, 0, 0];
 let cancelPicker = true, failOpen = true, armed = false, saved;
+let auxCase = '', samples = 0, radioOn = false;
 const port = {
   async open() {
     if (failOpen) { failOpen = false; throw Error('injected port open failure'); }
@@ -15,15 +18,30 @@ const port = {
     this.writable = new WritableStream({write: wire => {
       const command = wire[4] | wire[5] << 8, p = wire.subarray(8, -1); calls.push(command);
       let payload = new Uint8Array();
-      if (command === MSP.API) payload = Uint8Array.of(0, 1, 47);
+      if (command === MSP.API) payload = Uint8Array.of(0, 1, minor);
       else if (command === MSP.VARIANT) payload = new TextEncoder().encode('BTFL');
-      else if (command === MSP.BOXIDS) payload = Uint8Array.of(0, 27, 40);
-      else if (command === MSP.STATUS) { payload = new Uint8Array(22); payload[16] = 5; payload[6] = Number(armed); }
-      else if (command === MSP.OSD) {
-        payload = new Uint8Array(191); payload[0] = 1; payload[7] = 85; payload[189] = 3; payload[190] = 1;
-        positions.forEach((value, i) => new DataView(payload.buffer).setUint16(172 + i * 2, value, true));
-      } else if (command === MSP.CANVAS) payload = Uint8Array.of(53, 20);
-      else if (command === MSP.MODES) payload = Uint8Array.of(40, 1, 32, 48);
+      else if (command === MSP.BOXIDS) payload = minor !== 49 ? Uint8Array.of(0, 27, 40, 41) :
+        p[0] === 0 ? Uint8Array.from({length: 32}, (_, i) => i) : Uint8Array.of(40, 41);
+      else if (command === MSP.STATUS) {
+        const extra = minor === 49 ? 1 : 0;
+        payload = new Uint8Array(22 + extra); payload[15] = extra; payload[16 + extra] = 5;
+        payload[6] = Number(armed);
+        if (radioOn && auxCase === 'verified') payload[extra ? 16 : 6] |= extra ? 1 : 4;
+        if (auxCase === 'loss' && samples > 2) payload[17 + extra] = 4;
+      }
+      else if (command === MSP.RC) {
+        if (p.length) throw Error('MSP_RC must be read only');
+        samples++;
+        radioOn = samples > 3 && samples <= 7;
+        const aux2 = radioOn && auxCase !== 'reverse' ? 2000 : 1000;
+        const aux3 = auxCase === 'reverse' ? (radioOn ? 1000 : 2000) : 1500;
+        payload = Uint8Array.from([samples % 2 ? 1000 : 2000, 1500, 1500, 1000,
+          radioOn && auxCase === 'mixed' ? 1900 : 1200, aux2, aux3].flatMap(v => [v & 255, v >> 8]));
+      }
+      else if (command === MSP.OSD) payload = osdReply(positions, minor);
+      else if (command === MSP.CANVAS) payload = Uint8Array.of(53, 20);
+      else if (command === MSP.MODES) payload = Uint8Array.of(auxCase === 'reserved' ? 0 : 40, 1, 32, 48);
+      else if (command === MSP.MODES_EXTRA) payload = Uint8Array.of(1, auxCase === 'reserved' ? 0 : 40, 0, 0);
       else if (command === MSP.SET_OSD) positions[p[0] - 81] = p[1] | p[2] << 8;
       else if (command === MSP.SAVE) saved = [...positions];
       else throw Error('Unexpected MSP command');
@@ -46,7 +64,44 @@ try {
   await click('read'); check($('status').textContent.includes('No port selected') && !/power-cycle/i.test($('status').textContent), 'picker cancellation allows retry without power cycling');
   await click('read'); check($('status').textContent.includes('injected') && $('close').disabled &&
     !/power-cycle/i.test($('status').textContent), 'failed port open releases connection for retry without power cycling');
-  await click('read'); check($('status').textContent.includes('1.47') && $('modes').textContent.includes('AUX2'), 'actual page reads identity and USER mapping');
+  const detect = async name => {
+    auxCase = name; samples = 0; radioOn = false;
+    await click('detect-aux');
+  };
+  await detect('verified');
+  check($('aux-status').dataset.kind === 'verified' && $('aux-channel').textContent === 'AUX2' &&
+    $('aux-on').textContent === '2000 µs' && $('aux-status').textContent.includes('USER1') &&
+    !calls.includes(MSP.OSD), 'direct AUX verification reads real mode flags without OSD support');
+  frame.style.width = '320px';
+  await detect('reverse');
+  check($('aux-channel').textContent === 'AUX3' && $('aux-range').textContent === '900–1300 µs' &&
+    $('aux-advice').textContent.includes('USER2'), 'inverted AUX3 suggests an unused visible USER2');
+  check(doc.documentElement.scrollWidth <= doc.documentElement.clientWidth, 'AUX result fits a 320 px screen');
+  await detect('reserved');
+  check($('aux-status').dataset.kind === 'review' && $('aux-uses').textContent.includes('ARM') &&
+    !$('aux-advice').textContent.includes('USER2'), 'reserved switch gets a conflict and no suggestion');
+  await detect('mixed');
+  check($('aux-status').textContent.includes('Multiple AUX') && $('aux-result').hidden && !$('aux-channel').textContent,
+    'mixed channels clear the previous result');
+  await detect('loss');
+  check($('aux-status').textContent.includes('failsafe') && $('aux-result').hidden && samples === 3, 'receiver loss stops polling');
+  auxCase = ''; samples = 0;
+  await click('read'); check($('status').textContent.includes('1.' + minor) && $('modes').textContent.includes('AUX2'), 'actual page reads API 1.' + minor + ' and USER mapping');
+  $('detect-aux').click();
+  await until(() => samples >= 3 && $('aux-status').textContent.includes('Move the switch'));
+  check($('placement').disabled && $('read').disabled && $('close').disabled && $('export').disabled &&
+    !$('cancel-aux').hidden, 'AUX polling owns the serial port and explains the next step');
+  await click('cancel-aux');
+  const stopped = samples;
+  await new Promise(resolve => setTimeout(resolve, 180));
+  check(samples === stopped && $('aux-status').textContent.includes('canceled') && $('aux-result').hidden &&
+    !$('placement').disabled, 'cancel leaves the existing OSD editor usable and stops polling');
+  $('x-0').value = '12';
+  await detect('mixed');
+  check(!$('placement').disabled && $('x-0').value === '12' && $('aux-status').textContent.includes('Multiple AUX'),
+    'ambiguous switch preserves the OSD draft');
+  auxCase = ''; await click('read');
+  check(calls.every(c => [1,2,34,84,101,105,119,189,238].includes(c)), 'detection sends only read commands');
   check(!calls.includes(MSP.SET_OSD) && !calls.includes(MSP.SAVE), 'reading never writes FC configuration');
   await click('preview');
   check($('ground').disabled && $('apply').disabled && $('proposal').textContent.includes('Nothing to save'), 'unchanged preview cannot save');
@@ -71,7 +126,13 @@ try {
   $('ground').checked = true; $('ground').dispatchEvent(new win.Event('change')); await click('apply');
   check(saved?.length === 4 && $('status').textContent.includes('Saved and verified all four positions'), 'explicit apply saves four positions and verifies readback');
   check((saved[0] & 0xc000) === 0xc000 && (saved[1] & 4096) === 4096, 'unrelated type bits and profile visibility preserved');
-  port.controller.error(Error('injected unplug')); await click('read');
+  samples = 0;
+  $('detect-aux').click();
+  await until(() => samples >= 2);
+  port.controller.error(Error('injected unplug'));
+  await until(() => !$('read').disabled);
+  check($('aux-result').hidden && !$('aux-channel').textContent && $('aux-status').textContent.includes('unplug'),
+    'USB unplug while learning clears AUX data and releases transport');
   check($('placement').disabled && $('close').disabled && !$('read').disabled, 'USB read exception clears stale proposal and permits reconnect');
   await click('read'); await click('close');
   check($('placement').disabled && $('close').disabled, 'disconnect clears editable snapshot');

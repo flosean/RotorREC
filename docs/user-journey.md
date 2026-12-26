@@ -78,7 +78,7 @@ python tools/rotorrec_manager.py gui
 1. Close other serial tools. Select the **FC USB port** and enter its UART number, such as `2` for UART2. Leave this blank only when exactly one eligible hardware UART has MSP enabled at 115200.
 2. In the Python GUI, choose **Read status**. In the browser, choose **Select port and connect**. Check the current camera and settings.
 3. To change protocols, choose the camera below, then **Save camera & restart** in Python or **Save camera and restart** in the browser. Wait for reconnection and verify the selection.
-4. Allow the startup scan to finish. Use **Pair camera** only for a fresh search. **Re-pairing a GoPro clears the current GoPro target and bond.** The Python manager polls for up to about 120 seconds. A failed transport request can time out separately.
+4. Allow the startup scan to finish. For a replacement, use **Find cameras** in the browser or **Scan nearby** in Python and [select the exact camera](passthrough.md#choose-a-specific-camera). On published v1.3.0, **Pair camera** starts an automatic search and clears the current GoPro target and bond if GoPro is selected.
 5. Follow the camera-specific steps below. After **Connected**, check that recording status is known and the battery reading makes sense. Pairing alone cannot establish that recording works.
 6. Disconnect the manager. **Power-cycle the FC**, including unplugging USB and any battery still supplying power. Restarting only the ESP32 leaves the [FC in passthrough](https://github.com/betaflight/betaflight/blob/master/src/main/cli/cli.c). Hold USER inactive again before testing the switch and OSD.
 
@@ -157,7 +157,7 @@ On the wired web configurator, choose **Show Wi-Fi details** and save the networ
 
 Wi-Fi mode accepts one client for settings, templates, updates and resets. BLE and FC control stop, so pairing must wait. The module cannot monitor arming in this mode. Choose **Exit Wi-Fi** when finished. The module also exits after 10 idle minutes with no active job. If you previously used FC passthrough, power-cycle the FC too.
 
-Use the separate desktop tool for OSD placement on MSP API 1.47 or 1.48. Assign UART and USER in Betaflight Configurator. See the [configurator guide](../tools/web-configurator/README.md).
+Use the separate desktop tool for OSD placement on MSP API 1.47, 1.48 or 1.49. Assign UART and USER in Betaflight Configurator. See the [configurator guide](../tools/web-configurator/README.md).
 
 Clearing pairings removes all saved camera targets and bonds, keeps settings and enables Link Pause. A factory reset also deletes settings, OSD layouts, pending stops and Wi-Fi credentials. The wired manager verifies the reset after restart. A Wi-Fi factory reset breaks the connection, so the page can confirm only that the request was saved. Reconnect over FC USB to verify. Use **Export diagnostics (JSON)** to save a report without the Wi-Fi password.
 

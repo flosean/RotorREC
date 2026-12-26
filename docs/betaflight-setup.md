@@ -29,10 +29,28 @@ Connect GND to GND. C3 GPIO18/19 are USB pins and must not use the C6 wiring. Se
 - RotorREC writes Custom Messages to the FC; the existing video transmitter/goggles OSD path stays in place. The ESP32 is not a DisplayPort video device.
 - The supported update images require the fixed board pins above and UART enabled at 115200; CMake rejects changes to these settings even if `menuconfig` exposes them. Set the initial USER1-USER4 default (permanent IDs 40-43) in `RotorREC serial bridge`, or save a USER override with the manager without rebuilding.
 
+## Automatic UART direction
+
+The local test build checks the two module signal pins on every boot. It keeps the board's pin pair and 115200 baud. Select the wired FC UART number as before. This feature cannot detect a different port, a different baud rate, inversion, or incorrect power or ground wiring.
+
+| Module | Standard TX / RX | Swapped TX / RX |
+| --- | --- | --- |
+| C3-Zero | GP0 / GP1 | GP1 / GP0 |
+| C6-LCD-1.47 | GPIO18 / GPIO19 | GPIO19 / GPIO18 |
+| Mini R1 and R4 | GPIO21 / GPIO20 | GPIO20 / GPIO21 |
+
+RotorREC starts with both pins as inputs and checks how they respond to weak pull resistors. Three consistent samples select a candidate. Camera automation and OSD still require a supported MSP API and a Betaflight identity. The module keeps the selected direction after a successful handshake through link loss and maintenance. It checks again at the next boot. Disconnect power before changing wires.
+
+If both lines stay high, the module keeps listening and waits for clearer readings or a valid RotorREC management HELLO. A silent FC with strong pull-ups on both pins may never establish MSP on its own. This can affect correctly wired boards too. A USB passthrough connection can identify the direction for that boot. Always check that the OSD and switch work after a normal cold start without the configurator. If that fails, use standard wiring and a known working fixed-direction build.
+
+The desktop and web managers show **Module UART** in the control history on supported firmware. **Management only** means no Betaflight identity has been confirmed this boot. **Betaflight identified this boot** records an earlier handshake. Check the FC input age for freshness.
+
+Automatic detection runs in application firmware. It provides no protection during ROM boot, recovery or rollback to an older image. The Mini boards have a series resistor on the GPIO21 side only. Use the standard wiring for installation and recovery. This feature still needs physical verification.
+
 ## Flight controller setup
 
 1. Enable MSP at 115200 baud on the selected UART. RotorREC checks `BTFL` and MSP API major 1, minor >=47 before controlling the camera. The target is Betaflight 2025.12 or newer.
-2. Assign **USER1** to the desired AUX range in Modes.
+2. Use the desktop [AUX detector](../tools/web-configurator/README.md#find-the-recording-switch) to identify the switch and direction. Assign **USER1** to the desired range in Betaflight Modes. Repeat detection to check actual USER activation.
 3. If USER1 is missing, check PINIO/USER support and existing `pinio_box` assignments. Betaflight exposes USER modes monitored by PinioBox. Do not overwrite all assignments or repurpose existing PINIO resources; some boards use them for video transmitter power. Select an unused USER mode and match its ID in RotorREC if needed.
 4. Enable and position **Custom Message 1** and **Custom Message 2** in the OSD layout. Optional four-line mode also requires 3/4. Fresh two-line setups leave 3/4 untouched; after four-line use, RotorREC continues clearing its previously owned 3/4 in two-line mode. See [camera settings](camera-settings.md).
 
