@@ -4,6 +4,8 @@ Updated 2026-12-26. [RotorREC 1.4.1](https://github.com/flosean/RotorREC/release
 
 ## 2026-12-26 Release 1.4.1
 
+- The [release tag](https://github.com/flosean/RotorREC/tree/v1.4.1) points to `de3bc35986759eb2c6ed56f0ac42c102aa0f4d75`. All seven GitHub assets matched the local sizes and SHA-256 digests. The downloaded files were byte-for-byte identical and passed the package checks again.
+
 - Clean ESP-IDF v5.5.5 builds produced a 1,635,792-byte C3-Zero application and a 2,105,360-byte C6-LCD-1.47 application. Both identify as 1.4.1. The board configurations, partition tables and flash arguments match 1.4.0. The Mini R1 and R4 builds remain local tests.
 - Python and JavaScript readers agreed on both update manifests. Both USB installers contain the same application bytes as the corresponding update ZIP. The six archives passed SHA-256 checks. Verification also covered bootloaders, OTA data, flash offsets, embedded web files and notices.
 - All 21 native programs and 46 Python tests passed again. All 78 Node tests passed using the 1.4.1 release files with a local build of the hosted installer. The offline configurator matched the browser-tested pages.

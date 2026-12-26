@@ -7,13 +7,15 @@
       <li>In Betaflight Configurator, enable MSP at 115200 on the UART wired to RotorREC. Close Betaflight Configurator and any serial monitors.</li>
       <li>Connect the flight controller (FC) by USB and check that RotorREC has power. On <strong>Device</strong>, enter the UART number, such as 2 for UART2. Leave it blank only if a single hardware UART has MSP enabled.</li>
       <li>Choose <strong>Select port and connect</strong>, then the FC USB port. Radio recording and OSD updates pause during setup.</li>
-      <li>Choose your camera. If you changed the model, save it and wait for the restart. Let a saved camera reconnect. For a new pairing, put only the intended camera in pairing mode and follow the camera prompts. Starting a new GoPro search clears its previous pairing.</li>
+      <li>Choose your camera. If you changed the model, save it and wait for the restart. Let a saved camera reconnect. For a new pairing, put the intended camera in pairing mode and check its address before selecting it. On older firmware, a new GoPro search can clear the previous pairing.</li>
       <li>Use <strong>Recording</strong> to select the trigger and line count, then <strong>OSD</strong> to preview the text. Save each page separately.</li>
       <li>Choose <strong>Disconnect</strong>. Remove all FC power, including USB, then restart with the recording switch low. Check live OSD and verify that the camera starts and stops before flying.</li>
     </ol>
   </section>
   <section class="card">
     <h2>Other tasks</h2>
+    <p><strong>Check UART direction</strong> — On 1.4.1 or later, keep <strong>Device → Module UART direction</strong> on Auto unless both signal pins stay high and automatic detection fails. Save the Wi-Fi details first. Check the wiring before choosing Standard or Reversed. Save the direction and power-cycle. If USB passthrough stops working, hold BOOT for at least 8 seconds after normal startup and release. Connect over module Wi-Fi to restore Auto.</p>
+    <p><strong>Check DJI wake and recovery</strong> — Give the saved R SDK camera 30 seconds after startup before connecting over USB. In <strong>Tools → Control history</strong>, check whether the camera reported being awake and whether status reports resumed. The broadcast count alone cannot confirm wake. A Wi-Fi restart clears these observations.</p>
     <p><strong>Reconnect</strong> — If the same FC stayed powered and is still in passthrough, expand <strong>Wiring and reconnection help</strong> and select <strong>Already in passthrough mode</strong>.</p>
     <p><strong>Find the switch and position the OSD</strong> — After disconnecting and power-cycling the FC, open <a href="bf-setup.html">Betaflight AUX and OSD setup</a>. Start with the recording switch off. Follow the prompts to identify the AUX channel, then assign the USER range in Betaflight Modes. Preview OSD positions before applying them. Check your goggles afterward.</p>
     <p><strong>Use a phone</strong> — On supported firmware, open <strong>Tools → Wi-Fi maintenance</strong> over USB. Save the hotspot details before restarting in Wi-Fi mode. Join the hotspot and open <code>http://192.168.4.1/</code> on your phone. Camera and FC communication pause in Wi-Fi mode. Choose <strong>Exit Wi-Fi</strong> when finished and power-cycle the FC after USB passthrough.</p>
